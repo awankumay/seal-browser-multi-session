@@ -60,8 +60,14 @@ if [[ "$MODE" == standalone ]]; then
 else
   info "rebuilding container image"
   build_image --pull
+  tunnel=()
+  if [[ -n "$(env_get "$MSB_REPO_DIR/.env" CLOUDFLARE_TUNNEL_TOKEN 2>/dev/null)" ]]; then
+    tunnel=(--profile tunnel)
+    info "pulling the cloudflared image"
+    compose "${tunnel[@]}" pull cloudflared
+  fi
   if (( RESTART )); then
-    compose up -d
+    compose "${tunnel[@]}" up -d
     health_check || die "container is unhealthy after update: scripts/logs.sh app"
   fi
 fi
