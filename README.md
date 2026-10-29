@@ -8,7 +8,7 @@ persistent profile, viewable and controllable from a PC or Android browser throu
 - Fastify backend: admin login (scrypt), CSRF, rate limiting, strict CSP, audit log,
   CPU/RAM monitoring, crash recovery, state restore after reboot
 - React dashboard: sessions, start/stop/restart, navigate, live viewer (mouse, touch,
-  on-screen keyboard, send text, fit/1:1 scaling, fullscreen), logs, system page
+  phone trackpad mode with Klik Kiri/Klik Kanan, on-screen keyboard, send text, fit/1:1 scaling, fullscreen), logs, system page
 - Deploy as **standalone** (systemd) or **container** (Docker/Podman), with Nginx HTTPS or
   Cloudflare Tunnel; no VNC, CDP or backend port is public
 - No game automation: automation is disabled by default and limited to read-only checks

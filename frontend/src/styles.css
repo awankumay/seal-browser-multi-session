@@ -144,11 +144,29 @@ input[aria-invalid='true'] { border-color: var(--danger); }
 .viewer-text { display: flex; gap: 6px; padding: 6px 8px; background: var(--panel); border-bottom: 1px solid var(--border); }
 .viewer-text input { flex: 1; min-height: 34px; }
 .viewer-msg { margin: 8px; }
-.viewer-screen { flex: 1; min-height: 0; overflow: hidden; touch-action: none; }
+.viewer-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.viewer-stage { position: relative; flex: 1; min-height: 0; display: flex; overflow: hidden; }
+.viewer-screen { flex: 1; min-width: 0; min-height: 0; overflow: hidden; touch-action: none; }
+.tp-cursor { position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.7)); }
+.tp-cursor svg { display: block; }
+.trackpad { display: flex; flex-direction: column; gap: 6px; padding: 8px; padding-bottom: max(8px, env(safe-area-inset-bottom, 0px)); background: var(--panel); border-top: 1px solid var(--border); }
+.trackpad-surface { position: relative; height: clamp(120px, 28vh, 240px); display: grid; place-items: center; border-radius: var(--radius); background: var(--panel-2); border: 1px solid var(--border); touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.trackpad-hint { color: var(--muted); font-size: 0.78rem; text-align: center; line-height: 1.5; pointer-events: none; padding: 0 12px; }
+.trackpad-speed { position: absolute; top: 6px; right: 6px; font: inherit; font-size: 0.78rem; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px; min-height: 28px; cursor: pointer; }
+.trackpad-buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.trackpad-buttons .btn { min-height: 52px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.trackpad-buttons .btn.held { background: var(--primary-2); border-color: var(--primary); }
+body.trackpad-on #noVNC_mouse_capture_elem { pointer-events: none !important; }
 .conn { font-size: 0.8rem; color: var(--muted); }
 .conn-connected { color: #86efac; }
 .conn-error { color: #fca5a5; }
 .kbd-capture { position: absolute; left: -1000px; top: 0; width: 1px; height: 1px; opacity: 0; }
+
+@media (orientation: landscape) and (max-height: 560px) {
+  .viewer-body.with-trackpad { flex-direction: row; }
+  .with-trackpad .trackpad { width: min(40vw, 320px); border-top: 0; border-left: 1px solid var(--border); padding-right: max(8px, env(safe-area-inset-right, 0px)); }
+  .with-trackpad .trackpad-surface { flex: 1; height: auto; }
+}
 
 @media (max-width: 760px) {
   .two-col, .resource-strip { grid-template-columns: 1fr; }

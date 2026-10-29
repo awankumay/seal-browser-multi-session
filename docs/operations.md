@@ -65,6 +65,24 @@ in `/var/backups/seal-msb`, and a cloudflared service unless you pass `--tunnel`
 sessions and logins. Switching modes = `uninstall` then `setup.sh --mode <other>`; data does
 not move between modes automatically (use backup/restore).
 
+## Remote control from a phone (trackpad mode)
+
+The viewer's **🖱 Trackpad** button (on by default on touch devices, remembered per
+device) adds a touchpad and **Klik Kiri / Klik Kanan** buttons under the remote screen:
+
+| Gesture on the pad | Result |
+| --- | --- |
+| Slide one finger | Move the cursor (relative; faster strokes travel further) |
+| Tap | Left click at the cursor |
+| Tap, then tap-and-hold and slide | Drag (left button held) |
+| Two-finger tap | Right click |
+| Two-finger slide | Scroll |
+| Hold **Klik Kiri** while sliding on the pad | Drag |
+
+The `1×` chip on the pad changes cursor speed (0.75× to 3×). In landscape on a phone the
+pad moves to the right of the screen. Tapping the remote screen directly still clicks
+where you tap.
+
 ## Browser modes
 Each session has a browser mode (Session settings; default from `BROWSER_MODE`):
 

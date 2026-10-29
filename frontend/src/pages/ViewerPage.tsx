@@ -6,11 +6,24 @@ import { keysymForChar } from '../format';
 import { usePolling } from '../hooks';
 import { useRouter } from '../router';
 import { StatusBadge } from '../components/ui';
+import { TrackpadPanel } from '../components/TrackpadPanel';
 
 type ConnState = 'connecting' | 'connected' | 'disconnected' | 'error';
 
 const XK_BACKSPACE = 0xff08;
 const XK_RETURN = 0xff0d;
+const TRACKPAD_KEY = 'msb.viewer.trackpad';
+
+/** Trackpad mode is remembered per device; phones/tablets start with it on. */
+function initialTrackpad(): boolean {
+  try {
+    const v = localStorage.getItem(TRACKPAD_KEY);
+    if (v === '1' || v === '0') return v === '1';
+  } catch {
+    /* storage unavailable */
+  }
+  return window.matchMedia?.('(pointer: coarse)').matches ?? false;
+}
 
 /**
  * Interactive remote view of one session's private X display (noVNC).
@@ -18,6 +31,8 @@ const XK_RETURN = 0xff0d;
  */
 export function ViewerPage({ id }: { id: string }) {
   const screenRef = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const cursorRef = useRef<HTMLDivElement>(null);
   const rfbRef = useRef<RFB | null>(null);
   const kbdRef = useRef<HTMLTextAreaElement>(null);
   const [conn, setConn] = useState<ConnState>('connecting');
@@ -26,6 +41,7 @@ export function ViewerPage({ id }: { id: string }) {
   const [attempt, setAttempt] = useState(0);
   const [showText, setShowText] = useState(false);
   const [text, setText] = useState('');
+  const [trackpad, setTrackpad] = useState(initialTrackpad);
   const { navigate } = useRouter();
   const sessions = usePolling(() => api.sessions(), 5000);
   const current: SessionInfo | undefined = sessions.data?.sessions.find((s) => s.id === id);
@@ -111,6 +127,17 @@ export function ViewerPage({ id }: { id: string }) {
     e.preventDefault();
   };
 
+  const toggleTrackpad = () => {
+    setTrackpad((on) => {
+      try {
+        localStorage.setItem(TRACKPAD_KEY, on ? '0' : '1');
+      } catch {
+        /* storage unavailable */
+      }
+      return !on;
+    });
+  };
+
   const fullscreen = () => {
     const el = document.documentElement;
     if (document.fullscreenElement) void document.exitFullscreen();
@@ -137,6 +164,15 @@ export function ViewerPage({ id }: { id: string }) {
         {current && <StatusBadge state={current.state} />}
         <span className={`conn conn-${conn}`}>{conn}</span>
         <div className="viewer-tools">
+          <button
+            type="button"
+            className={`btn btn-small${trackpad ? ' btn-primary' : ''}`}
+            aria-pressed={trackpad}
+            onClick={toggleTrackpad}
+            title="Kontrol mouse lewat trackpad (untuk HP)"
+          >
+            🖱 Trackpad
+          </button>
           <button type="button" className="btn btn-small" onClick={() => kbdRef.current?.focus()} title="Show on-screen keyboard">
             ⌨ Keyboard
           </button>
@@ -189,7 +225,17 @@ export function ViewerPage({ id }: { id: string }) {
         onBeforeInput={onBeforeInput}
         onChange={(e) => (e.target.value = '')}
       />
-      <div ref={screenRef} className="viewer-screen" data-testid="viewer-screen" />
+      <div className={`viewer-body${trackpad ? ' with-trackpad' : ''}`}>
+        <div ref={stageRef} className="viewer-stage">
+          <div ref={screenRef} className="viewer-screen" data-testid="viewer-screen" />
+          <div ref={cursorRef} className="tp-cursor" hidden aria-hidden="true">
+            <svg width="18" height="24" viewBox="0 0 18 24">
+              <path d="M1 1 L1 19 L6 14.5 L9.5 22.5 L13 21 L9.5 13.5 L16 13.5 Z" fill="#fff" stroke="#000" strokeWidth="1.3" strokeLinejoin="round" />
+            </svg>
+          </div>
+        </div>
+        {trackpad && conn === 'connected' && <TrackpadPanel key={`${id}-${attempt}`} stageRef={stageRef} cursorRef={cursorRef} />}
+      </div>
     </div>
   );
 }
