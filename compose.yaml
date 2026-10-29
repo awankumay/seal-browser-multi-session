@@ -1,0 +1,53 @@
+# Container deployment (Docker Compose v2 or `podman compose` / podman-compose).
+#   cp .env.example .env   # then fill ADMIN_PASSWORD_HASH and SESSION_SECRET (scripts/setup.sh does this)
+#   docker compose up -d --build
+#   docker compose --profile tunnel up -d     # also start Cloudflare Tunnel
+name: seal-msb
+
+services:
+  seal-msb:
+    build:
+      context: .
+      dockerfile: deploy/docker/Dockerfile
+    image: localhost/seal-msb:latest
+    env_file: .env
+    environment:
+      # Container-specific overrides of the shared template.
+      HOST: 0.0.0.0
+      DATA_DIR: /data
+      LOG_DIR: /data/logs
+      RUNTIME_DIR: /tmp/seal-msb
+      # Requests arrive through Docker's proxy / cloudflared, never from loopback.
+      TRUST_PROXY: "true"
+      # Docker's default seccomp/AppArmor profiles block the user namespaces
+      # Chromium's sandbox needs; the container itself is the isolation boundary.
+      CHROMIUM_SANDBOX: ${CONTAINER_CHROMIUM_SANDBOX:-false}
+    # Published on loopback only: put Nginx or Cloudflare Tunnel in front.
+    ports:
+      - "127.0.0.1:${MSB_HOST_PORT:-8080}:8080"
+    volumes:
+      - msb-data:/data
+    shm_size: 1gb
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    stop_grace_period: 60s
+    restart: unless-stopped
+
+  cloudflared:
+    image: docker.io/cloudflare/cloudflared:2025.11.1
+    profiles: ["tunnel"]
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}  # set via scripts/cloudflare-tunnel.sh --token
+    depends_on:
+      - seal-msb
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+
+volumes:
+  msb-data:

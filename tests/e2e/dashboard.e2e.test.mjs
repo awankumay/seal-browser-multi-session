@@ -1,0 +1,234 @@
+// End-to-end: real backend + real Chromium sessions + the built dashboard,
+// driven by a second (headless) Chromium acting as the operator.
+//   npm run build && node --test tests/e2e/
+// Requires Xvfb, x11vnc and xauth. Screenshots go to test-results/e2e/.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawn, execFileSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium, devices } from 'playwright';
+import { serveFixture } from '../fixtures/serve.mjs';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
+const shots = path.join(root, 'test-results', 'e2e');
+mkdirSync(shots, { recursive: true });
+const PASSWORD = 'e2e-password-123';
+const PORT = 18300 + Math.floor(Math.random() * 500);
+const BASE = `http://127.0.0.1:${PORT}`;
+const has = (c) => {
+  try {
+    execFileSync('sh', ['-c', `command -v ${c}`], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+};
+const skip = !(has('Xvfb') && has('x11vnc') && has('xauth')) && 'Xvfb/x11vnc/xauth not installed';
+
+let fixture;
+let server;
+let env;
+let browser;
+let serverLog = '';
+
+function startServer() {
+  serverLog = '';
+  server = spawn(process.execPath, ['backend/dist/index.js'], { cwd: root, env, stdio: ['ignore', 'pipe', 'pipe'] });
+  server.stdout.on('data', (d) => (serverLog += d));
+  server.stderr.on('data', (d) => (serverLog += d));
+  return waitUntil(async () => (await fetch(`${BASE}/api/health`).catch(() => null))?.ok, 20_000, 'server did not become healthy');
+}
+
+async function stopServer() {
+  const exited = new Promise((r) => server.once('exit', (code, signal) => r({ code, signal })));
+  server.kill('SIGTERM');
+  return exited;
+}
+
+async function waitUntil(fn, timeoutMs, message) {
+  const end = Date.now() + timeoutMs;
+  while (Date.now() < end) {
+    try {
+      if (await fn()) return;
+    } catch {
+      /* retry */
+    }
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  throw new Error(`${message}\n--- server log ---\n${serverLog.slice(-4000)}`);
+}
+
+async function apiSession(page, id) {
+  return page.evaluate(async (sid) => (await fetch(`/api/sessions/${sid}`)).json(), id);
+}
+
+before(async () => {
+  if (skip) return;
+  fixture = await serveFixture(0);
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'msb-e2e-'));
+  const hash = execFileSync(process.execPath, ['backend/dist/cli/hash-password.js'], { cwd: root, input: PASSWORD }).toString().trim();
+  env = {
+    ...process.env,
+    NODE_ENV: 'development',
+    HOST: '127.0.0.1',
+    PORT: String(PORT),
+    DATA_DIR: path.join(dir, 'data'),
+    LOG_DIR: path.join(dir, 'logs'),
+    RUNTIME_DIR: path.join(dir, 'r'),
+    ADMIN_USERNAME: 'admin',
+    ADMIN_PASSWORD_HASH: hash,
+    SESSION_SECRET: 'e2e'.repeat(16),
+    COOKIE_SECURE: 'false',
+    GAME_URL: `http://127.0.0.1:${fixture.address().port}/`,
+    MAX_SESSIONS: '2',
+    DISPLAY_BASE: '190',
+    CHROMIUM_SANDBOX: process.getuid?.() === 0 ? 'false' : 'true',
+    WINDOW_MANAGER: has('xfwm4') && has('dbus-run-session') ? 'xfwm4' : 'none',
+    RESOURCE_SAMPLE_INTERVAL_MS: '1000',
+    RECOVERY_BACKOFF_MS: '1000',
+    BOOT_START_STAGGER_MS: '0',
+    LOG_LEVEL: 'warn',
+  };
+  await startServer();
+  browser = await chromium.launch();
+});
+
+after(async () => {
+  await browser?.close();
+  if (server && server.exitCode === null) await stopServer();
+  fixture?.close();
+});
+
+test('operator flow: login, two sessions, remote control, isolation, crash, restart', { skip, timeout: 240_000 }, async (t) => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+  const page = await ctx.newPage();
+
+  await t.test('login rejects a wrong password and accepts the right one', async () => {
+    await page.goto(BASE);
+    await page.getByLabel('Username').fill('admin');
+    await page.getByLabel('Password').fill('not-the-password');
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await page.getByText('Invalid username or password').waitFor();
+    await page.getByLabel('Password').fill(PASSWORD);
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await page.getByRole('heading', { name: 'Sessions', exact: true }).waitFor();
+    await page.getByText('No sessions yet').waitFor();
+  });
+
+  await t.test('create and start sessions A and B from the dashboard', async () => {
+    for (const id of ['A', 'B']) {
+      await page.getByLabel('ID', { exact: true }).fill(id);
+      await page.getByRole('button', { name: 'Create session' }).click();
+      await page.getByRole('link', { name: `Session ${id}` }).waitFor();
+    }
+    await page.getByText('Session limit reached').waitFor();
+    for (const id of ['A', 'B']) {
+      await page.locator('article', { hasText: `ID ${id}` }).getByRole('button', { name: 'Start' }).click();
+      await waitUntil(async () => (await apiSession(page, id)).state === 'RUNNING', 60_000, `session ${id} did not start`);
+    }
+    await page.locator('article', { hasText: 'ID B' }).getByRole('button', { name: 'Open viewer' }).waitFor();
+    await page.screenshot({ path: path.join(shots, '01-dashboard-two-running.png'), fullPage: true });
+  });
+
+  await t.test('remote viewer delivers mouse and keyboard to session A only', async () => {
+    await page.locator('article', { hasText: 'ID A' }).getByRole('button', { name: 'Open viewer' }).click();
+    await page.locator('.conn-connected').waitFor({ timeout: 20_000 });
+    const canvas = page.locator('[data-testid=viewer-screen] canvas');
+    await canvas.waitFor();
+    await page.waitForTimeout(1000);
+    const box = await canvas.boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await waitUntil(async () => (await apiSession(page, 'A')).pageTitle?.startsWith('clicked:'), 15_000, 'click did not reach remote page');
+    await page.keyboard.type('hello', { delay: 40 });
+    await waitUntil(async () => (await apiSession(page, 'A')).pageTitle === 'typed:hello', 15_000, 'keys did not reach remote page');
+    assert.match((await apiSession(page, 'B')).pageTitle, /^fixture visits=1$/);
+    await page.waitForTimeout(800);
+    await page.screenshot({ path: path.join(shots, '02-viewer-session-a.png') });
+    await page.getByRole('button', { name: '← Back' }).click();
+  });
+
+  await t.test('profiles are isolated and persist across browser restarts', async () => {
+    // A loaded the page once at start; B too. Restarting A reloads it from the same profile.
+    await page.evaluate(() => fetch('/api/sessions/A/restart', { method: 'POST', headers: { 'x-csrf-token': window.__csrf ?? '' } }));
+    // The call above has no CSRF token, so it must be rejected; use the UI instead.
+    assert.equal((await apiSession(page, 'A')).restartCount, 0);
+    await page.goto(`${BASE}/sessions/A`);
+    await page.getByRole('button', { name: 'Restart' }).first().click();
+    await page.getByRole('button', { name: 'Restart session' }).click();
+    await waitUntil(async () => {
+      const s = await apiSession(page, 'A');
+      return s.state === 'RUNNING' && s.restartCount === 1 && s.pageTitle === 'fixture visits=2';
+    }, 60_000, 'A did not come back with its stored visit counter');
+    assert.equal((await apiSession(page, 'B')).pageTitle, 'fixture visits=1');
+  });
+
+  await t.test('stopping B does not affect A', async () => {
+    await page.goto(`${BASE}/sessions/B`);
+    await page.getByRole('button', { name: 'Stop' }).first().click();
+    await page.getByRole('button', { name: 'Stop session' }).click();
+    await waitUntil(async () => (await apiSession(page, 'B')).state === 'STOPPED', 30_000, 'B did not stop');
+    assert.equal((await apiSession(page, 'A')).state, 'RUNNING');
+  });
+
+  await t.test('a killed browser is reported as crashed and recovered', async () => {
+    const profileDir = path.join(env.DATA_DIR, 'sessions', 'A', 'profile');
+    const pid = execFileSync('pgrep', ['-o', '-f', '--', `--user-data-dir=${profileDir}`]).toString().trim().split('\n')[0];
+    process.kill(Number(pid), 'SIGKILL');
+    await waitUntil(async () => (await apiSession(page, 'A')).crashCount === 1, 15_000, 'crash not detected');
+    await waitUntil(async () => (await apiSession(page, 'A')).state === 'RUNNING', 30_000, 'A not recovered');
+    await page.goto(`${BASE}/sessions/A`);
+    await page.getByText('Automatic recovery attempt 1/3').first().waitFor();
+    await page.screenshot({ path: path.join(shots, '03-session-detail-after-crash.png'), fullPage: true });
+  });
+
+  await t.test('graceful shutdown and restore after service restart', async () => {
+    const visitsBefore = Number(/visits=(\d+)/.exec((await apiSession(page, 'A')).pageTitle ?? '')?.[1]);
+    // A hard kill (crash test) may drop storage writes from the last seconds, so only require >= 2 here.
+    assert.ok(visitsBefore >= 2, `unexpected visit counter before restart: ${visitsBefore}`);
+    const res = await stopServer();
+    assert.equal(res.code, 0, `exit ${JSON.stringify(res)}\n${serverLog.slice(-2000)}`);
+    const leftovers = (() => {
+      try {
+        return execFileSync('pgrep', ['-f', '--', `--user-data-dir=${env.DATA_DIR}`]).toString().trim();
+      } catch {
+        return '';
+      }
+    })();
+    assert.equal(leftovers, '', 'Chromium processes left after shutdown');
+    await startServer();
+    // Admin logins are in memory: the dashboard must ask for a password again.
+    await page.goto(BASE);
+    await page.getByLabel('Password').fill(PASSWORD);
+    await page.getByLabel('Username').fill('admin');
+    await page.getByRole('button', { name: 'Sign in' }).click();
+    await page.getByRole('heading', { name: 'Sessions', exact: true }).waitFor();
+    await waitUntil(async () => (await apiSession(page, 'A')).state === 'RUNNING', 60_000, 'A not restored after restart');
+    assert.equal((await apiSession(page, 'B')).state, 'STOPPED');
+    await waitUntil(async () => (await apiSession(page, 'A')).pageTitle === `fixture visits=${visitsBefore + 1}`, 15_000, 'A profile not persisted across service restart');
+  });
+
+  await t.test('dashboard and viewer work at phone size', async () => {
+    const phone = await browser.newContext({ ...devices['Pixel 7'] });
+    const p = await phone.newPage();
+    await p.goto(BASE);
+    await p.getByLabel('Username').fill('admin');
+    await p.getByLabel('Password').fill(PASSWORD);
+    await p.getByRole('button', { name: 'Sign in' }).click();
+    await p.getByRole('heading', { name: 'Sessions', exact: true }).waitFor();
+    await p.screenshot({ path: path.join(shots, '04-mobile-dashboard.png'), fullPage: true });
+    await p.locator('article', { hasText: 'ID A' }).getByRole('button', { name: 'Open viewer' }).click();
+    await p.locator('.conn-connected').waitFor({ timeout: 20_000 });
+    const canvas = p.locator('[data-testid=viewer-screen] canvas');
+    const box = await canvas.boundingBox();
+    await p.touchscreen.tap(box.x + box.width / 3, box.y + box.height / 3);
+    await waitUntil(async () => (await apiSession(p, 'A')).pageTitle?.startsWith('clicked:'), 15_000, 'tap did not reach remote page');
+    await p.waitForTimeout(800);
+    await p.screenshot({ path: path.join(shots, '05-mobile-viewer.png') });
+    await phone.close();
+  });
+
+  await ctx.close();
+});

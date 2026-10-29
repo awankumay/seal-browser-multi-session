@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>fixture</title>
+<style>
+  html, body { margin: 0; height: 100%; font: 20px sans-serif; background: #203040; color: #fff; }
+  #pad { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; }
+  input { font-size: 24px; width: 420px; }
+  canvas { border: 1px solid #fff; }
+</style>
+</head>
+<body>
+<!-- Local stand-in for the game page used by integration/e2e tests. -->
+<div id="pad">
+  <div id="info"></div>
+  <input id="field" placeholder="type here" autocomplete="off">
+  <canvas id="gl" width="200" height="100"></canvas>
+</div>
+<script>
+  const params = new URLSearchParams(location.search);
+  const info = document.getElementById('info');
+  const visits = Number(localStorage.getItem('visits') || '0') + 1;
+  localStorage.setItem('visits', String(visits));
+  document.title = 'fixture visits=' + visits;
+  info.textContent = 'visits=' + visits + ' marker=' + (localStorage.getItem('marker') || '-') + ' cookie=' + (document.cookie || '-');
+  const gl = document.getElementById('gl').getContext('webgl');
+  if (gl) { gl.clearColor(0, 0.8, 0.2, 1); gl.clear(gl.COLOR_BUFFER_BIT); }
+  document.addEventListener('mousedown', (e) => {
+    document.body.style.background = '#c02020';
+    document.title = 'clicked:' + e.clientX + ',' + e.clientY;
+    document.getElementById('field').focus();
+  });
+  document.getElementById('field').addEventListener('input', (e) => { document.title = 'typed:' + e.target.value; });
+</script>
+</body>
+</html>

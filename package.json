@@ -1,0 +1,37 @@
+{
+  "name": "seal-msb",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Seal Miriel Multi-Session Browser: manage isolated, remotely viewable Chromium sessions on Ubuntu Server",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "workspaces": [
+    "shared",
+    "backend",
+    "frontend"
+  ],
+  "scripts": {
+    "build": "npm run build -w shared && npm run build -w backend && npm run build -w frontend",
+    "typecheck": "npm run build -w shared && npm run typecheck -w backend && npm run typecheck -w frontend",
+    "lint": "eslint .",
+    "test": "npm run build -w shared && npm run test -w backend && npm run test -w frontend",
+    "test:integration": "npm run build -w shared && npm run test:integration -w backend",
+    "test:e2e": "npm run build && node --test --test-reporter=spec tests/e2e/*.test.mjs",
+    "dev:backend": "npm run dev -w backend",
+    "dev:frontend": "npm run dev -w frontend",
+    "start": "node backend/dist/index.js",
+    "hash-password": "node backend/dist/cli/hash-password.js",
+    "check-env": "node backend/dist/cli/check-env.js"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.13.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "globals": "17.13.0",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.72.1"
+  }
+}

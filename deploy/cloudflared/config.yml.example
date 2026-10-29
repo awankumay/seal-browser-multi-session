@@ -1,0 +1,13 @@
+# Locally-managed Cloudflare Tunnel (standalone install). scripts/cloudflare-tunnel.sh
+# writes /etc/cloudflared/config.yml from this template.
+tunnel: __TUNNEL_ID__
+credentials-file: /etc/cloudflared/__TUNNEL_ID__.json
+
+ingress:
+  - hostname: __HOSTNAME__
+    service: http://127.0.0.1:8080
+    originRequest:
+      # Keep long-lived WebSocket viewer connections open.
+      connectTimeout: 30s
+      keepAliveTimeout: 90s
+  - service: http_status:404

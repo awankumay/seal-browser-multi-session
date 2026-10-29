@@ -1,0 +1,77 @@
+import { describe, expect, it } from 'vitest';
+import { safeText, safeUrl } from '../../src/util/redact.js';
+import { ViewerTokenStore } from '../../src/viewer/tokens.js';
+import { AdminSessionStore } from '../../src/auth/adminSessions.js';
+import { PlaywrightBrowserDriver, describeLaunchError } from '../../src/browser/playwrightBrowser.js';
+
+describe('redaction', () => {
+  it('strips query strings and fragments from URLs', () => {
+    expect(safeUrl('https://seal-miriel.my.id/login?token=secret#frag')).toBe('https://seal-miriel.my.id/login');
+    expect(safeUrl('about:blank')).toBe('about:');
+    expect(safeUrl('not a url')).toBeNull();
+  });
+  it('removes control characters and truncates', () => {
+    expect(safeText('a\nb\u0007c')).toBe('a b c');
+    expect(safeText('x'.repeat(300), 10)).toBe(`${'x'.repeat(10)}…`);
+  });
+});
+
+describe('viewer tokens', () => {
+  it('are single use and bound to session and login', () => {
+    let now = 1000;
+    const store = new ViewerTokenStore(60_000, () => now);
+    const a = store.issue('A', 'admin1');
+    expect(store.consume(a.token, 'B', 'admin1')).toBe(false); // wrong session, and now consumed
+    expect(store.consume(a.token, 'A', 'admin1')).toBe(false);
+    const b = store.issue('A', 'admin1');
+    expect(store.consume(b.token, 'A', 'admin2')).toBe(false);
+    const c = store.issue('A', 'admin1');
+    expect(store.consume(c.token, 'A', 'admin1')).toBe(true);
+    expect(store.consume(c.token, 'A', 'admin1')).toBe(false);
+    const d = store.issue('A', 'admin1');
+    now += 61_000;
+    expect(store.consume(d.token, 'A', 'admin1')).toBe(false);
+    expect(store.consume(undefined, 'A', 'admin1')).toBe(false);
+  });
+  it('are revoked on logout', () => {
+    const store = new ViewerTokenStore(60_000);
+    const t = store.issue('A', 'admin1');
+    store.revokeForAdmin('admin1');
+    expect(store.consume(t.token, 'A', 'admin1')).toBe(false);
+  });
+});
+
+describe('admin sessions', () => {
+  it('expire after the TTL and notify listeners', () => {
+    let now = 0;
+    const store = new AdminSessionStore(1000, () => now);
+    const destroyed: string[] = [];
+    store.onDestroy((id) => destroyed.push(id));
+    const s = store.create('admin');
+    expect(store.get(s.id)?.username).toBe('admin');
+    now = 1001;
+    expect(store.get(s.id)).toBeNull();
+    expect(destroyed).toEqual([s.id]);
+  });
+});
+
+describe('chromium arguments', () => {
+  const base = { sandbox: true, executablePath: undefined, startTimeoutMs: 1, navigationTimeoutMs: 1, shutdownTimeoutMs: 1 };
+  const opts = { sessionId: 'A', profileDir: '/x', startUrl: 'https://a/', env: {}, width: 1280, height: 720, startTimeoutMs: 1, navigationTimeoutMs: 1 };
+  it('never lets configuration open a remote debugging port', () => {
+    const d = new PlaywrightBrowserDriver({ ...base, extraArgs: ['--remote-debugging-port=9222', '--remote-debugging-address=0.0.0.0', '--lang=id'], webglMode: 'auto' });
+    const args = d.buildArgs(opts);
+    expect(args.some((a) => a.startsWith('--remote-debugging'))).toBe(false);
+    expect(args).toContain('--lang=id');
+    expect(args).toContain('--window-size=1280,720');
+  });
+  it('adds SwiftShader flags only when requested', () => {
+    const d = new PlaywrightBrowserDriver({ ...base, extraArgs: [], webglMode: 'swiftshader' });
+    expect(d.buildArgs(opts)).toContain('--enable-unsafe-swiftshader');
+  });
+  it('explains common launch failures', () => {
+    expect(describeLaunchError(new Error("Executable doesn't exist at /x"), true)).toMatch(/playwright install/);
+    expect(describeLaunchError(new Error('No usable sandbox!'), true)).toMatch(/AppArmor/);
+    expect(describeLaunchError(new Error('error while loading shared libraries: libnss3.so'), true)).toMatch(/install-deps/);
+  });
+});

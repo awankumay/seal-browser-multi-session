@@ -1,0 +1,55 @@
+[Unit]
+Description=Seal Miriel Multi-Session Browser
+Documentation=file:///opt/seal-msb/docs/operations.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=sealmsb
+Group=sealmsb
+WorkingDirectory=/opt/seal-msb
+EnvironmentFile=/etc/seal-msb/seal-msb.env
+Environment=HOME=/var/lib/seal-msb
+Environment=PLAYWRIGHT_BROWSERS_PATH=/opt/seal-msb/ms-playwright
+Environment=FRONTEND_DIST=/opt/seal-msb/frontend/dist
+ExecStartPre=/usr/bin/node /opt/seal-msb/backend/dist/cli/check-env.js
+ExecStart=/usr/bin/node /opt/seal-msb/backend/dist/index.js
+# SIGTERM to Node first: it closes viewers and Chromium cleanly. After the
+# timeout everything left in the cgroup (Xvfb, x11vnc, Chromium) is killed.
+KillMode=mixed
+KillSignal=SIGTERM
+TimeoutStopSec=60
+Restart=on-failure
+RestartSec=5
+# 78 = invalid configuration: do not restart-loop, fix the env file instead.
+RestartPreventExitStatus=78
+LimitNOFILE=65536
+
+# Short private directory for X/VNC unix sockets (RUNTIME_DIR=/run/seal-msb)
+RuntimeDirectory=seal-msb
+RuntimeDirectoryMode=0700
+
+# Hardening. Do NOT add RestrictNamespaces=: the Chromium sandbox needs user namespaces.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/seal-msb /var/log/seal-msb
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+UMask=0077
+# Optional hard ceilings; tune after measuring (see docs/operations.md):
+# MemoryMax=6G
+# CPUQuota=350%
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,86 @@
+# Operations
+
+All commands work in both modes; the mode is detected from `/etc/seal-msb/mode`
+(standalone) or `.msb-mode` in the checkout (container). Everything goes through
+`scripts/msb.sh` (or the individual scripts it calls). Add `--dry-run` to see commands first.
+
+## Start / stop / restart
+```bash
+scripts/msb.sh start | stop | restart | status
+scripts/msb.sh enable | disable      # start at boot (standalone: systemd; container: restart policy)
+```
+`stop` is graceful: every Chromium gets `SESSION_SHUTDOWN_TIMEOUT_MS` to close, profiles are
+flushed, and the desired state is saved. On the next start, sessions that were running come
+back automatically (staggered by `BOOT_START_STAGGER_MS`).
+
+Individual sessions are started/stopped/restarted from the dashboard; stopping one never
+touches the others.
+
+## Logs
+```bash
+scripts/msb.sh logs app -f          # backend log (JSON, pino)
+scripts/msb.sh logs errors -n 200   # warnings and errors only
+scripts/msb.sh logs session A -f    # one session's lifecycle/console log
+scripts/msb.sh logs sessions        # list per-session log files
+scripts/msb.sh logs nginx | tunnel
+```
+Files: `LOG_DIR/app.log`, `LOG_DIR/sessions/<id>.jsonl` (rotated at 5 MB). The dashboard also
+shows the last lines of each session log. Passwords, cookies, tokens and URL query strings are
+redacted.
+
+## Update / rebuild
+```bash
+scripts/msb.sh update            # git pull --ff-only, rebuild, restart, health check
+scripts/msb.sh rebuild           # rebuild the current checkout (no git pull)
+```
+Standalone keeps the previous build in `/opt/seal-msb.prev`; if the health check fails the
+script exits non-zero and prints the one-line rollback command
+(`sudo rsync -a --delete /opt/seal-msb.prev/ /opt/seal-msb/ && sudo systemctl restart seal-msb`). Container mode rebuilds the image and recreates the container; the
+data volume is untouched.
+
+## Backup / restore
+```bash
+scripts/msb.sh backup [--stop]              # tarball of DATA_DIR (profiles, state) + env file
+scripts/msb.sh restore backup.tar.gz        # refuses if data exists ...
+scripts/msb.sh restore backup.tar.gz --force   # ... moves current data to *.pre-restore-<ts>
+```
+`--stop` stops the service for a consistent copy (recommended; Chromium writes cookies/LevelDB
+continuously). Backups contain logged-in browser profiles and the env file: store them like
+passwords.
+
+## Scaling from 2 to 4 sessions
+1. Set `MAX_SESSIONS=4` in the env file (hard cap 8).
+2. `scripts/msb.sh restart`.
+3. Create sessions C and D in the dashboard.
+4. Watch **System** in the dashboard; set `AUTO_STOP_ON_MEMORY_PERCENT=92` to have the newest
+   session stopped automatically before the host runs out of memory.
+
+## Resource sizing
+Measured in the test environment (software rendering, idle on a light test page):
+about **250 MiB PSS per session** (Chromium + Xvfb + x11vnc + xfwm4), host overhead about
+150 MiB for the backend. A real WebGL game will need much more; the numbers below are
+estimates, **not measured with the game**.
+
+| Sessions | Minimum | Recommended (no GPU) | Notes |
+|---|---|---|---|
+| 2 | 2 vCPU, 4 GB | 4 vCPU, 6–8 GB | Software WebGL (SwiftShader) is CPU-bound |
+| 4 | 4 vCPU, 8 GB | 6–8 vCPU, 12–16 GB | Expect 1–1.5 vCPU per actively rendering session |
+
+- **VPS without GPU**: WebGL runs on SwiftShader (CPU). Works for 2D/light 3D; heavy scenes will
+  lower FPS and raise CPU. Keep `SCREEN_WIDTH/HEIGHT` at 1280x720 or lower, and close idle
+  viewers (an open viewer costs encoding CPU).
+- **Server with GPU**: Xvfb has no GPU access; set `WEBGL_MODE=gpu` and use a GPU-capable X
+  server (e.g. Xorg with the dummy driver + vendor driver / VirtualGL). Not tested in this
+  release.
+- Disk: each profile grows with the game's cache (typically 100–500 MB).
+
+## Monitoring
+`GET /api/health` (no auth, minimal) and the dashboard **System** page (CPU, RAM, load, per
+session memory/CPU/processes). Warnings are logged when `MEMORY_WARN_PERCENT` /
+`CPU_WARN_PERCENT` are exceeded.
+
+## Crash recovery
+If Chromium, Xvfb or the VNC server dies, the session goes to `CRASHED` and, with
+`AUTO_RECOVERY=true`, is restarted with exponential backoff (`RECOVERY_BACKOFF_MS`, up to
+`MAX_RECOVERY_ATTEMPTS`), then left in `ERROR` for manual action. The profile is reused, so
+the login survives. systemd / the container restart policy covers backend crashes.

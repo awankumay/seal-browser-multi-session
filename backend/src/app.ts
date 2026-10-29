@@ -1,0 +1,205 @@
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import Fastify, { LogController, type FastifyBaseLogger, type FastifyError, type FastifyInstance } from 'fastify';
+import cookie from '@fastify/cookie';
+import helmet from '@fastify/helmet';
+import rateLimit from '@fastify/rate-limit';
+import fastifyStatic from '@fastify/static';
+import type { ApiError } from '@seal-msb/shared';
+import type { AppConfig } from './config.js';
+import type { Logger } from './logger.js';
+import { AdminSessionStore } from './auth/adminSessions.js';
+import { adminSessionFromRaw, originMatches, registerAuth } from './auth/plugin.js';
+import type { BrowserDriver } from './browser/types.js';
+import type { DisplayDriver } from './display/types.js';
+import { HttpError } from './errors.js';
+import { authRoutes } from './routes/auth.js';
+import { sessionRoutes } from './routes/sessions.js';
+import { systemRoutes } from './routes/system.js';
+import { SessionError, SessionManager, type SessionErrorCode } from './sessions/manager.js';
+import { SessionLogRegistry } from './sessions/sessionLogs.js';
+import { SessionStore } from './sessions/store.js';
+import { ResourceMonitor } from './system/resourceMonitor.js';
+import { ViewerTokenStore } from './viewer/tokens.js';
+import { VncProxy } from './viewer/vncProxy.js';
+
+const SESSION_ERROR_STATUS: Record<SessionErrorCode, number> = {
+  NOT_FOUND: 404,
+  ALREADY_EXISTS: 409,
+  LIMIT_REACHED: 409,
+  INVALID: 400,
+  CONFLICT: 409,
+  START_FAILED: 500,
+};
+
+export interface AppDeps {
+  config: AppConfig;
+  logger: Logger;
+  displayDriver: DisplayDriver;
+  browserDriver: BrowserDriver;
+  /** Disable the periodic sampler in unit tests. */
+  startMonitor?: boolean;
+}
+
+export interface App {
+  app: FastifyInstance;
+  manager: SessionManager;
+  monitor: ResourceMonitor;
+  proxy: VncProxy;
+  adminSessions: AdminSessionStore;
+  /** Graceful shutdown: close viewers, stop browsers (desired state kept), close HTTP. */
+  close(): Promise<void>;
+}
+
+export async function buildApp(deps: AppDeps): Promise<App> {
+  const { config, logger } = deps;
+
+  const store = new SessionStore(config.paths.state);
+  await store.load();
+  const logs = new SessionLogRegistry(path.join(config.paths.logs, 'sessions'), logger);
+  await logs.init();
+  const manager = new SessionManager({ config, store, logs, displayDriver: deps.displayDriver, browserDriver: deps.browserDriver, logger });
+  await manager.init();
+  const monitor = new ResourceMonitor(config, manager, logger);
+  const adminSessions = new AdminSessionStore(config.auth.sessionTtlMs);
+  const tokens = new ViewerTokenStore(config.viewer.tokenTtlMs);
+
+  const app = Fastify({
+    loggerInstance: logger as unknown as FastifyBaseLogger,
+    // The dashboard polls every few seconds; per-request lines are replaced by the audit hook below.
+    logController: new LogController({ disableRequestLogging: true }),
+    trustProxy: config.trustProxy,
+    bodyLimit: 16 * 1024,
+    requestTimeout: 120_000,
+  });
+
+  // Accept action POSTs with an empty JSON body (e.g. /start) instead of failing with 400.
+  app.removeContentTypeParser('application/json');
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (_req, body, done) => {
+    const text = typeof body === 'string' ? body : body.toString('utf8');
+    if (text.trim() === '') return done(null, undefined);
+    try {
+      done(null, JSON.parse(text));
+    } catch {
+      done(new HttpError(400, 'BAD_JSON', 'Request body is not valid JSON'), undefined);
+    }
+  });
+
+  await app.register(cookie, { secret: config.auth.sessionSecret, hook: 'onRequest' });
+  await app.register(helmet, {
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'"],
+        imgSrc: ["'self'", 'data:', 'blob:'],
+        connectSrc: ["'self'"],
+        fontSrc: ["'self'"],
+        objectSrc: ["'none'"],
+        frameAncestors: ["'none'"],
+        baseUri: ["'self'"],
+        formAction: ["'self'"],
+        upgradeInsecureRequests: config.auth.cookieSecure ? [] : null,
+      },
+    },
+    strictTransportSecurity: config.auth.cookieSecure ? { maxAge: 15552000, includeSubDomains: false } : false,
+    referrerPolicy: { policy: 'no-referrer' },
+    crossOriginEmbedderPolicy: false,
+  });
+  await app.register(rateLimit, { global: true, max: config.auth.apiRateLimitPerMinute, timeWindow: 60_000 });
+
+  registerAuth(app, config, adminSessions);
+
+  // Audit log: every state-changing call and every failure; routine polling only at debug.
+  app.addHook('onResponse', async (req, reply) => {
+    const entry = { method: req.method, path: req.url.split('?')[0], status: reply.statusCode, ms: Math.round(reply.elapsedTime), ip: req.ip };
+    if (reply.statusCode >= 400) req.log.warn(entry, 'request failed');
+    else if (req.method !== 'GET' && req.method !== 'HEAD') req.log.info(entry, 'request');
+    else req.log.debug(entry, 'request');
+  });
+
+  app.setErrorHandler((err: FastifyError | HttpError | SessionError, req, reply) => {
+    let status = 500;
+    let body: ApiError = { error: 'INTERNAL', message: 'Internal server error' };
+    if (err instanceof HttpError) {
+      status = err.statusCode;
+      body = { error: err.code, message: err.message, details: err.details };
+    } else if (err instanceof SessionError) {
+      status = SESSION_ERROR_STATUS[err.code];
+      body = { error: err.code, message: err.message };
+    } else if ((err as FastifyError).statusCode === 429) {
+      status = 429;
+      body = { error: 'RATE_LIMITED', message: 'Too many requests; try again later' };
+    } else if ((err as FastifyError).validation || (err as FastifyError).code === 'FST_ERR_CTP_INVALID_MEDIA_TYPE' || (err as FastifyError).statusCode === 400) {
+      status = (err as FastifyError).statusCode ?? 400;
+      body = { error: 'BAD_REQUEST', message: err.message };
+    } else if ((err as FastifyError).statusCode && (err as FastifyError).statusCode! < 500) {
+      status = (err as FastifyError).statusCode!;
+      body = { error: 'BAD_REQUEST', message: err.message };
+    }
+    if (status >= 500) req.log.error({ err }, 'request failed');
+    void reply.code(status).header('cache-control', 'no-store').send(body);
+  });
+
+  authRoutes(app, config, adminSessions);
+  sessionRoutes(app, { config, manager, logs, tokens });
+  systemRoutes(app, { config, manager, monitor });
+
+  const dist = config.paths.frontendDist;
+  if (dist && existsSync(path.join(dist, 'index.html'))) {
+    await app.register(fastifyStatic, { root: dist, wildcard: false, index: ['index.html'], maxAge: '1h' });
+    app.setNotFoundHandler((req, reply) => {
+      if (req.method === 'GET' && !req.url.startsWith('/api/')) {
+        return reply.header('cache-control', 'no-cache').sendFile('index.html');
+      }
+      return reply.code(404).send({ error: 'NOT_FOUND', message: 'Not found' } satisfies ApiError);
+    });
+  } else {
+    app.setNotFoundHandler((_req, reply) => reply.code(404).send({ error: 'NOT_FOUND', message: 'Not found' } satisfies ApiError));
+    if (dist) logger.warn({ dist }, 'FRONTEND_DIST has no index.html; dashboard will not be served');
+  }
+
+  const proxy = new VncProxy(
+    manager,
+    tokens,
+    {
+      adminSessionFromRequest: (req) => adminSessionFromRaw(app, config, adminSessions, req),
+      originAllowed: (req) => {
+        const origin = req.headers.origin;
+        // Browsers always send Origin on WebSocket upgrades; require it.
+        return typeof origin === 'string' && originMatches(origin, req.headers.host);
+      },
+    },
+    logger,
+  );
+  adminSessions.onDestroy((sid) => {
+    proxy.closeAdmin(sid);
+    tokens.revokeForAdmin(sid);
+  });
+  app.server.on('upgrade', (req, socket, head) => {
+    if (!proxy.handleUpgrade(req, socket, head)) {
+      socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+      socket.destroy();
+    }
+  });
+
+  if (deps.startMonitor !== false) monitor.start();
+
+  let closed = false;
+  return {
+    app,
+    manager,
+    monitor,
+    proxy,
+    adminSessions,
+    close: async () => {
+      if (closed) return;
+      closed = true;
+      monitor.stop();
+      proxy.closeAll();
+      await manager.shutdown();
+      await app.close();
+      await logs.close();
+    },
+  };
+}
