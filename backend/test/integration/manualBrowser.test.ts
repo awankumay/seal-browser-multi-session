@@ -88,11 +88,14 @@ describe.skipIf(!available)('manual browser mode', () => {
     await waitFor(() => fixture.probes.length >= 1, 20_000);
     expect(fixture.probes[0]?.webdriver).toBe('false');
     expect(fixture.probes[0]?.cookie).toMatch(/^fixture=\w+$/);
+    // Software WebGL must work without a GPU (Xvfb), otherwise the game canvas stays black.
+    expect(fixture.probes[0]?.webgl).toBe('yes');
 
     await manager.start('P');
     await waitFor(() => fixture.probes.length >= 2, 20_000);
     // The Playwright-controlled browser announces itself as automated; manual mode does not.
     expect(fixture.probes[1]?.webdriver).toBe('true');
+    expect(fixture.probes[1]?.webgl).toBe('yes');
 
     const m = manager.get('M');
     expect(m).toMatchObject({ state: 'RUNNING', browserMode: 'manual', controllable: false, viewerAvailable: true });
@@ -117,7 +120,7 @@ describe.skipIf(!available)('manual browser mode', () => {
     await manager.start('M');
     await waitFor(() => fixture.probes.length > before, 20_000);
     // Same cookie as on the first run: the profile on disk was reused.
-    expect(fixture.probes.at(-1)).toEqual({ webdriver: 'false', cookie: fixture.probes[0]?.cookie });
+    expect(fixture.probes.at(-1)).toEqual({ webdriver: 'false', cookie: fixture.probes[0]?.cookie, webgl: 'yes' });
   }, 90_000);
 
   it('detects the browser being killed as a crash', async () => {

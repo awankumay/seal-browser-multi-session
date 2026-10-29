@@ -66,9 +66,14 @@ describe('chromium arguments', () => {
     expect(args).toContain('--lang=id');
     expect(args).toContain('--window-size=1280,720');
   });
-  it('adds SwiftShader flags only when requested', () => {
-    const d = new PlaywrightBrowserDriver({ ...base, extraArgs: [], webglMode: 'swiftshader' });
-    expect(d.buildArgs(opts)).toContain('--enable-unsafe-swiftshader');
+  it('forces SwiftShader only when requested, but allows the software fallback in auto mode', () => {
+    const forced = new PlaywrightBrowserDriver({ ...base, extraArgs: [], webglMode: 'swiftshader' }).buildArgs(opts);
+    expect(forced).toEqual(expect.arrayContaining(['--use-angle=swiftshader', '--enable-unsafe-swiftshader']));
+    const auto = new ManualBrowserDriver({ ...base, extraArgs: [], webglMode: 'auto' }).buildArgs(opts);
+    expect(auto).toContain('--enable-unsafe-swiftshader');
+    expect(auto.some((a) => a.startsWith('--use-angle'))).toBe(false);
+    const gpu = new ManualBrowserDriver({ ...base, extraArgs: [], webglMode: 'gpu' }).buildArgs(opts);
+    expect(gpu).not.toContain('--enable-unsafe-swiftshader');
   });
   it('starts manual mode as a plain Chromium: own profile, no automation or debugging switches', () => {
     const d = new ManualBrowserDriver({ ...base, extraArgs: ['--remote-debugging-port=9222', '--lang=id'], webglMode: 'auto' });

@@ -125,6 +125,10 @@ export function buildChromiumArgs(config: AppConfig['browser'], opts: Pick<Brows
     '--hide-crash-restore-bubble',
     '--password-store=basic',
   ];
+  // Chromium only falls back to software WebGL (SwiftShader) on a machine without a GPU,
+  // such as Xvfb on a VPS, when --enable-unsafe-swiftshader is set. Playwright adds it on its
+  // own, a plain Chromium (manual mode) does not: without it the game canvas stays black.
+  if (config.webglMode === 'auto') args.push('--enable-unsafe-swiftshader');
   if (config.webglMode === 'swiftshader') args.push('--use-angle=swiftshader', '--enable-unsafe-swiftshader');
   if (config.webglMode === 'gpu') args.push('--ignore-gpu-blocklist', '--enable-gpu-rasterization');
   for (const a of config.extraArgs) {
