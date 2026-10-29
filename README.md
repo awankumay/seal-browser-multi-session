@@ -70,6 +70,14 @@ npm run test:e2e
 cp .env.example .env    # then: npm run hash-password, set SESSION_SECRET, npm start
 ```
 
+Branches:
+- `main` is the released version. Servers should track `main`
+  (`git pull` + `scripts/msb.sh rebuild`).
+- `develop` is where changes land. Open feature PRs into `develop`, then release with a
+  `develop` → `main` PR.
+- GitHub Actions CI runs only for pushes to `main` and PRs into `main`. Run
+  `npm run lint && npm test` locally before merging into `develop`.
+
 Layout: `shared/` (types and schemas), `backend/` (Fastify), `frontend/` (React + Vite),
 `deploy/` (systemd, Nginx, AppArmor, Docker, cloudflared), `scripts/` (operations),
 `tests/` (e2e, smoke, fixtures).
