@@ -14,6 +14,7 @@ export function SettingsPage() {
     ['Screen', `${c.screen.width}×${c.screen.height}×${c.screen.depth}`],
     ['Window manager', c.windowManager],
     ['Chromium sandbox', c.chromiumSandbox ? 'enabled' : 'DISABLED'],
+    ['Default browser mode', c.defaultBrowserMode],
     ['Browser start timeout', `${c.timeouts.browserStartMs / 1000} s`],
     ['Navigation timeout', `${c.timeouts.navigationMs / 1000} s`],
     ['Shutdown timeout', `${c.timeouts.shutdownMs / 1000} s`],

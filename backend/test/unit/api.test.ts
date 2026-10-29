@@ -311,6 +311,18 @@ describe('session API', () => {
     expect(ctx.browser.navigations).toEqual([{ sessionId: 'A', url: 'https://seal-miriel.my.id/' }]);
   });
 
+  it('accepts a browser mode and refuses navigate for manual sessions', async () => {
+    const ctx = await setupLoggedIn();
+    expect((await call(ctx, 'POST', '/api/sessions', { id: 'A', browserMode: 'stealth' })).statusCode).toBe(400);
+    const created = await call(ctx, 'POST', '/api/sessions', { id: 'A', browserMode: 'manual' });
+    expect(created.json()).toMatchObject({ browserMode: 'manual', controllable: false });
+    await call(ctx, 'POST', '/api/sessions/A/start');
+    const nav = await call(ctx, 'POST', '/api/sessions/A/navigate', {});
+    expect(nav.statusCode).toBe(409);
+    expect(nav.json().message).toMatch(/manual browser mode/);
+    expect((await call(ctx, 'PATCH', '/api/sessions/A', { browserMode: 'playwright' })).json().browserMode).toBe('playwright');
+  });
+
   it('refuses to delete a running session and keeps the profile by default', async () => {
     const ctx = await setupLoggedIn();
     await call(ctx, 'POST', '/api/sessions', { id: 'A' });

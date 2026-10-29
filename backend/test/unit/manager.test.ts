@@ -132,6 +132,47 @@ describe('SessionManager', () => {
     await second.manager.shutdown();
   });
 
+  it('defaults the browser mode from BROWSER_MODE and passes it to the driver', async () => {
+    const { manager, browser } = await makeManager(testConfig(hash, { BROWSER_MODE: 'manual' }));
+    await manager.create({ id: 'A' });
+    await manager.create({ id: 'B', browserMode: 'playwright' });
+    expect(manager.get('A')).toMatchObject({ browserMode: 'manual', controllable: false });
+    expect(manager.get('B')).toMatchObject({ browserMode: 'playwright', controllable: true });
+    await manager.start('A');
+    await manager.start('B');
+    expect(browser.launches.map((l) => [l.sessionId, l.mode])).toEqual([
+      ['A', 'manual'],
+      ['B', 'playwright'],
+    ]);
+  });
+
+  it('refuses navigate in manual mode and applies a mode change on the next start', async () => {
+    const { manager, browser, logs } = await makeManager(testConfig(hash));
+    await manager.create({ id: 'A', browserMode: 'manual' });
+    await manager.start('A');
+    await expect(manager.navigate('A')).rejects.toThrow(/manual browser mode/);
+    expect(browser.navigations).toHaveLength(0);
+    await manager.update('A', { browserMode: 'playwright' });
+    expect(logs.get('A').some((e) => e.message.includes('restart the session to apply it'))).toBe(true);
+    expect(manager.get('A').controllable).toBe(false); // still the running manual browser
+    await manager.restart('A');
+    expect(browser.launches.at(-1)?.mode).toBe('playwright');
+    expect(manager.get('A').controllable).toBe(true);
+    await manager.navigate('A');
+    expect(browser.navigations).toHaveLength(1);
+  });
+
+  it('treats records without a browser mode as playwright', async () => {
+    const config = testConfig(hash);
+    const first = await makeManager(config);
+    await first.manager.create({ id: 'A' });
+    const r = first.store.get('A')!;
+    delete r.browserMode;
+    await first.store.put(r);
+    const second = await makeManager(config);
+    expect(second.manager.get('A').browserMode).toBe('playwright');
+  });
+
   it('persists counters across restarts', async () => {
     const config = testConfig(hash);
     const first = await makeManager(config);

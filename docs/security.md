@@ -22,6 +22,7 @@ HTTPS entry point.
 | Session-to-session isolation | One X server, VNC socket, Chromium process and profile directory per session; a ticket for A cannot open B |
 | VNC not exposed | `x11vnc -rfbport 0 -unixsock` in a 0700 directory owned by the service user; socket 0600 |
 | X not exposed | `Xvfb -nolisten tcp -auth <cookie file>`; fresh cookie on every start |
+| Manual browser mode | Plain Chromium with no debugging pipe or port at all; the backend only spawns and signals the process |
 | CDP not exposed | Playwright uses `--remote-debugging-pipe`; `--remote-debugging-port/address` are stripped from `CHROMIUM_EXTRA_ARGS` |
 | Backend not exposed | Binds `127.0.0.1:8080`; Nginx/Cloudflare is the only public entry |
 | Non-root | Standalone: system user `sealmsb` (nologin). Container: `pwuser`. A warning is logged if started as root |

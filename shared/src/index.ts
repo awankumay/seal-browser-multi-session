@@ -14,6 +14,16 @@ export const SESSION_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
 
 export const sessionIdSchema = z.string().regex(SESSION_ID_PATTERN, 'Session ID must be 1-32 chars: letters, digits, "-" or "_", starting with a letter or digit');
 
+/**
+ * How Chromium is run for a session:
+ * - playwright: controlled over --remote-debugging-pipe (navigate, page title, diagnostics)
+ * - manual: a plain Chromium process with no automation channel, operated only by a
+ *   person through the viewer. Some human-verification pages (e.g. Cloudflare Turnstile)
+ *   refuse browsers that report themselves as automation-controlled.
+ */
+export const BROWSER_MODES = ['playwright', 'manual'] as const;
+export type BrowserMode = (typeof BROWSER_MODES)[number];
+
 export const createSessionSchema = z
   .object({
     id: sessionIdSchema,
@@ -22,6 +32,8 @@ export const createSessionSchema = z
     startUrl: z.url({ protocol: /^https?$/ }).max(2048).optional(),
     /** Start the browser automatically when the server boots. */
     autoStart: z.boolean().optional(),
+    /** Defaults to BROWSER_MODE from the server configuration. */
+    browserMode: z.enum(BROWSER_MODES).optional(),
   })
   .strict();
 export type CreateSessionRequest = z.infer<typeof createSessionSchema>;
@@ -31,6 +43,8 @@ export const updateSessionSchema = z
     label: z.string().trim().min(1).max(64).optional(),
     startUrl: z.url({ protocol: /^https?$/ }).max(2048).optional(),
     autoStart: z.boolean().optional(),
+    /** Takes effect on the next start. */
+    browserMode: z.enum(BROWSER_MODES).optional(),
   })
   .strict();
 export type UpdateSessionRequest = z.infer<typeof updateSessionSchema>;
@@ -63,6 +77,9 @@ export interface SessionInfo {
   health: SessionHealth;
   startUrl: string;
   autoStart: boolean;
+  browserMode: BrowserMode;
+  /** False in manual mode: navigate and diagnostics are not available. */
+  controllable: boolean;
   /** X display number used for this session (e.g. 101 -> ":101"). */
   display: number;
   createdAt: string;
@@ -125,6 +142,7 @@ export interface PublicSettings {
   automation: { enabled: boolean; allowedRoutines: string[] };
   windowManager: string;
   chromiumSandbox: boolean;
+  defaultBrowserMode: BrowserMode;
   version: string;
 }
 

@@ -230,5 +230,25 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
     await phone.close();
   });
 
+  await t.test('a session switched to manual browser mode runs without automation controls', async () => {
+    await page.goto(`${BASE}/sessions/B`);
+    await page.getByLabel('Browser mode').selectOption('manual');
+    await page.getByRole('button', { name: 'Save' }).click();
+    await waitUntil(async () => (await apiSession(page, 'B')).browserMode === 'manual', 10_000, 'browser mode not saved');
+    await page.getByRole('button', { name: 'Start', exact: true }).click();
+    await waitUntil(async () => (await apiSession(page, 'B')).state === 'RUNNING', 60_000, 'manual session B did not start');
+    const b = await apiSession(page, 'B');
+    assert.equal(b.controllable, false);
+    assert.equal(b.viewerAvailable, true);
+    await page.getByText('Manual (plain Chromium, no automation)').waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Go to start page' }).count(), 0);
+    await page.screenshot({ path: path.join(shots, '06-session-manual-mode.png'), fullPage: true });
+    await page.goto(`${BASE}/viewer/B`);
+    await page.locator('.conn-connected').waitFor({ timeout: 20_000 });
+    await page.waitForTimeout(1500);
+    await page.screenshot({ path: path.join(shots, '07-viewer-manual-mode.png') });
+    assert.equal((await apiSession(page, 'A')).state, 'RUNNING');
+  });
+
   await ctx.close();
 });

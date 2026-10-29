@@ -65,6 +65,18 @@ in `/var/backups/seal-msb`, and a cloudflared service unless you pass `--tunnel`
 sessions and logins. Switching modes = `uninstall` then `setup.sh --mode <other>`; data does
 not move between modes automatically (use backup/restore).
 
+## Browser modes
+Each session has a browser mode (Session settings; default from `BROWSER_MODE`):
+
+| Mode | How Chromium runs | Dashboard features |
+|---|---|---|
+| `playwright` (default) | Playwright over `--remote-debugging-pipe` | Navigate, page title/URL, diagnostic routines |
+| `manual` | Plain Chromium process, no automation channel | Start/stop/restart, viewer, crash recovery, resources |
+
+Use `manual` for logins protected by human verification (see
+[troubleshooting.md](troubleshooting.md#human-verification)). A mode change applies on the next
+start. Manual mode stops Chromium with SIGINT (a normal quit) so new cookies are written to disk.
+
 ## Scaling from 2 to 4 sessions
 1. Set `MAX_SESSIONS=4` in the env file (hard cap 8).
 2. `scripts/msb.sh restart`.

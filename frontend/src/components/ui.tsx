@@ -1,8 +1,23 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import type { SessionState } from '@seal-msb/shared';
+import type { BrowserMode, SessionState } from '@seal-msb/shared';
 
 export function StatusBadge({ state }: { state: SessionState }) {
   return <span className={`badge badge-${state.toLowerCase()}`}>{state}</span>;
+}
+
+/** Browser mode picker; allowDefault adds "server default" (BROWSER_MODE) as the empty choice. */
+export function BrowserModeField<T extends BrowserMode | ''>({ value, onChange, allowDefault = false }: { value: T; onChange: (v: T) => void; allowDefault?: boolean }) {
+  return (
+    <label>
+      Browser mode
+      <select value={value} onChange={(e) => onChange(e.target.value as T)}>
+        {allowDefault && <option value="">Server default (BROWSER_MODE)</option>}
+        <option value="playwright">Playwright (navigate, diagnostics)</option>
+        <option value="manual">Manual (plain Chromium, for logins with human verification)</option>
+      </select>
+      <span className="muted small">Manual runs Chromium without an automation channel; you operate it only through the viewer.</span>
+    </label>
+  );
 }
 
 export function Spinner({ label = 'Loading…' }: { label?: string }) {

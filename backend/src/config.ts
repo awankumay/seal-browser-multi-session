@@ -1,6 +1,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
+import { BROWSER_MODES, type BrowserMode } from '@seal-msb/shared';
 
 const bool = (def: boolean) =>
   z
@@ -57,6 +58,7 @@ const envSchema = z.object({
   CHROMIUM_EXECUTABLE_PATH: optionalString,
   CHROMIUM_EXTRA_ARGS: optionalString,
   WEBGL_MODE: z.enum(['auto', 'swiftshader', 'gpu']).default('auto'),
+  BROWSER_MODE: z.enum(BROWSER_MODES).default('playwright'),
 
   BROWSER_START_TIMEOUT_MS: int(30000, 1000, 600000),
   NAVIGATION_TIMEOUT_MS: int(45000, 1000, 600000),
@@ -113,6 +115,8 @@ export interface AppConfig {
     executablePath: string | undefined;
     extraArgs: string[];
     webglMode: 'auto' | 'swiftshader' | 'gpu';
+    /** Default for sessions created without an explicit browserMode. */
+    defaultMode: BrowserMode;
     startTimeoutMs: number;
     navigationTimeoutMs: number;
     shutdownTimeoutMs: number;
@@ -216,6 +220,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, version = '0.1.
       executablePath: e.CHROMIUM_EXECUTABLE_PATH,
       extraArgs: (e.CHROMIUM_EXTRA_ARGS ?? '').split(/\s+/).filter(Boolean),
       webglMode: e.WEBGL_MODE,
+      defaultMode: e.BROWSER_MODE,
       startTimeoutMs: e.BROWSER_START_TIMEOUT_MS,
       navigationTimeoutMs: e.NAVIGATION_TIMEOUT_MS,
       shutdownTimeoutMs: e.SESSION_SHUTDOWN_TIMEOUT_MS,
