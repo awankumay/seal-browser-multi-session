@@ -28,9 +28,11 @@
   if (gl) { gl.clearColor(0, 0.8, 0.2, 1); gl.clear(gl.COLOR_BUFFER_BIT); }
   document.addEventListener('mousedown', (e) => {
     document.body.style.background = '#c02020';
-    document.title = 'clicked:' + e.clientX + ',' + e.clientY;
+    document.title = (e.button === 2 ? 'rclicked:' : 'clicked:') + e.clientX + ',' + e.clientY;
     document.getElementById('field').focus();
   });
+  document.addEventListener('contextmenu', (e) => e.preventDefault());
+  document.addEventListener('wheel', (e) => { document.title = 'wheel:' + (e.deltaY > 0 ? 'down' : 'up'); });
   document.getElementById('field').addEventListener('input', (e) => { document.title = 'typed:' + e.target.value; });
 </script>
 </body>

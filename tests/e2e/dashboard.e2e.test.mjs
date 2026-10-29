@@ -230,6 +230,76 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
     await phone.close();
   });
 
+  await t.test('trackpad mode on a phone moves a cursor and sends left, right and wheel input', async () => {
+    const phone = await browser.newContext({ ...devices['Pixel 7'] });
+    const p = await phone.newPage();
+    await p.goto(BASE);
+    await p.getByLabel('Username').fill('admin');
+    await p.getByLabel('Password').fill(PASSWORD);
+    await p.getByRole('button', { name: 'Sign in' }).click();
+    await p.getByRole('heading', { name: 'Sessions', exact: true }).waitFor();
+    await p.goto(`${BASE}/viewer/A`);
+    await p.locator('.conn-connected').waitFor({ timeout: 20_000 });
+    // Touch devices start in trackpad mode.
+    const pad = p.getByTestId('trackpad-surface');
+    await pad.waitFor();
+    assert.equal(await p.getByRole('button', { name: /Trackpad/ }).getAttribute('aria-pressed'), 'true');
+    await p.waitForTimeout(800);
+    const title = async () => (await apiSession(p, 'A')).pageTitle ?? '';
+    const coords = (s) => s.split(':')[1].split(',').map(Number);
+    const box = await pad.boundingBox();
+    const cx = box.x + box.width / 2;
+    const cy = box.y + box.height / 2;
+
+    // Tap = left click at the cursor, which starts in the middle of the remote screen.
+    const before = await title(); // the previous phone test left a 'clicked:' title behind
+    await p.touchscreen.tap(cx, cy);
+    await waitUntil(async () => {
+      const s = await title();
+      return s.startsWith('clicked:') && s !== before;
+    }, 15_000, 'trackpad tap did not click');
+    const [x1, y1] = coords(await title());
+
+    // One-finger stroke to the left moves the cursor; the next tap clicks further left.
+    const cdp = await phone.newCDPSession(p);
+    const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+    await touch('touchStart', [[cx, cy]]);
+    for (let i = 1; i <= 10; i++) {
+      await touch('touchMove', [[cx - i * 12, cy]]);
+      await p.waitForTimeout(16);
+    }
+    await touch('touchEnd', []);
+    await p.waitForTimeout(400);
+    await p.touchscreen.tap(cx, cy);
+    await waitUntil(async () => {
+      const s = await title();
+      return s.startsWith('clicked:') && coords(s)[0] < x1 - 50;
+    }, 15_000, 'cursor did not move left');
+    const [x2, y2] = coords(await title());
+    assert.ok(Math.abs(y2 - y1) < 5, `cursor drifted vertically: ${y1} -> ${y2}`);
+
+    // Klik Kanan button = right click at the same spot.
+    await p.getByRole('button', { name: 'Klik Kanan' }).tap();
+    await waitUntil(async () => (await title()) === `rclicked:${x2},${y2}`, 15_000, 'Klik Kanan did not right-click at the cursor');
+
+    // Klik Kiri button = left click.
+    await p.getByRole('button', { name: 'Klik Kiri' }).tap();
+    await waitUntil(async () => (await title()) === `clicked:${x2},${y2}`, 15_000, 'Klik Kiri did not left-click at the cursor');
+
+    // Two fingers moving up = scroll down.
+    await touch('touchStart', [[cx - 30, cy + 40], [cx + 30, cy + 40]]);
+    for (let i = 1; i <= 8; i++) {
+      await touch('touchMove', [[cx - 30, cy + 40 - i * 10], [cx + 30, cy + 40 - i * 10]]);
+      await p.waitForTimeout(16);
+    }
+    await touch('touchEnd', []);
+    await waitUntil(async () => (await title()) === 'wheel:down', 15_000, 'two-finger scroll did not reach the page');
+
+    await p.waitForTimeout(800);
+    await p.screenshot({ path: path.join(shots, '08-mobile-trackpad.png') });
+    await phone.close();
+  });
+
   await t.test('a session switched to manual browser mode runs without automation controls', async () => {
     await page.goto(`${BASE}/sessions/B`);
     await page.getByLabel('Browser mode').selectOption('manual');

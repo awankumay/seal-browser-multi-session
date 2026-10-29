@@ -69,7 +69,11 @@ of websockify itself: it accepts `GET /api/sessions/:id/vnc` upgrades only with 
 dashboard cookie, a matching `Origin`, and a single-use ticket (60 s) that is bound to
 that session and that login, then pipes bytes to the session's socket. The dashboard
 uses the noVNC library (`@novnc/novnc`) with scaling, touch support and an on-screen
-keyboard bridge for Android. Separate websockify processes or per-session ports would
+keyboard bridge for Android. On phones the viewer also offers a trackpad mode
+(`frontend/src/trackpad.ts`, `remoteMouse.ts`, `components/TrackpadPanel.tsx`): finger
+strokes on a pad move a cursor drawn over the remote screen, and taps, the Klik Kiri /
+Klik Kanan buttons and two-finger scrolls are delivered as synthetic mouse/wheel events
+on noVNC's canvas, so noVNC still does the scaling and VNC encoding. Separate websockify processes or per-session ports would
 have meant more listeners to protect.
 
 ### Persistence: JSON state file, no database
