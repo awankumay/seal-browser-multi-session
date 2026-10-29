@@ -23,6 +23,7 @@ export class PlaywrightBrowserDriver implements BrowserDriver {
   async launch(opts: BrowserLaunchOptions, events: BrowserEvents): Promise<BrowserHandle> {
     await fs.mkdir(opts.profileDir, { recursive: true, mode: 0o700 });
     await clearStaleProfileLock(opts.profileDir, events);
+    await clearRestorableTabs(opts.profileDir);
 
     let context: BrowserContext;
     try {
@@ -72,6 +73,8 @@ export class PlaywrightBrowserDriver implements BrowserDriver {
     const mainPage = (): Page | null => context.pages().find((p) => !p.isClosed()) ?? null;
 
     const page = mainPage() ?? (await context.newPage());
+    // Only one tab per session: close anything else Chromium opened at startup.
+    for (const extra of context.pages()) if (extra !== page) await extra.close().catch(() => undefined);
     try {
       await page.goto(opts.startUrl, { timeout: opts.navigationTimeoutMs, waitUntil: 'domcontentloaded' });
       currentUrl = page.url();
@@ -171,6 +174,21 @@ export async function clearStaleProfileLock(profileDir: string, events: BrowserE
     throw new Error(`Profile is locked by running PID ${pid} that is not a Chromium for this session; refusing to touch it`);
   }
   for (const f of ['SingletonLock', 'SingletonSocket', 'SingletonCookie']) await fs.rm(path.join(profileDir, f), { force: true });
+}
+
+/**
+ * Chromium reopens the tabs of the previous run whenever that run did not end with
+ * a normal window close (SIGINT/SIGTERM from stop, a crash, a reboot), and then adds
+ * the start URL as one more tab, so every Start/Restart left one tab more. The saved
+ * tab list lives in <profile>/Default/Sessions (older builds: "Current Session" etc.);
+ * removing it makes each start open just the configured URL. Cookies, localStorage
+ * and the login are stored elsewhere in the profile and are not touched.
+ */
+export async function clearRestorableTabs(profileDir: string): Promise<void> {
+  const dir = path.join(profileDir, 'Default');
+  for (const f of ['Sessions', 'Current Session', 'Current Tabs', 'Last Session', 'Last Tabs']) {
+    await fs.rm(path.join(dir, f), { recursive: true, force: true });
+  }
 }
 
 function firstLine(msg: string): string {

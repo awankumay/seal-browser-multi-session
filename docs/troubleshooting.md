@@ -23,6 +23,10 @@ Do not disable the restriction globally. As a last resort for one host, `CHROMIU
 Left over from a hard kill. The app removes a stale lock automatically when no process uses
 that profile. If a stray Chromium still holds it: `pgrep -af -- '--user-data-dir=.*profiles/<id>'`.
 
+## More and more tabs after each Start/Restart
+
+Chromium reopens the previous run's tabs whenever that run ended without closing the window (stop from the dashboard, crash, reboot) and then opens the start URL as one extra tab. The backend deletes the saved tab list (`<profile>/Default/Sessions`) before every start, so each start shows exactly one tab on the session's start URL; cookies, localStorage and the game login are kept. Tabs that were already piled up disappear on the next Restart. Tabs you open yourself while playing (e.g. "Play in browser") stay until that restart.
+
 ## WebGL black / not available {#webgl}
 1. `scripts/msb.sh diagnose --browser` shows WebGL1/WebGL2 renderer. Expected on a VPS without
    GPU: `SwiftShader`.
