@@ -23,6 +23,9 @@ export class ManualBrowserDriver implements BrowserDriver {
 
   buildArgs(opts: BrowserLaunchOptions): string[] {
     const args = buildChromiumArgs(this.config, opts);
+    // Keep timers and rendering at full speed when the window is not focused, as Playwright
+    // does: a game in a session nobody is watching keeps running.
+    args.push('--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows');
     args.push(`--user-data-dir=${opts.profileDir}`);
     if (!this.config.sandbox) args.push('--no-sandbox');
     args.push(opts.startUrl);

@@ -10,12 +10,14 @@ const html = readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.ur
 // Reports what the page itself sees (navigator.webdriver, cookies) back to the server, so a
 // test can observe a browser that has no automation channel.
 const probeHtml = `<!doctype html><title>probe</title><script>
-fetch('/probe-report?webdriver=' + navigator.webdriver + '&cookie=' + encodeURIComponent(document.cookie));
+const gl = document.createElement('canvas').getContext('webgl');
+fetch('/probe-report?webdriver=' + navigator.webdriver + '&cookie=' + encodeURIComponent(document.cookie) + '&webgl=' + (gl ? 'yes' : 'no'));
 </script>`;
 
 export interface ProbeReport {
   webdriver: string | null;
   cookie: string | null;
+  webgl: string | null;
 }
 
 export async function startFixtureServer(): Promise<{ url: string; probes: ProbeReport[]; close(): Promise<void> }> {
@@ -23,7 +25,7 @@ export async function startFixtureServer(): Promise<{ url: string; probes: Probe
   const server = http.createServer((req, res) => {
     const u = new URL(req.url ?? '/', 'http://fixture');
     if (u.pathname === '/probe-report') {
-      probes.push({ webdriver: u.searchParams.get('webdriver'), cookie: u.searchParams.get('cookie') });
+      probes.push({ webdriver: u.searchParams.get('webdriver'), cookie: u.searchParams.get('cookie'), webgl: u.searchParams.get('webgl') });
       res.writeHead(204);
       res.end();
       return;

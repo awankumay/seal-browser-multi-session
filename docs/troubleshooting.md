@@ -26,7 +26,10 @@ that profile. If a stray Chromium still holds it: `pgrep -af -- '--user-data-dir
 ## WebGL black / not available {#webgl}
 1. `scripts/msb.sh diagnose --browser` shows WebGL1/WebGL2 renderer. Expected on a VPS without
    GPU: `SwiftShader`.
-2. `WEBGL_MODE=auto` (default) lets Chromium pick (falls back to SwiftShader without a GPU).
+2. `WEBGL_MODE=auto` (default) lets Chromium pick: a GPU when there is one, otherwise
+   SwiftShader (the app passes `--enable-unsafe-swiftshader`, which recent Chromium needs for
+   that fallback; before this fix, sessions in manual browser mode had no WebGL at all and a
+   game stayed on its loading screen).
    `WEBGL_MODE=swiftshader` forces software WebGL (`--use-angle=swiftshader`);
    `gpu` is for a server with a real GPU and X server.
 3. Intermittent: once during automated tests a WebGL canvas appeared blank in the VNC image
