@@ -34,6 +34,13 @@ and `/etc/cloudflared/config.yml` from `deploy/cloudflared/config.yml.example`.
 - `COOKIE_SECURE=true` (Cloudflare terminates HTTPS).
 - If the tunnel is the only entry, install with `--no-nginx`, or keep Nginx for LAN access.
 
+## cloudflared version
+- Container: the image tag is pinned in `compose.yaml` (currently `2026.10.5`). Override it with
+  `CLOUDFLARED_VERSION=<tag>` in `.env` (`latest` is accepted). `scripts/msb.sh update` /
+  `rebuild` pulls the selected tag and recreates the tunnel container.
+- Standalone: `cloudflared` comes from Cloudflare's apt repository; upgrade it with
+  `sudo apt-get update && sudo apt-get install --only-upgrade cloudflared`.
+
 ## Manage
 ```bash
 sudo scripts/cloudflare-tunnel.sh --status

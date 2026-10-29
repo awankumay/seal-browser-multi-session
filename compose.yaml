@@ -36,7 +36,9 @@ services:
     restart: unless-stopped
 
   cloudflared:
-    image: docker.io/cloudflare/cloudflared:2025.11.1
+    # Pinned for reproducible deploys; set CLOUDFLARED_VERSION in .env to change it
+    # ("latest" is allowed). scripts/msb.sh update pulls the selected tag.
+    image: docker.io/cloudflare/cloudflared:${CLOUDFLARED_VERSION:-2026.10.5}
     profiles: ["tunnel"]
     command: tunnel --no-autoupdate run
     environment:
