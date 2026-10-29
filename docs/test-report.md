@@ -37,6 +37,17 @@ Screenshots: `test-results/e2e/*.png` (not committed).
 | `diagnose --browser`: WebGL1 + WebGL2 via SwiftShader | pass |
 | 4 sessions in parallel (idle on fixture page) | ~250 MiB PSS each; host ~0.6–0.8 GiB used for the four |
 
+## Uninstall and coexistence with an existing Nginx
+| Item | Result |
+|---|---|
+| Standalone uninstall with another Nginx site enabled: service stopped, unit/site/AppArmor/`/opt` removed, other site still served, data + env kept | pass |
+| Standalone re-setup after uninstall: same env, sessions A/B restored, smoke test | pass |
+| Setup with a conflicting Nginx directive: site disabled again, Nginx not reloaded, other site still served | pass |
+| Setup warns on a duplicate `server_name` | pass |
+| Container setup with Docker already installed (`--install-engine docker` given): no apt calls, healthy | pass |
+| Container uninstall: containers removed, data volume + `.env` kept | pass |
+| Mode guard: setup refuses container while standalone is installed, and the reverse | pass |
+
 ## Not verified
 - **Live game https://seal-miriel.my.id/**: blocked by the test network (403 / DNS
   `ERR_NAME_NOT_RESOLVED`). Game loading, login, WebGL in the game, FPS, real-time network

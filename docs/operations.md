@@ -48,6 +48,23 @@ scripts/msb.sh restore backup.tar.gz --force   # ... moves current data to *.pre
 continuously). Backups contain logged-in browser profiles and the env file: store them like
 passwords.
 
+## Uninstall
+```bash
+sudo scripts/msb.sh uninstall --dry-run   # show what would be removed
+sudo scripts/msb.sh uninstall             # mode is detected; or --mode standalone|container
+sudo scripts/msb.sh uninstall --purge     # also delete profiles, state, logs, env file, user
+```
+Standalone removes the service and unit, the seal-msb Nginx site (then `nginx -t` and a
+reload, only when the remaining config is valid), the AppArmor profile, `/opt/seal-msb` and
+`/opt/seal-msb.prev`. Container runs `compose down` (`--purge` adds `-v` and removes the image).
+
+Always kept: Nginx itself and your other sites, packages (nginx, nodejs, xvfb, docker),
+firewall rules (printed with the command to remove them), Let's Encrypt certificates, backups
+in `/var/backups/seal-msb`, and a cloudflared service unless you pass `--tunnel`. Without
+`--purge` the data and env file stay, so running `setup.sh` again brings back the same
+sessions and logins. Switching modes = `uninstall` then `setup.sh --mode <other>`; data does
+not move between modes automatically (use backup/restore).
+
 ## Scaling from 2 to 4 sessions
 1. Set `MAX_SESSIONS=4` in the env file (hard cap 8).
 2. `scripts/msb.sh restart`.

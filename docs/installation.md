@@ -57,8 +57,20 @@ Useful flags: `--no-nginx` (when using Cloudflare Tunnel only), `--no-firewall`,
 
 ## 2b. Container install (Docker or Podman)
 ```bash
+# Docker or Podman already installed: it is detected and used as is (nothing is installed)
+sudo scripts/setup.sh --mode container
+# No engine yet: let setup install Ubuntu's docker.io + docker-compose-v2 (or podman)
 sudo scripts/setup.sh --mode container --install-engine docker   # or podman
 ```
+`--install-engine` is ignored when an engine is already present, so it never installs
+`docker.io` over Docker CE from docker.com (the two conflict). If Docker is present but
+`docker compose` is missing, setup stops and names the package to add
+(`docker-compose-plugin` for Docker CE). Nginx is only installed with `--domain`, and an
+installed Nginx is reused.
+
+Standalone and container cannot be installed at the same time (both use port 8080): setup
+refuses and tells you to run `scripts/uninstall.sh` for the other mode first.
+
 This builds `seal-msb:latest` from `deploy/docker/Dockerfile` (Playwright Ubuntu noble base),
 creates `.env` (`0600`) from `.env.example` with a generated secret and password hash, and runs
 `docker compose up -d`. The port is published as `127.0.0.1:8080` only.
@@ -68,6 +80,14 @@ tunnel (step 4). Podman: the scripts use `podman compose` / `podman-compose` whe
 absent. **Podman was not tested** in this release; Docker was.
 
 Behind a TLS-intercepting proxy, pass the CA for the build: `MSB_BUILD_CA_FILE=/path/ca.crt`.
+
+### Existing Nginx on the server
+Setup adds only its own files (`sites-available/seal-msb`, its symlink and
+`/etc/nginx/seal-msb-allow.conf`) and never edits other sites. It warns when another enabled
+site uses the same `server_name`, and if `nginx -t` fails with the new site, it disables that
+site again and stops **without reloading Nginx**, so your other sites keep running. Use a
+separate subdomain with `--domain`. If you manage Nginx yourself, run setup with
+`--no-nginx` and copy the `location` blocks from `deploy/nginx/seal-msb.conf`.
 
 ## 3. First login
 Open `https://msb.example.com/` (or `https://<server-ip>/` with the self-signed cert), sign in

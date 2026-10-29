@@ -85,6 +85,7 @@ compose_cmd() {
   if have docker && docker compose version >/dev/null 2>&1; then echo "docker compose"; return; fi
   if have podman && podman compose version >/dev/null 2>&1; then echo "podman compose"; return; fi
   if have podman-compose; then echo "podman-compose"; return; fi
+  if have docker-compose && docker-compose version >/dev/null 2>&1; then echo "docker-compose"; return; fi
   return 1
 }
 

@@ -26,8 +26,9 @@ cd seal-browser-multi-session
 # Mode standalone (systemd + Nginx HTTPS)
 sudo scripts/setup.sh --mode standalone --domain msb.domainanda.com --email anda@email.com
 
-# atau mode container (Docker / Podman)
-sudo scripts/setup.sh --mode container --install-engine docker
+# atau mode container: Docker/Podman yang sudah terpasang langsung dipakai
+sudo scripts/setup.sh --mode container
+# (hanya jika server belum punya Docker: tambahkan --install-engine docker)
 ```
 
 Setelah selesai, buka `https://msb.domainanda.com/`, login sebagai `admin`, buat session
@@ -43,6 +44,7 @@ Perintah harian (semua lewat `scripts/msb.sh`):
 | Cloudflare Tunnel | `sudo scripts/cloudflare-tunnel.sh --token <TOKEN>` |
 | Backup / restore | `scripts/msb.sh backup --stop` · `scripts/msb.sh restore file.tar.gz` |
 | Diagnosa (Chromium, WebGL, akses game) | `scripts/msb.sh diagnose --browser` |
+| Uninstall (data tetap disimpan) | `sudo scripts/msb.sh uninstall` · `--dry-run` · `--purge` (hapus semua data) |
 | Ganti password admin | `scripts/msb.sh hash-password` lalu ubah `ADMIN_PASSWORD_HASH` |
 
 Untuk 4 session: ubah `MAX_SESSIONS=4` di file env lalu `scripts/msb.sh restart`
