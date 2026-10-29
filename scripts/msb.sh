@@ -7,6 +7,7 @@
 #   scripts/msb.sh tunnel --token T   deploy with Cloudflare Tunnel
 #   scripts/msb.sh backup | restore ARCHIVE
 #   scripts/msb.sh diagnose [--browser]
+#   scripts/msb.sh uninstall [--purge]  remove the app (keeps data unless --purge)
 #   scripts/msb.sh check-env | hash-password
 DIR="$(cd "$(dirname "$0")" && pwd)"
 cmd="${1:-help}"; shift || true
@@ -20,6 +21,7 @@ case "$cmd" in
   backup) exec "$DIR/backup.sh" "$@" ;;
   restore) exec "$DIR/restore.sh" "$@" ;;
   diagnose) exec "$DIR/diagnose.sh" "$@" ;;
+  uninstall) exec "$DIR/uninstall.sh" "$@" ;;
   check-env)
     source "$DIR/lib/common.sh"
     if [[ "$(detect_mode)" == container ]]; then compose exec -T seal-msb node backend/dist/cli/check-env.js
@@ -28,5 +30,5 @@ case "$cmd" in
     source "$DIR/lib/common.sh"
     if [[ -f "$MSB_APP_DIR/backend/dist/cli/hash-password.js" ]]; then exec node "$MSB_APP_DIR/backend/dist/cli/hash-password.js"
     else exec node "$MSB_REPO_DIR/backend/dist/cli/hash-password.js"; fi ;;
-  *) sed -n '2,10p' "$0" ;;
+  *) sed -n '2,11p' "$0" ;;
 esac

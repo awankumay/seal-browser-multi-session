@@ -20,7 +20,8 @@ Usage: sudo $0 [options]
   --admin-password-file FILE    Read the admin password from FILE instead of prompting
   --no-nginx                    Do not configure Nginx (e.g. Cloudflare Tunnel only)
   --no-firewall                 Do not touch ufw
-  --install-engine docker|podman  Container mode: install the engine with apt
+  --install-engine docker|podman  Container mode: install the engine with apt, only when no
+                                Docker/Podman is installed yet (an existing one is always used)
   --yes                         Do not ask for confirmation
   --dry-run                     Print what would be done, change nothing
 USAGE
@@ -195,6 +196,11 @@ install_nginx() {
     # Hosts without IPv6 cannot bind [::]; drop those listen lines.
     [[ -e /proc/net/if_inet6 ]] || sed -i '/listen \[::\]/d' /etc/nginx/sites-available/seal-msb
   fi
+  # Another site already answering for this name would shadow (or be shadowed by) ours.
+  local other
+  other="$(grep -RlsE "^[[:space:]]*server_name[^;]*[[:space:]]${name//./\\.}([[:space:]]|;)" /etc/nginx/sites-enabled /etc/nginx/conf.d 2>/dev/null \
+    | while read -r f; do [[ "$(readlink -f "$f")" == /etc/nginx/sites-available/seal-msb ]] || echo "$f"; done || true)"
+  [[ -z "$other" ]] || warn "server_name $name is also used by: $other (Nginx will pick one of them; use a separate --domain)"
   run ln -sf /etc/nginx/sites-available/seal-msb /etc/nginx/sites-enabled/seal-msb
   if [[ -n "$DOMAIN" && -n "$EMAIL" && ! -f "$cert" ]]; then
     # Bootstrap: serve HTTP only for the ACME challenge, then obtain the certificate.
@@ -203,14 +209,21 @@ install_nginx() {
     run certbot certonly --webroot -w /var/www/html -d "$DOMAIN" --email "$EMAIL" --agree-tos --non-interactive
     run ln -sf /etc/nginx/sites-available/seal-msb /etc/nginx/sites-enabled/seal-msb
   fi
-  run nginx -t
-  run systemctl reload nginx
+  if [[ "$DRY_RUN" == 1 ]]; then run nginx -t; run systemctl reload nginx; return; fi
+  # Never leave an existing Nginx with a config it cannot load: on error, take our site out
+  # again so your other sites keep working, and stop.
+  if ! nginx -t >/dev/null 2>&1; then
+    nginx -t 2>&1 | sed 's/^/     /' >&2 || true
+    rm -f /etc/nginx/sites-enabled/seal-msb
+    die "nginx -t failed with the seal-msb site enabled; the site was disabled again and Nginx was not reloaded (see docs/troubleshooting.md#nginx-conflicts)"
+  fi
+  systemctl reload nginx
 }
 
 configure_firewall() {
   have ufw || { warn "ufw not installed; configure your firewall manually (docs/security.md)"; return; }
   info "firewall rules (ufw): allow SSH, HTTP(S) only; backend 8080, VNC and X stay closed"
-  run ufw allow OpenSSH
+  run ufw allow OpenSSH 2>/dev/null || run ufw allow 22/tcp
   if (( NGINX )); then
     if (( ${#ALLOW_CIDRS[@]} )); then
       for c in "${ALLOW_CIDRS[@]}"; do run ufw allow from "$c" to any port 443 proto tcp; done
@@ -228,6 +241,9 @@ configure_firewall() {
 
 setup_standalone() {
   check_os
+  if [[ "$(cat "$MSB_REPO_DIR/.msb-mode" 2>/dev/null)" == container ]]; then
+    die "a container install exists in this checkout; remove it first: scripts/uninstall.sh --mode container (data volume is kept)"
+  fi
   install_packages
   install_node
   create_user_and_dirs
@@ -257,7 +273,23 @@ DONE
 
 setup_container() {
   check_os
-  if [[ -n "$ENGINE" ]]; then
+  if [[ -f "/etc/systemd/system/$MSB_SERVICE.service" ]]; then
+    die "a standalone install exists (service $MSB_SERVICE); remove it first: sudo scripts/uninstall.sh --mode standalone (data is kept)"
+  fi
+  # An engine that is already installed is always used as is: never apt-install over it
+  # (docker.io from Ubuntu conflicts with docker-ce/containerd.io from Docker's repo).
+  local c
+  if c="$(compose_cmd)"; then
+    [[ -z "$ENGINE" ]] || ok "a container engine is already installed; ignoring --install-engine $ENGINE"
+  elif have docker || have podman; then
+    if have docker && dpkg -s docker-ce >/dev/null 2>&1; then
+      die "Docker CE is installed but the compose plugin is missing: sudo apt-get install docker-compose-plugin"
+    elif have docker; then
+      die "Docker is installed but 'docker compose' is missing: sudo apt-get install docker-compose-v2 (Ubuntu docker.io) or the compose plugin from your Docker source"
+    else
+      die "Podman is installed but no compose provider was found: sudo apt-get install podman-compose"
+    fi
+  elif [[ -n "$ENGINE" ]]; then
     info "installing container engine: $ENGINE"
     run apt-get update -q
     case "$ENGINE" in
@@ -265,9 +297,14 @@ setup_container() {
       podman) run env DEBIAN_FRONTEND=noninteractive apt-get install -y -q podman podman-compose ;;
       *) die "--install-engine must be docker or podman" ;;
     esac
+    c="$(compose_cmd)" || die "container engine installed but compose is still not available"
+  else
+    die "no Docker/Podman found. Install one, or re-run with --install-engine docker|podman"
   fi
-  local c; c="$(compose_cmd)" || die "no Docker/Podman compose found. Re-run with --install-engine docker|podman"
   ok "using: $c"
+  if [[ "$c" == docker* ]] && ! docker info >/dev/null 2>&1; then
+    die "the Docker daemon is not reachable: sudo systemctl enable --now docker"
+  fi
   info "building image"
   build_image
   local engine; engine="$(engine_cmd)" || engine=docker
@@ -279,7 +316,8 @@ setup_container() {
   compose up -d
   health_check "http://127.0.0.1:$(env_get "$MSB_REPO_DIR/.env" MSB_HOST_PORT | grep . || echo 8080)/api/health" || die "container is not healthy: run scripts/logs.sh app"
   if (( NGINX )) && [[ -n "$DOMAIN" ]]; then
-    run env DEBIAN_FRONTEND=noninteractive apt-get install -y -q nginx openssl
+    if have nginx && have openssl; then ok "using the installed Nginx"
+    else run env DEBIAN_FRONTEND=noninteractive apt-get install -y -q nginx openssl; fi
     install_nginx
     (( FIREWALL )) && configure_firewall
   fi

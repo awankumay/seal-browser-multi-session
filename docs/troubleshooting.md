@@ -44,6 +44,16 @@ that profile. If a stray Chromium still holds it: `pgrep -af -- '--user-data-dir
 - Cloudflare: WebSockets must be enabled for the zone (default on).
 - `scripts/msb.sh logs app | grep viewer` shows the reason (`bad origin`, `invalid ticket`).
 
+## Conflicts with an existing Nginx {#nginx-conflicts}
+- Setup stopped with `nginx -t failed with the seal-msb site enabled`: the seal-msb site was
+  disabled again and Nginx was not reloaded, so your sites are unaffected. The printed error
+  names the clash, usually a `server` for the same name/port with `default_server`, or a
+  `limit_req_zone` named `msb_login`/`msb_api` defined elsewhere. Rename or use another
+  `--domain`, then re-run setup.
+- `server_name ... is also used by`: two sites answer for one name; Nginx serves only one.
+  Use a dedicated subdomain.
+- To take seal-msb out of Nginx completely: `sudo scripts/msb.sh uninstall` (keeps data).
+
 ## Nginx fails to start
 - `nginx -t` mentions `[::]:443`: the host has no IPv6. Setup removes IPv6 `listen` lines when
   IPv6 is absent; remove them manually in a custom config.
