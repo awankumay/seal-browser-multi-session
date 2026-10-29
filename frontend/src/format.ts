@@ -1,0 +1,46 @@
+export function formatBytes(bytes: number | null | undefined): string {
+  if (bytes == null || !Number.isFinite(bytes)) return '–';
+  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
+  let v = bytes;
+  let i = 0;
+  while (v >= 1024 && i < units.length - 1) {
+    v /= 1024;
+    i += 1;
+  }
+  return `${v.toFixed(v >= 10 || i === 0 ? 0 : 1)} ${units[i]}`;
+}
+
+export function formatDuration(seconds: number | null | undefined): string {
+  if (seconds == null || seconds < 0) return '–';
+  const d = Math.floor(seconds / 86400);
+  const h = Math.floor((seconds % 86400) / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = Math.floor(seconds % 60);
+  if (d > 0) return `${d}d ${h}h`;
+  if (h > 0) return `${h}h ${m}m`;
+  if (m > 0) return `${m}m ${s}s`;
+  return `${s}s`;
+}
+
+export function formatRelative(iso: string | null | undefined, now = Date.now()): string {
+  if (!iso) return '–';
+  const diff = Math.round((now - new Date(iso).getTime()) / 1000);
+  if (diff < 5) return 'just now';
+  return `${formatDuration(diff)} ago`;
+}
+
+export function formatTime(iso: string | null | undefined): string {
+  if (!iso) return '–';
+  return new Date(iso).toLocaleString();
+}
+
+/** X11 keysym for a typed character (used by the on-screen keyboard bridge). */
+export function keysymForChar(ch: string): number | null {
+  const cp = ch.codePointAt(0);
+  if (cp === undefined) return null;
+  if (ch === '\n' || ch === '\r') return 0xff0d;
+  if (ch === '\t') return 0xff09;
+  if ((cp >= 0x20 && cp <= 0x7e) || (cp >= 0xa0 && cp <= 0xff)) return cp;
+  if (cp < 0x20) return null;
+  return 0x01000000 + cp;
+}

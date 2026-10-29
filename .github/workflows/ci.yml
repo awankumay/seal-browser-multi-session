@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: System packages (X server, VNC, window manager)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends xvfb x11vnc xauth xfwm4 dbus dbus-x11 shellcheck
+      - run: npm ci
+      - name: Playwright Chromium
+        run: npx playwright install --with-deps chromium
+      - run: npm run lint
+      - run: shellcheck -x -S warning scripts/*.sh scripts/lib/common.sh
+      - run: npm run typecheck
+      - run: npm test
+      - name: Integration tests (real Xvfb + Chromium)
+        run: npm run test:integration
+      - name: End-to-end tests (dashboard + remote viewer)
+        run: npm run test:e2e
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-screenshots
+          path: test-results/
+          if-no-files-found: ignore

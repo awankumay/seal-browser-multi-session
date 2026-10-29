@@ -1,0 +1,13 @@
+# AppArmor profile that lets Playwright's Chromium create the user namespaces
+# its sandbox needs on Ubuntu 23.10+/24.04 (kernel.apparmor_restrict_unprivileged_userns=1).
+# Same approach Ubuntu uses for Google Chrome. Install:
+#   sudo install -m 0644 deploy/apparmor/seal-msb-chromium /etc/apparmor.d/seal-msb-chromium
+#   sudo apparmor_parser -r /etc/apparmor.d/seal-msb-chromium
+abi <abi/4.0>,
+include <tunables/global>
+
+profile seal-msb-chromium /opt/seal-msb/ms-playwright/chromium-*/chrome-linux*/chrome flags=(unconfined) {
+  userns,
+
+  include if exists <local/seal-msb-chromium>
+}

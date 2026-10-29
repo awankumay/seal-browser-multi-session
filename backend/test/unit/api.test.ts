@@ -1,0 +1,357 @@
+import { existsSync, statSync } from 'node:fs';
+import path from 'node:path';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import type { LightMyRequestResponse } from 'fastify';
+import { buildApp, type App } from '../../src/app.js';
+import { hashPassword } from '../../src/auth/password.js';
+import { FakeBrowserDriver, FakeDisplayDriver, TEST_PASSWORD, silentLogger, testConfig } from '../helpers/fakes.js';
+
+let hash: string;
+beforeAll(async () => {
+  hash = await hashPassword(TEST_PASSWORD, { N: 1024 });
+});
+
+interface Ctx {
+  instance: App;
+  browser: FakeBrowserDriver;
+  display: FakeDisplayDriver;
+  cookie: string;
+  csrf: string;
+}
+
+const instances: App[] = [];
+afterEach(async () => {
+  while (instances.length) await instances.pop()!.close();
+});
+
+async function setup(overrides: Record<string, string> = {}): Promise<Omit<Ctx, 'cookie' | 'csrf'>> {
+  const browser = new FakeBrowserDriver();
+  const display = new FakeDisplayDriver();
+  const config = testConfig(hash, overrides);
+  const instance = await buildApp({ config, logger: silentLogger, browserDriver: browser, displayDriver: display, startMonitor: false });
+  instances.push(instance);
+  return { instance, browser, display };
+}
+
+function cookieOf(res: LightMyRequestResponse): string {
+  const c = res.cookies.find((x) => x.name === 'msb_sid');
+  if (!c) throw new Error('no session cookie');
+  return `msb_sid=${c.value}`;
+}
+
+async function login(instance: App): Promise<{ cookie: string; csrf: string }> {
+  const res = await instance.app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'admin', password: TEST_PASSWORD } });
+  expect(res.statusCode).toBe(200);
+  return { cookie: cookieOf(res), csrf: res.json().csrfToken };
+}
+
+async function setupLoggedIn(overrides: Record<string, string> = {}): Promise<Ctx> {
+  const base = await setup(overrides);
+  return { ...base, ...(await login(base.instance)) };
+}
+
+function call(ctx: Ctx, method: 'GET' | 'POST' | 'PATCH' | 'DELETE', url: string, payload?: unknown) {
+  return ctx.instance.app.inject({
+    method,
+    url,
+    headers: { cookie: ctx.cookie, 'x-csrf-token': ctx.csrf, ...(payload !== undefined ? { 'content-type': 'application/json' } : {}) },
+    payload: payload === undefined ? undefined : JSON.stringify(payload),
+  });
+}
+
+describe('authentication', () => {
+  it('health is public and reports status', async () => {
+    const { instance } = await setup();
+    const res = await instance.app.inject({ method: 'GET', url: '/api/health' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ status: 'ok', sessions: { total: 0 } });
+  });
+
+  it('rejects wrong password and wrong username with the same error', async () => {
+    const { instance } = await setup();
+    for (const payload of [
+      { username: 'admin', password: 'wrong password!' },
+      { username: 'root', password: TEST_PASSWORD },
+    ]) {
+      const res = await instance.app.inject({ method: 'POST', url: '/api/auth/login', payload });
+      expect(res.statusCode).toBe(401);
+      expect(res.json()).toEqual({ error: 'INVALID_CREDENTIALS', message: 'Invalid username or password' });
+      expect(res.cookies).toHaveLength(0);
+    }
+  });
+
+  it('validates the login body strictly', async () => {
+    const { instance } = await setup();
+    const res = await instance.app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'admin', password: 'x', extra: 1 } });
+    expect(res.statusCode).toBe(400);
+    expect(res.json().error).toBe('VALIDATION_FAILED');
+  });
+
+  it('rate-limits login attempts', async () => {
+    const { instance } = await setup({ LOGIN_RATE_LIMIT_MAX: '3' });
+    const codes: number[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      const res = await instance.app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'admin', password: 'wrong password!' } });
+      codes.push(res.statusCode);
+    }
+    expect(codes).toEqual([401, 401, 401, 429, 429]);
+  });
+
+  it('issues an httpOnly SameSite=Strict signed cookie', async () => {
+    const { instance } = await setup();
+    const res = await instance.app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'admin', password: TEST_PASSWORD } });
+    const c = res.cookies.find((x) => x.name === 'msb_sid')!;
+    expect(c.httpOnly).toBe(true);
+    expect(c.sameSite).toBe('Strict');
+    expect(c.value).toContain('.'); // signature
+    expect(res.json().csrfToken).toBeTruthy();
+  });
+
+  it('uses a __Host- Secure cookie when COOKIE_SECURE is on', async () => {
+    const { instance } = await setup({ COOKIE_SECURE: 'true' });
+    const res = await instance.app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'admin', password: TEST_PASSWORD } });
+    const c = res.cookies.find((x) => x.name === '__Host-msb_sid')!;
+    expect(c.secure).toBe(true);
+    expect(c.path).toBe('/');
+    expect(res.headers['strict-transport-security']).toBeDefined();
+  });
+
+  it('requires a login for every management endpoint', async () => {
+    const { instance } = await setup();
+    const routes: [string, string][] = [
+      ['GET', '/api/sessions'],
+      ['POST', '/api/sessions'],
+      ['GET', '/api/sessions/A'],
+      ['PATCH', '/api/sessions/A'],
+      ['DELETE', '/api/sessions/A'],
+      ['POST', '/api/sessions/A/start'],
+      ['POST', '/api/sessions/A/stop'],
+      ['POST', '/api/sessions/A/restart'],
+      ['POST', '/api/sessions/A/navigate'],
+      ['GET', '/api/sessions/A/logs'],
+      ['POST', '/api/sessions/A/viewer-token'],
+      ['GET', '/api/system/resources'],
+      ['GET', '/api/settings'],
+      ['GET', '/api/automation/routines'],
+      ['POST', '/api/sessions/A/automation/webgl-check'],
+      ['POST', '/api/auth/logout'],
+    ];
+    for (const [method, url] of routes) {
+      const res = await instance.app.inject({ method: method as 'GET', url });
+      expect(res.statusCode, `${method} ${url}`).toBe(401);
+    }
+  });
+
+  it('rejects forged or tampered cookies', async () => {
+    const { instance } = await setup();
+    const { cookie } = await login(instance);
+    const tampered = `${cookie.slice(0, -3)}abc`;
+    const res = await instance.app.inject({ method: 'GET', url: '/api/sessions', headers: { cookie: tampered } });
+    expect(res.statusCode).toBe(401);
+  });
+
+  it('requires the CSRF token for state-changing requests', async () => {
+    const ctx = await setupLoggedIn();
+    const noToken = await ctx.instance.app.inject({ method: 'POST', url: '/api/sessions', headers: { cookie: ctx.cookie }, payload: { id: 'A' } });
+    expect(noToken.statusCode).toBe(403);
+    expect(noToken.json().error).toBe('CSRF_FAILED');
+    const badToken = await ctx.instance.app.inject({ method: 'POST', url: '/api/sessions', headers: { cookie: ctx.cookie, 'x-csrf-token': 'nope' }, payload: { id: 'A' } });
+    expect(badToken.statusCode).toBe(403);
+    expect((await call(ctx, 'POST', '/api/sessions', { id: 'A' })).statusCode).toBe(201);
+  });
+
+  it('rejects cross-origin state-changing requests', async () => {
+    const ctx = await setupLoggedIn();
+    const res = await ctx.instance.app.inject({
+      method: 'POST',
+      url: '/api/sessions',
+      headers: { cookie: ctx.cookie, 'x-csrf-token': ctx.csrf, origin: 'https://evil.example', host: 'msb.local' },
+      payload: { id: 'A' },
+    });
+    expect(res.statusCode).toBe(403);
+    expect(res.json().error).toBe('ORIGIN_MISMATCH');
+    const same = await ctx.instance.app.inject({
+      method: 'POST',
+      url: '/api/sessions',
+      headers: { cookie: ctx.cookie, 'x-csrf-token': ctx.csrf, origin: 'https://msb.local', host: 'msb.local' },
+      payload: { id: 'A' },
+    });
+    expect(same.statusCode).toBe(201);
+  });
+
+  it('logout invalidates the session cookie server side', async () => {
+    const ctx = await setupLoggedIn();
+    expect((await call(ctx, 'POST', '/api/auth/logout')).statusCode).toBe(200);
+    expect((await call(ctx, 'GET', '/api/sessions')).statusCode).toBe(401);
+  });
+
+  it('sets security headers', async () => {
+    const { instance } = await setup();
+    const res = await instance.app.inject({ method: 'GET', url: '/api/health' });
+    expect(res.headers['content-security-policy']).toContain("frame-ancestors 'none'");
+    expect(res.headers['x-content-type-options']).toBe('nosniff');
+    expect(res.headers['referrer-policy']).toBe('no-referrer');
+  });
+});
+
+describe('session API', () => {
+  it('creates sessions with separate profile directories', async () => {
+    const ctx = await setupLoggedIn();
+    const a = await call(ctx, 'POST', '/api/sessions', { id: 'A', label: 'Main' });
+    const b = await call(ctx, 'POST', '/api/sessions', { id: 'B' });
+    expect(a.statusCode).toBe(201);
+    expect(a.json()).toMatchObject({ id: 'A', label: 'Main', state: 'STOPPED', startUrl: 'https://seal-miriel.my.id/', display: 101 });
+    expect(b.json().display).toBe(102);
+    const pa = ctx.instance.manager.profileDir('A');
+    const pb = ctx.instance.manager.profileDir('B');
+    expect(pa).not.toBe(pb);
+    expect(existsSync(pa) && existsSync(pb)).toBe(true);
+    expect(statSync(pa).mode & 0o777).toBe(0o700);
+  });
+
+  it('rejects duplicate IDs, invalid IDs and the max session count', async () => {
+    const ctx = await setupLoggedIn();
+    for (const id of ['../etc', '', 'a b', 'x'.repeat(33), '-start', 'A/B', 'é']) {
+      const res = await call(ctx, 'POST', '/api/sessions', { id });
+      expect(res.statusCode, JSON.stringify(id)).toBe(400);
+    }
+    expect((await call(ctx, 'POST', '/api/sessions', { id: 'A' })).statusCode).toBe(201);
+    const dup = await call(ctx, 'POST', '/api/sessions', { id: 'A' });
+    expect(dup.statusCode).toBe(409);
+    expect(dup.json().error).toBe('ALREADY_EXISTS');
+    expect((await call(ctx, 'POST', '/api/sessions', { id: 'B' })).statusCode).toBe(201);
+    const over = await call(ctx, 'POST', '/api/sessions', { id: 'C' });
+    expect(over.statusCode).toBe(409);
+    expect(over.json().error).toBe('LIMIT_REACHED');
+  });
+
+  it('rejects unknown fields and disallowed start URLs', async () => {
+    const ctx = await setupLoggedIn();
+    expect((await call(ctx, 'POST', '/api/sessions', { id: 'A', shell: 'rm -rf /' })).statusCode).toBe(400);
+    const evil = await call(ctx, 'POST', '/api/sessions', { id: 'A', startUrl: 'https://evil.example/' });
+    expect(evil.statusCode).toBe(400);
+    expect((await call(ctx, 'POST', '/api/sessions', { id: 'A', startUrl: 'file:///etc/passwd' })).statusCode).toBe(400);
+    expect((await call(ctx, 'POST', '/api/sessions', { id: 'A', startUrl: 'https://seal-miriel.my.id/play' })).statusCode).toBe(201);
+  });
+
+  it('returns 404 for unknown sessions and 400 for invalid IDs in the path', async () => {
+    const ctx = await setupLoggedIn();
+    expect((await call(ctx, 'GET', '/api/sessions/nope')).statusCode).toBe(404);
+    expect((await call(ctx, 'POST', '/api/sessions/nope/start')).statusCode).toBe(404);
+    expect((await call(ctx, 'GET', '/api/sessions/..%2F..%2Fetc')).statusCode).toBe(400);
+  });
+
+  it('starts and stops sessions independently', async () => {
+    const ctx = await setupLoggedIn();
+    await call(ctx, 'POST', '/api/sessions', { id: 'A' });
+    await call(ctx, 'POST', '/api/sessions', { id: 'B' });
+    const a = await call(ctx, 'POST', '/api/sessions/A/start');
+    expect(a.statusCode).toBe(200);
+    expect(a.json()).toMatchObject({ state: 'RUNNING', viewerAvailable: true, health: 'healthy' });
+    expect((await call(ctx, 'POST', '/api/sessions/B/start')).json().state).toBe('RUNNING');
+    expect(ctx.browser.launches.map((l) => l.profileDir)).toEqual([ctx.instance.manager.profileDir('A'), ctx.instance.manager.profileDir('B')]);
+    expect(new Set(ctx.display.started.map((d) => d.displayNumber)).size).toBe(2);
+
+    const stopA = await call(ctx, 'POST', '/api/sessions/A/stop');
+    expect(stopA.json().state).toBe('STOPPED');
+    expect((await call(ctx, 'GET', '/api/sessions/B')).json().state).toBe('RUNNING');
+    expect(ctx.browser.closed).toEqual(['A']);
+  });
+
+  it('start is idempotent for a running session', async () => {
+    const ctx = await setupLoggedIn();
+    await call(ctx, 'POST', '/api/sessions', { id: 'A' });
+    await call(ctx, 'POST', '/api/sessions/A/start');
+    expect((await call(ctx, 'POST', '/api/sessions/A/start')).json().state).toBe('RUNNING');
+    expect(ctx.browser.launches).toHaveLength(1);
+  });
+
+  it('reports browser start errors without leaking resources', async () => {
+    const ctx = await setupLoggedIn();
+    await call(ctx, 'POST', '/api/sessions', { id: 'A' });
+    ctx.browser.failNext = new Error('Chromium sandbox failed to start');
+    const res = await call(ctx, 'POST', '/api/sessions/A/start');
+    expect(res.statusCode).toBe(500);
+    expect(res.json()).toMatchObject({ error: 'START_FAILED', message: 'Chromium sandbox failed to start' });
+    const info = (await call(ctx, 'GET', '/api/sessions/A')).json();
+    expect(info).toMatchObject({ state: 'ERROR', lastError: 'Chromium sandbox failed to start', health: 'unhealthy' });
+    expect(ctx.display.stopped).toBe(1); // display released after failed launch
+    const logs = (await call(ctx, 'GET', '/api/sessions/A/logs')).json();
+    expect(logs.entries.some((e: { message: string }) => e.message.includes('Start failed'))).toBe(true);
+    // A retry works.
+    expect((await call(ctx, 'POST', '/api/sessions/A/start')).json().state).toBe('RUNNING');
+  });
+
+  it('restart counts restarts and relaunches the browser', async () => {
+    const ctx = await setupLoggedIn();
+    await call(ctx, 'POST', '/api/sessions', { id: 'A' });
+    await call(ctx, 'POST', '/api/sessions/A/start');
+    const r = await call(ctx, 'POST', '/api/sessions/A/restart');
+    expect(r.json()).toMatchObject({ state: 'RUNNING', restartCount: 1 });
+    expect(ctx.browser.launches).toHaveLength(2);
+    expect(ctx.browser.closed).toEqual(['A']);
+  });
+
+  it('issues viewer tokens only for running sessions', async () => {
+    const ctx = await setupLoggedIn();
+    await call(ctx, 'POST', '/api/sessions', { id: 'A' });
+    expect((await call(ctx, 'POST', '/api/sessions/A/viewer-token')).statusCode).toBe(409);
+    await call(ctx, 'POST', '/api/sessions/A/start');
+    const t = await call(ctx, 'POST', '/api/sessions/A/viewer-token');
+    expect(t.statusCode).toBe(200);
+    expect(t.json().path).toMatch(/^\/api\/sessions\/A\/vnc\?token=[\w-]{20,}$/);
+  });
+
+  it('navigates only to allowed origins', async () => {
+    const ctx = await setupLoggedIn();
+    await call(ctx, 'POST', '/api/sessions', { id: 'A' });
+    await call(ctx, 'POST', '/api/sessions/A/start');
+    expect((await call(ctx, 'POST', '/api/sessions/A/navigate', { url: 'https://evil.example/' })).statusCode).toBe(400);
+    expect((await call(ctx, 'POST', '/api/sessions/A/navigate', {})).statusCode).toBe(200);
+    expect(ctx.browser.navigations).toEqual([{ sessionId: 'A', url: 'https://seal-miriel.my.id/' }]);
+  });
+
+  it('refuses to delete a running session and keeps the profile by default', async () => {
+    const ctx = await setupLoggedIn();
+    await call(ctx, 'POST', '/api/sessions', { id: 'A' });
+    await call(ctx, 'POST', '/api/sessions/A/start');
+    expect((await call(ctx, 'DELETE', '/api/sessions/A')).statusCode).toBe(409);
+    await call(ctx, 'POST', '/api/sessions/A/stop');
+    const profile = ctx.instance.manager.profileDir('A');
+    expect((await call(ctx, 'DELETE', '/api/sessions/A')).json()).toEqual({ profileMovedTo: null });
+    expect(existsSync(profile)).toBe(true);
+    // Re-creating the same ID reuses the profile (persistent login).
+    await call(ctx, 'POST', '/api/sessions', { id: 'A' });
+    const moved = (await call(ctx, 'DELETE', '/api/sessions/A?deleteProfile=true')).json().profileMovedTo as string;
+    expect(moved).toContain(`${path.sep}trash${path.sep}A-`);
+    expect(existsSync(profile)).toBe(false);
+    expect(existsSync(moved)).toBe(true);
+  });
+
+  it('keeps automation disabled by default', async () => {
+    const ctx = await setupLoggedIn();
+    await call(ctx, 'POST', '/api/sessions', { id: 'A' });
+    await call(ctx, 'POST', '/api/sessions/A/start');
+    const list = (await call(ctx, 'GET', '/api/automation/routines')).json();
+    expect(list.enabled).toBe(false);
+    expect(list.routines.every((r: { enabled: boolean }) => !r.enabled)).toBe(true);
+    expect((await call(ctx, 'POST', '/api/sessions/A/automation/webgl-check')).statusCode).toBe(403);
+    expect((await call(ctx, 'POST', '/api/sessions/A/automation/autoplay')).statusCode).toBe(404);
+  });
+
+  it('settings never expose secrets', async () => {
+    const ctx = await setupLoggedIn();
+    const body = (await call(ctx, 'GET', '/api/settings')).body;
+    expect(body).not.toContain(hash);
+    expect(body).not.toContain('x'.repeat(48));
+    expect(JSON.parse(body).maxSessions).toBe(2);
+  });
+
+  it('honours MAX_SESSIONS=4', async () => {
+    const ctx = await setupLoggedIn({ MAX_SESSIONS: '4' });
+    for (const id of ['A', 'B', 'C', 'D']) expect((await call(ctx, 'POST', '/api/sessions', { id })).statusCode).toBe(201);
+    for (const id of ['A', 'B', 'C', 'D']) expect((await call(ctx, 'POST', `/api/sessions/${id}/start`)).json().state).toBe('RUNNING');
+    expect((await call(ctx, 'POST', '/api/sessions', { id: 'E' })).statusCode).toBe(409);
+    expect(new Set(ctx.display.started.map((d) => d.displayNumber))).toEqual(new Set([101, 102, 103, 104]));
+  });
+});
