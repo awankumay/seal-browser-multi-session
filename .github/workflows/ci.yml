@@ -1,9 +1,13 @@
 name: CI
 
+# CI runs only for the release branch: pushes to main and pull requests into main
+# (e.g. the develop -> main release PR). Work on develop and feature branches is
+# validated locally (npm run lint && npm test) to save Actions minutes.
 on:
   push:
     branches: [main]
   pull_request:
+    branches: [main]
 
 jobs:
   test:
