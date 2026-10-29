@@ -1,7 +1,9 @@
 import type { Page } from 'playwright';
+import type { BrowserMode } from '@seal-msb/shared';
 
 export interface BrowserLaunchOptions {
   sessionId: string;
+  mode: BrowserMode;
   profileDir: string;
   startUrl: string;
   env: Record<string, string>;
@@ -19,6 +21,8 @@ export interface BrowserEvents {
 }
 
 export interface BrowserHandle {
+  /** False when there is no automation channel (manual mode): navigate/newPage reject. */
+  readonly controllable: boolean;
   pid(): number | null;
   currentUrl(): string | null;
   title(): Promise<string | null>;

@@ -17,29 +17,12 @@ export class PlaywrightBrowserDriver implements BrowserDriver {
   constructor(private readonly config: AppConfig['browser']) {}
 
   buildArgs(opts: BrowserLaunchOptions): string[] {
-    const args = [
-      `--window-size=${opts.width},${opts.height}`,
-      '--window-position=0,0',
-      '--start-maximized',
-      '--no-first-run',
-      '--no-default-browser-check',
-      '--disable-session-crashed-bubble',
-      '--hide-crash-restore-bubble',
-      '--password-store=basic',
-    ];
-    if (this.config.webglMode === 'swiftshader') args.push('--use-angle=swiftshader', '--enable-unsafe-swiftshader');
-    if (this.config.webglMode === 'gpu') args.push('--ignore-gpu-blocklist', '--enable-gpu-rasterization');
-    for (const a of this.config.extraArgs) {
-      // Never allow a debugging port to be opened through configuration.
-      if (/^--remote-debugging-(port|address)/.test(a)) continue;
-      args.push(a);
-    }
-    return args;
+    return buildChromiumArgs(this.config, opts);
   }
 
   async launch(opts: BrowserLaunchOptions, events: BrowserEvents): Promise<BrowserHandle> {
     await fs.mkdir(opts.profileDir, { recursive: true, mode: 0o700 });
-    await this.clearStaleProfileLock(opts.profileDir, events);
+    await clearStaleProfileLock(opts.profileDir, events);
 
     let context: BrowserContext;
     try {
@@ -99,6 +82,7 @@ export class PlaywrightBrowserDriver implements BrowserDriver {
     }
 
     return {
+      controllable: true,
       pid: () => mainPid,
       currentUrl: () => mainPage()?.url() ?? currentUrl,
       title: async () => {
@@ -127,40 +111,62 @@ export class PlaywrightBrowserDriver implements BrowserDriver {
       },
     };
   }
+}
 
-  /**
-   * Chromium refuses to start when SingletonLock points at a live process.
-   * If the lock owner is dead (crash, power loss) the lock is removed. If it is
-   * alive *and* is a Chromium using exactly this profile, it is an orphan of a
-   * previous backend run and is terminated. Nothing else is ever killed.
-   */
-  private async clearStaleProfileLock(profileDir: string, events: BrowserEvents): Promise<void> {
-    const lock = path.join(profileDir, 'SingletonLock');
-    let target: string;
-    try {
-      target = await fs.readlink(lock);
-    } catch {
-      return;
-    }
-    const [host, pidStr] = [target.slice(0, target.lastIndexOf('-')), target.slice(target.lastIndexOf('-') + 1)];
-    const pid = Number(pidStr);
-    const owners = await findProcessesByArg(`--user-data-dir=${profileDir}`);
-    if (host === os.hostname() && owners.length > 0) {
-      for (const p of owners) {
-        events.onLog('warn', `Terminating orphaned Chromium (PID ${p}) still using this session's profile`);
-        try {
-          process.kill(p, 'SIGTERM');
-        } catch {
-          /* already gone */
-        }
-      }
-      await sleep(1500);
-      for (const p of owners) if (isAlive(p)) process.kill(p, 'SIGKILL');
-    } else if (host === os.hostname() && Number.isInteger(pid) && isAlive(pid)) {
-      throw new Error(`Profile is locked by running PID ${pid} that is not a Chromium for this session; refusing to touch it`);
-    }
-    for (const f of ['SingletonLock', 'SingletonSocket', 'SingletonCookie']) await fs.rm(path.join(profileDir, f), { force: true });
+/** Launch flags shared by both browser modes. Remote-debugging flags are always dropped. */
+export function buildChromiumArgs(config: AppConfig['browser'], opts: Pick<BrowserLaunchOptions, 'width' | 'height'>): string[] {
+  const args = [
+    `--window-size=${opts.width},${opts.height}`,
+    '--window-position=0,0',
+    '--start-maximized',
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--disable-session-crashed-bubble',
+    '--hide-crash-restore-bubble',
+    '--password-store=basic',
+  ];
+  if (config.webglMode === 'swiftshader') args.push('--use-angle=swiftshader', '--enable-unsafe-swiftshader');
+  if (config.webglMode === 'gpu') args.push('--ignore-gpu-blocklist', '--enable-gpu-rasterization');
+  for (const a of config.extraArgs) {
+    // Never allow a debugging port to be opened through configuration.
+    if (/^--remote-debugging-(port|address)/.test(a)) continue;
+    args.push(a);
   }
+  return args;
+}
+
+/**
+ * Chromium refuses to start when SingletonLock points at a live process.
+ * If the lock owner is dead (crash, power loss) the lock is removed. If it is
+ * alive *and* is a Chromium using exactly this profile, it is an orphan of a
+ * previous backend run and is terminated. Nothing else is ever killed.
+ */
+export async function clearStaleProfileLock(profileDir: string, events: BrowserEvents): Promise<void> {
+  const lock = path.join(profileDir, 'SingletonLock');
+  let target: string;
+  try {
+    target = await fs.readlink(lock);
+  } catch {
+    return;
+  }
+  const [host, pidStr] = [target.slice(0, target.lastIndexOf('-')), target.slice(target.lastIndexOf('-') + 1)];
+  const pid = Number(pidStr);
+  const owners = await findProcessesByArg(`--user-data-dir=${profileDir}`);
+  if (host === os.hostname() && owners.length > 0) {
+    for (const p of owners) {
+      events.onLog('warn', `Terminating orphaned Chromium (PID ${p}) still using this session's profile`);
+      try {
+        process.kill(p, 'SIGTERM');
+      } catch {
+        /* already gone */
+      }
+    }
+    await sleep(1500);
+    for (const p of owners) if (isAlive(p)) process.kill(p, 'SIGKILL');
+  } else if (host === os.hostname() && Number.isInteger(pid) && isAlive(pid)) {
+    throw new Error(`Profile is locked by running PID ${pid} that is not a Chromium for this session; refusing to touch it`);
+  }
+  for (const f of ['SingletonLock', 'SingletonSocket', 'SingletonCookie']) await fs.rm(path.join(profileDir, f), { force: true });
 }
 
 function firstLine(msg: string): string {

@@ -75,6 +75,30 @@ sudo ss -tlnp                # 8080 must be on 127.0.0.1 only; no 5900/9222
 sudo ufw status verbose
 ```
 
+## Login shows "The security check failed to load" (Cloudflare) {#human-verification}
+Cloudflare's human verification (Turnstile) often refuses browsers that report themselves as
+automation-controlled. In browser mode **playwright** Chromium runs under Playwright, which sets
+`navigator.webdriver = true`. Switch the session to **manual**:
+
+1. Dashboard → session → **Session settings** → Browser mode: **Manual** → Save.
+2. **Restart** the session, open the viewer and log in by hand.
+
+Manual mode starts the same Chromium build with the same profile and display, but with no
+automation channel and none of Playwright's switches; nothing is spoofed. The dashboard can then
+only start, stop and watch that browser: **Go to start page**, the page title and the diagnostic
+routines are unavailable (use the address bar in the viewer). Set `BROWSER_MODE=manual` to make
+it the default for new sessions.
+
+Notes:
+- The yellow "Chrome for Testing ... only for automated testing" bar is informational (it is the
+  build Playwright installs) and does not mean the browser is automated.
+- After switching a profile from playwright to manual, the first start may restore one extra tab
+  from the previous run; close it.
+- Still failing in manual mode: check the server clock (`timedatectl` → synchronized: yes), that
+  `challenges.cloudflare.com` is reachable from the server, and try another Cloudflare-protected
+  site in the same session. Whether the game's check passes in manual mode was **not verifiable**
+  from the build environment (the site is blocked there).
+
 ## Game site not loading
 `diagnose --browser` reports reachability of `GAME_URL`. DNS errors (`ERR_NAME_NOT_RESOLVED`)
 or 403s come from the network, not the app. Navigation is limited to `ALLOWED_START_ORIGINS`

@@ -173,6 +173,7 @@ export class SessionManager extends EventEmitter {
       label: req.label ?? `Session ${req.id}`,
       startUrl,
       autoStart: req.autoStart ?? false,
+      browserMode: req.browserMode ?? this.config.browser.defaultMode,
       slot,
       createdAt: new Date().toISOString(),
       desiredState: 'STOPPED',
@@ -197,8 +198,13 @@ export class SessionManager extends EventEmitter {
     if (req.label !== undefined) patch.label = req.label;
     if (req.startUrl !== undefined) patch.startUrl = req.startUrl;
     if (req.autoStart !== undefined) patch.autoStart = req.autoStart;
+    if (req.browserMode !== undefined) patch.browserMode = req.browserMode;
+    const before = this.requireRecord(id).browserMode ?? 'playwright';
     const r = await this.deps.store.update(id, patch);
     this.log(id, 'info', 'Session settings updated');
+    if (req.browserMode && req.browserMode !== before && this.runtimes.get(id)?.state === 'RUNNING') {
+      this.log(id, 'info', `Browser mode changed to ${req.browserMode}; restart the session to apply it`);
+    }
     return this.toInfo(r);
   }
 
@@ -266,6 +272,9 @@ export class SessionManager extends EventEmitter {
     if (!isAllowedStartUrl(this.config, target)) throw new SessionError('INVALID', 'URL origin is not allowed');
     const browser = this.browser(id);
     if (!browser) throw new SessionError('CONFLICT', `Session ${id} is not running`);
+    if (!browser.controllable) {
+      throw new SessionError('CONFLICT', 'Navigate is not available in manual browser mode; use the address bar in the viewer');
+    }
     try {
       await browser.navigate(target);
     } catch (err) {
@@ -341,6 +350,7 @@ export class SessionManager extends EventEmitter {
       rt.browser = await this.deps.browserDriver.launch(
         {
           sessionId: id,
+          mode: record.browserMode ?? 'playwright',
           profileDir: this.profileDir(id),
           startUrl: record.startUrl,
           env: rt.display.env,
@@ -537,6 +547,8 @@ export class SessionManager extends EventEmitter {
       health: this.health(rt, viewer),
       startUrl: r.startUrl,
       autoStart: r.autoStart,
+      browserMode: r.browserMode ?? 'playwright',
+      controllable: rt.browser ? rt.browser.controllable : (r.browserMode ?? 'playwright') === 'playwright',
       display: this.displayNumber(r),
       createdAt: r.createdAt,
       startedAt: iso(rt.startedAt),

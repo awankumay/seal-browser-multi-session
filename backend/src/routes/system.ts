@@ -36,6 +36,7 @@ export function systemRoutes(app: FastifyInstance, deps: { config: AppConfig; ma
     automation: { enabled: config.automation.enabled, allowedRoutines: config.automation.allowedRoutines },
     windowManager: config.display.windowManager,
     chromiumSandbox: config.browser.sandbox,
+    defaultBrowserMode: config.browser.defaultMode,
     version: config.version,
   }));
 }

@@ -1,11 +1,11 @@
 import { useState, type FormEvent } from 'react';
-import { SESSION_ID_PATTERN } from '@seal-msb/shared';
+import { SESSION_ID_PATTERN, type BrowserMode } from '@seal-msb/shared';
 import { api } from '../api';
 import { formatBytes, formatDuration, formatRelative } from '../format';
 import { usePolling } from '../hooks';
 import { Link } from '../router';
 import { SessionActions } from '../components/SessionActions';
-import { ErrorBox, Meter, Spinner, StatusBadge, useToast } from '../components/ui';
+import { BrowserModeField, ErrorBox, Meter, Spinner, StatusBadge, useToast } from '../components/ui';
 
 export function DashboardPage() {
   const sessions = usePolling(() => api.sessions(), 3000);
@@ -101,6 +101,7 @@ function CreateSessionForm({ existing, onCreated }: { existing: string[]; onCrea
   const [id, setId] = useState(() => suggestId(existing));
   const [label, setLabel] = useState('');
   const [autoStart, setAutoStart] = useState(false);
+  const [browserMode, setBrowserMode] = useState<BrowserMode | ''>('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const toast = useToast();
@@ -112,7 +113,7 @@ function CreateSessionForm({ existing, onCreated }: { existing: string[]; onCrea
     setBusy(true);
     setError(null);
     try {
-      await api.createSession({ id, label: label.trim() || undefined, autoStart });
+      await api.createSession({ id, label: label.trim() || undefined, autoStart, browserMode: browserMode || undefined });
       toast('success', `Session ${id} created`);
       setId(suggestId([...existing, id]));
       setLabel('');
@@ -138,6 +139,7 @@ function CreateSessionForm({ existing, onCreated }: { existing: string[]; onCrea
           <input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={64} placeholder="e.g. Main account" />
         </label>
       </div>
+      <BrowserModeField value={browserMode} onChange={setBrowserMode} allowDefault />
       <label className="checkbox">
         <input type="checkbox" checked={autoStart} onChange={(e) => setAutoStart(e.target.checked)} />
         Start automatically when the server boots

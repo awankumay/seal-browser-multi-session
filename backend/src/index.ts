@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { buildApp } from './app.js';
 import { ConfigError, loadConfig } from './config.js';
 import { createLogger } from './logger.js';
+import { ManualBrowserDriver, ModeBrowserDriver } from './browser/manualBrowser.js';
 import { PlaywrightBrowserDriver } from './browser/playwrightBrowser.js';
 import { XvfbDisplayDriver } from './display/xvfbDisplay.js';
 
@@ -38,7 +39,10 @@ async function main(): Promise<void> {
     config,
     logger,
     displayDriver: new XvfbDisplayDriver(config.display),
-    browserDriver: new PlaywrightBrowserDriver(config.browser),
+    browserDriver: new ModeBrowserDriver({
+      playwright: new PlaywrightBrowserDriver(config.browser),
+      manual: new ManualBrowserDriver(config.browser),
+    }),
   });
 
   let shuttingDown = false;

@@ -3,6 +3,7 @@ import { safeText, safeUrl } from '../../src/util/redact.js';
 import { ViewerTokenStore } from '../../src/viewer/tokens.js';
 import { AdminSessionStore } from '../../src/auth/adminSessions.js';
 import { PlaywrightBrowserDriver, describeLaunchError } from '../../src/browser/playwrightBrowser.js';
+import { ManualBrowserDriver } from '../../src/browser/manualBrowser.js';
 
 describe('redaction', () => {
   it('strips query strings and fragments from URLs', () => {
@@ -56,8 +57,8 @@ describe('admin sessions', () => {
 });
 
 describe('chromium arguments', () => {
-  const base = { sandbox: true, executablePath: undefined, startTimeoutMs: 1, navigationTimeoutMs: 1, shutdownTimeoutMs: 1 };
-  const opts = { sessionId: 'A', profileDir: '/x', startUrl: 'https://a/', env: {}, width: 1280, height: 720, startTimeoutMs: 1, navigationTimeoutMs: 1 };
+  const base = { sandbox: true, executablePath: undefined, defaultMode: 'playwright' as const, startTimeoutMs: 1, navigationTimeoutMs: 1, shutdownTimeoutMs: 1 };
+  const opts = { sessionId: 'A', mode: 'manual' as const, profileDir: '/x', startUrl: 'https://a/', env: {}, width: 1280, height: 720, startTimeoutMs: 1, navigationTimeoutMs: 1 };
   it('never lets configuration open a remote debugging port', () => {
     const d = new PlaywrightBrowserDriver({ ...base, extraArgs: ['--remote-debugging-port=9222', '--remote-debugging-address=0.0.0.0', '--lang=id'], webglMode: 'auto' });
     const args = d.buildArgs(opts);
@@ -68,6 +69,16 @@ describe('chromium arguments', () => {
   it('adds SwiftShader flags only when requested', () => {
     const d = new PlaywrightBrowserDriver({ ...base, extraArgs: [], webglMode: 'swiftshader' });
     expect(d.buildArgs(opts)).toContain('--enable-unsafe-swiftshader');
+  });
+  it('starts manual mode as a plain Chromium: own profile, no automation or debugging switches', () => {
+    const d = new ManualBrowserDriver({ ...base, extraArgs: ['--remote-debugging-port=9222', '--lang=id'], webglMode: 'auto' });
+    const args = d.buildArgs(opts);
+    expect(args).toContain('--user-data-dir=/x');
+    expect(args).toContain('--lang=id');
+    expect(args.at(-1)).toBe('https://a/');
+    expect(args.some((a) => /^--(remote-debugging|enable-automation)/.test(a))).toBe(false);
+    expect(args).not.toContain('--no-sandbox');
+    expect(new ManualBrowserDriver({ ...base, sandbox: false, extraArgs: [], webglMode: 'auto' }).buildArgs(opts)).toContain('--no-sandbox');
   });
   it('explains common launch failures', () => {
     expect(describeLaunchError(new Error("Executable doesn't exist at /x"), true)).toMatch(/playwright install/);

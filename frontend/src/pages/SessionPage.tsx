@@ -5,7 +5,7 @@ import { formatBytes, formatDuration, formatRelative, formatTime } from '../form
 import { usePolling } from '../hooks';
 import { useRouter } from '../router';
 import { SessionActions } from '../components/SessionActions';
-import { ErrorBox, Spinner, StatusBadge, useConfirm, useToast } from '../components/ui';
+import { BrowserModeField, ErrorBox, Spinner, StatusBadge, useConfirm, useToast } from '../components/ui';
 
 export function SessionPage({ id }: { id: string }) {
   const session = usePolling(() => api.session(id), 3000, [id]);
@@ -31,6 +31,8 @@ export function SessionPage({ id }: { id: string }) {
             <dd>{s.health}</dd>
             <dt>Display</dt>
             <dd>:{s.display}</dd>
+            <dt>Browser mode</dt>
+            <dd>{s.browserMode === 'manual' ? 'Manual (plain Chromium, no automation)' : 'Playwright'}</dd>
             <dt>Created</dt>
             <dd>{formatTime(s.createdAt)}</dd>
             <dt>Started</dt>
@@ -60,7 +62,7 @@ export function SessionPage({ id }: { id: string }) {
           </dl>
           {s.lastError && <div className="alert alert-error">{s.lastError}</div>}
           <SessionActions session={s} onChanged={() => void session.refresh()} />
-          {s.state === 'RUNNING' && <NavigateHome session={s} />}
+          {s.state === 'RUNNING' && s.controllable && <NavigateHome session={s} />}
         </section>
         <section className="card">
           <h2>Logs</h2>
@@ -110,6 +112,7 @@ function SessionSettings({ session, onSaved }: { session: SessionInfo; onSaved: 
   const [label, setLabel] = useState(session.label);
   const [startUrl, setStartUrl] = useState(session.startUrl);
   const [autoStart, setAutoStart] = useState(session.autoStart);
+  const [browserMode, setBrowserMode] = useState(session.browserMode);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const toast = useToast();
@@ -119,7 +122,7 @@ function SessionSettings({ session, onSaved }: { session: SessionInfo; onSaved: 
     setBusy(true);
     setError(null);
     try {
-      await api.updateSession(session.id, { label, startUrl, autoStart });
+      await api.updateSession(session.id, { label, startUrl, autoStart, browserMode });
       toast('success', 'Settings saved');
       onSaved();
     } catch (err) {
@@ -142,11 +145,12 @@ function SessionSettings({ session, onSaved }: { session: SessionInfo; onSaved: 
           <input value={startUrl} onChange={(e) => setStartUrl(e.target.value)} type="url" required />
         </label>
       </div>
+      <BrowserModeField value={browserMode} onChange={(m) => m && setBrowserMode(m)} />
       <label className="checkbox">
         <input type="checkbox" checked={autoStart} onChange={(e) => setAutoStart(e.target.checked)} />
         Start automatically when the server boots
       </label>
-      <p className="muted small">The start URL is used on the next start. Only origins listed in ALLOWED_START_ORIGINS are accepted.</p>
+      <p className="muted small">The start URL and browser mode are used on the next start. Only origins listed in ALLOWED_START_ORIGINS are accepted.</p>
       <button type="submit" className="btn" disabled={busy}>
         Save
       </button>
@@ -162,6 +166,7 @@ function Automation({ session }: { session: SessionInfo }) {
   return (
     <section className="card">
       <h2>Diagnostics (approved test routines)</h2>
+      {!session.controllable && <p className="muted">Not available in manual browser mode.</p>}
       {!routines.data.enabled && <p className="muted">Automation is disabled (AUTOMATION_ENABLED=false). Only diagnostic routines exist; gameplay is never automated.</p>}
       <ul className="routine-list">
         {routines.data.routines.map((r) => (
@@ -173,7 +178,7 @@ function Automation({ session }: { session: SessionInfo }) {
             <button
               type="button"
               className="btn btn-small"
-              disabled={!r.enabled || session.state !== 'RUNNING' || !!busy}
+              disabled={!r.enabled || !session.controllable || session.state !== 'RUNNING' || !!busy}
               onClick={() => {
                 setBusy(r.name);
                 api
