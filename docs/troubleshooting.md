@@ -1,0 +1,71 @@
+# Troubleshooting
+
+Start with `scripts/msb.sh diagnose --browser` and `scripts/msb.sh logs errors`.
+
+## Service will not start (exit 78)
+Configuration error. `scripts/msb.sh check-env` prints which variable is wrong. Common cases:
+`SESSION_SECRET` shorter than 32 chars, `ADMIN_PASSWORD_HASH` missing or not `scrypt:...`
+(hashes use `:` separators so they survive shell/env-file quoting), `COOKIE_SECURE=false` in
+production.
+
+## Chromium fails: "No usable sandbox" / namespace errors
+Ubuntu 24.04 restricts unprivileged user namespaces. Standalone setup installs
+`/etc/apparmor.d/seal-msb-chromium`. Check:
+```bash
+sudo aa-status | grep seal-msb
+sudo apparmor_parser -r /etc/apparmor.d/seal-msb-chromium
+```
+Do not disable the restriction globally. As a last resort for one host, `CHROMIUM_SANDBOX=false`
+(less isolation; documented in [security.md](security.md)). Containers use
+`CHROMIUM_SANDBOX=false` by default because the container is the boundary.
+
+## Chromium fails: "profile in use" / SingletonLock
+Left over from a hard kill. The app removes a stale lock automatically when no process uses
+that profile. If a stray Chromium still holds it: `pgrep -af -- '--user-data-dir=.*profiles/<id>'`.
+
+## WebGL black / not available {#webgl}
+1. `scripts/msb.sh diagnose --browser` shows WebGL1/WebGL2 renderer. Expected on a VPS without
+   GPU: `SwiftShader`.
+2. `WEBGL_MODE=auto` (default) lets Chromium pick (falls back to SwiftShader without a GPU).
+   `WEBGL_MODE=swiftshader` forces software WebGL (`--use-angle=swiftshader`);
+   `gpu` is for a server with a real GPU and X server.
+3. Intermittent: once during automated tests a WebGL canvas appeared blank in the VNC image
+   while it rendered correctly on the X display in isolated runs. If you see this, reload the
+   page; if it persists, try `CHROMIUM_EXTRA_ARGS=--disable-gpu-compositing` and report the
+   output of `diagnose --browser`.
+4. Visit `chrome://gpu` inside the session viewer for details.
+
+## Viewer stays "Connecting" or closes with 1006 / 403
+- Through Nginx: the WebSocket location must re-set `Host`, `X-Forwarded-*`, `Upgrade` and
+  `Connection` (a `proxy_set_header` inside a location drops the inherited ones). The shipped
+  config does this; check custom configs.
+- The ticket is single-use and valid 60 s; the page fetches a new one on Reconnect.
+- The origin must match: open the dashboard on the same hostname the proxy forwards.
+- Cloudflare: WebSockets must be enabled for the zone (default on).
+- `scripts/msb.sh logs app | grep viewer` shows the reason (`bad origin`, `invalid ticket`).
+
+## Nginx fails to start
+- `nginx -t` mentions `[::]:443`: the host has no IPv6. Setup removes IPv6 `listen` lines when
+  IPv6 is absent; remove them manually in a custom config.
+- `unknown directive "http2"`: nginx 1.24 (Ubuntu 24.04) uses `listen 443 ssl http2;`.
+- Port 80 in use by the default site: `sudo rm /etc/nginx/sites-enabled/default`.
+
+## x11vnc "buffer overflow" / socket path errors
+Unix socket paths are limited to 107 bytes. Keep `RUNTIME_DIR` short (`/run/seal-msb`, or the
+default `/tmp/seal-msb-<uid>`). The app refuses paths over 100 bytes with a clear error.
+
+## Playwright browser download fails
+The Playwright CDN (`playwright.azureedge.net` / `cdn.playwright.dev`) must be reachable during
+setup. Behind a proxy set `HTTPS_PROXY`; for Docker builds pass `MSB_BUILD_CA_FILE`.
+
+## Port checks
+Only 22, 80 and 443 should be public:
+```bash
+sudo ss -tlnp                # 8080 must be on 127.0.0.1 only; no 5900/9222
+sudo ufw status verbose
+```
+
+## Game site not loading
+`diagnose --browser` reports reachability of `GAME_URL`. DNS errors (`ERR_NAME_NOT_RESOLVED`)
+or 403s come from the network, not the app. Navigation is limited to `ALLOWED_START_ORIGINS`
+(defaults to the origin of `GAME_URL`).

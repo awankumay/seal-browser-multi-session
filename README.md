@@ -1,0 +1,73 @@
+# Seal Miriel Multi-Session Browser
+
+Web dashboard for running 2–4 isolated Chromium sessions for
+[Seal Miriel](https://seal-miriel.my.id/) on an Ubuntu 24.04 server, each with its own
+persistent profile, viewable and controllable from a PC or Android browser through noVNC.
+
+- One Xvfb display + window manager + VNC (unix socket only) + Chromium profile per session
+- Fastify backend: admin login (scrypt), CSRF, rate limiting, strict CSP, audit log,
+  CPU/RAM monitoring, crash recovery, state restore after reboot
+- React dashboard: sessions, start/stop/restart, navigate, live viewer (mouse, touch,
+  on-screen keyboard, send text, fit/1:1 scaling, fullscreen), logs, system page
+- Deploy as **standalone** (systemd) or **container** (Docker/Podman), with Nginx HTTPS or
+  Cloudflare Tunnel; no VNC, CDP or backend port is public
+- No game automation: automation is disabled by default and limited to read-only checks
+
+> Compatibility with the live game (loading, login, WebGL performance) has **not been
+> verified** yet: the site was unreachable from the build environment. See
+> [docs/test-report.md](docs/test-report.md).
+
+## Quick start (Bahasa Indonesia)
+
+```bash
+git clone https://github.com/awankumay/seal-browser-multi-session.git
+cd seal-browser-multi-session
+
+# Mode standalone (systemd + Nginx HTTPS)
+sudo scripts/setup.sh --mode standalone --domain msb.domainanda.com --email anda@email.com
+
+# atau mode container (Docker / Podman)
+sudo scripts/setup.sh --mode container --install-engine docker
+```
+
+Setelah selesai, buka `https://msb.domainanda.com/`, login sebagai `admin`, buat session
+(misalnya A dan B), lalu tekan **Start** dan **Open viewer**.
+
+Perintah harian (semua lewat `scripts/msb.sh`):
+
+| Tujuan | Perintah |
+|---|---|
+| Start / Stop / Restart / Status | `scripts/msb.sh start` · `stop` · `restart` · `status` |
+| Lihat log | `scripts/msb.sh logs app -f` · `logs errors` · `logs session A -f` |
+| Update dari git / rebuild | `scripts/msb.sh update` · `scripts/msb.sh rebuild` |
+| Cloudflare Tunnel | `sudo scripts/cloudflare-tunnel.sh --token <TOKEN>` |
+| Backup / restore | `scripts/msb.sh backup --stop` · `scripts/msb.sh restore file.tar.gz` |
+| Diagnosa (Chromium, WebGL, akses game) | `scripts/msb.sh diagnose --browser` |
+| Ganti password admin | `scripts/msb.sh hash-password` lalu ubah `ADMIN_PASSWORD_HASH` |
+
+Untuk 4 session: ubah `MAX_SESSIONS=4` di file env lalu `scripts/msb.sh restart`
+(disarankan minimal 4 vCPU / 8 GB RAM).
+
+## Documentation
+- [Installation](docs/installation.md): standalone, container, Podman, HTTPS, VPN
+- [Operations](docs/operations.md): start/stop, logs, update, backup, scaling, sizing
+- [Cloudflare Tunnel](docs/deployment-cloudflare.md)
+- [Architecture](docs/architecture.md)
+- [Security](docs/security.md)
+- [Troubleshooting](docs/troubleshooting.md)
+- [Test report](docs/test-report.md)
+- [Implementation plan](docs/implementation-plan.md)
+
+## Development
+```bash
+nvm use                 # Node 22.12+
+npm ci
+npm run build && npm run lint && npm test
+npm run test:integration   # needs xvfb x11vnc xfwm4 dbus-x11 + Playwright Chromium
+npm run test:e2e
+cp .env.example .env    # then: npm run hash-password, set SESSION_SECRET, npm start
+```
+
+Layout: `shared/` (types and schemas), `backend/` (Fastify), `frontend/` (React + Vite),
+`deploy/` (systemd, Nginx, AppArmor, Docker, cloudflared), `scripts/` (operations),
+`tests/` (e2e, smoke, fixtures).
