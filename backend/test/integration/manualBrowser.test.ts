@@ -4,7 +4,9 @@
  * Skipped automatically when the X tools are not installed.
  */
 import { execFileSync } from 'node:child_process';
+import { promises as fs } from 'node:fs';
 import net from 'node:net';
+import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { hashPassword } from '../../src/auth/password.js';
 import { ManualBrowserDriver, ModeBrowserDriver } from '../../src/browser/manualBrowser.js';
@@ -122,6 +124,21 @@ describe.skipIf(!available)('manual browser mode', () => {
     // Same cookie as on the first run: the profile on disk was reused.
     expect(fixture.probes.at(-1)).toEqual({ webdriver: 'false', cookie: fixture.probes[0]?.cookie, webgl: 'yes' });
   }, 90_000);
+
+  it('does not bring back the previous run\'s tabs on start, but keeps the login', async () => {
+    await manager.stop('M');
+    // Chromium saved the tab list of the run that was just stopped; on the next start it would
+    // reopen those tabs and add the start URL as one more (one extra tab per Start/Restart).
+    const sessions = path.join(manager.profileDir('M'), 'Default', 'Sessions');
+    expect((await fs.readdir(sessions)).length).toBeGreaterThan(0);
+    await fs.writeFile(path.join(sessions, 'Session_planted'), 'old tabs');
+
+    const before = fixture.probes.length;
+    await manager.start('M');
+    await waitFor(() => fixture.probes.length > before, 20_000);
+    expect(await fs.readdir(sessions).catch(() => [])).not.toContain('Session_planted');
+    expect(fixture.probes.at(-1)?.cookie).toBe(fixture.probes[0]?.cookie);
+  }, 60_000);
 
   it('detects the browser being killed as a crash', async () => {
     const pid = manager.get('M').state === 'RUNNING' ? manager.browser('M')!.pid() : null;

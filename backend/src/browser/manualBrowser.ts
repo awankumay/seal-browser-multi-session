@@ -5,7 +5,7 @@ import type { AppConfig } from '../config.js';
 import { ManagedProcess, waitForSpawn } from '../util/managedProcess.js';
 import { safeUrl } from '../util/redact.js';
 import { sleep } from '../util/time.js';
-import { buildChromiumArgs, clearStaleProfileLock, describeLaunchError } from './playwrightBrowser.js';
+import { buildChromiumArgs, clearRestorableTabs, clearStaleProfileLock, describeLaunchError } from './playwrightBrowser.js';
 import type { BrowserDriver, BrowserEvents, BrowserHandle, BrowserLaunchOptions } from './types.js';
 
 /** How long Chromium must stay up after spawning before the start counts as successful. */
@@ -39,6 +39,7 @@ export class ManualBrowserDriver implements BrowserDriver {
   async launch(opts: BrowserLaunchOptions, events: BrowserEvents): Promise<BrowserHandle> {
     await fs.mkdir(opts.profileDir, { recursive: true, mode: 0o700 });
     await clearStaleProfileLock(opts.profileDir, events);
+    await clearRestorableTabs(opts.profileDir);
 
     const proc = new ManagedProcess(`chromium:${opts.sessionId}`, this.executable(), this.buildArgs(opts), {
       env: { ...process.env, ...opts.env },
