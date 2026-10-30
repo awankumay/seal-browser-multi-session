@@ -81,6 +81,10 @@ absent. **Podman was not tested** in this release; Docker was.
 
 Behind a TLS-intercepting proxy, pass the CA for the build: `MSB_BUILD_CA_FILE=/path/ca.crt`.
 
+Host-specific tuning (CPU cap, GPU WebGL through `/dev/dri`, extra Chromium flags) goes in
+`compose.override.yaml`, which `docker compose` loads automatically. Start from
+`compose.override.example.yaml`; it explains each option and its measured effect.
+
 ### Existing Nginx on the server
 Setup adds only its own files (`sites-available/seal-msb`, its symlink and
 `/etc/nginx/seal-msb-allow.conf`) and never edits other sites. It warns when another enabled
