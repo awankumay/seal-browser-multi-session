@@ -100,7 +100,7 @@ install_packages() {
   run env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
     ca-certificates curl gnupg rsync openssl jq \
     xvfb x11vnc xauth xfwm4 dbus dbus-x11 fonts-noto-color-emoji fonts-noto-cjk fonts-liberation \
-    nginx ufw apparmor
+    nginx ufw apparmor pci.ids
 }
 
 install_node() {

@@ -1,3 +1,5 @@
+import type { GpuDevice, GpuStatus } from '@seal-msb/shared';
+
 export function formatBytes(bytes: number | null | undefined): string {
   if (bytes == null || !Number.isFinite(bytes)) return '–';
   const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB'];
@@ -50,4 +52,16 @@ export function sessionInitials(id: string): string {
   const words = id.split(/[-_]+|(?<=[a-z])(?=[A-Z])|(?<=[A-Za-z])(?=\d)|(?<=\d)(?=[A-Za-z])/).filter(Boolean);
   if (words.length === 1) return id.slice(0, 2).toUpperCase();
   return words.slice(0, 3).map((w) => w[0]).join('').toUpperCase();
+}
+
+/** One-line summary of how WebGL is rendered, for the GPU panels. */
+export function gpuRenderingLabel(gpu: Pick<GpuStatus, 'rendering' | 'webglMode'>): string {
+  if (gpu.rendering === 'hardware') return 'GPU (hardware)';
+  if (gpu.rendering === 'software') return gpu.webglMode === 'gpu' ? 'CPU (software fallback)' : 'CPU (software, SwiftShader)';
+  return 'Unknown until a session runs';
+}
+
+/** The device worth showing in compact views: the one the service can use, else the first. */
+export function primaryGpu(gpu: Pick<GpuStatus, 'devices'>): GpuDevice | null {
+  return gpu.devices.find((d) => d.accessible) ?? gpu.devices[0] ?? null;
 }

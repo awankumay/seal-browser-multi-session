@@ -53,6 +53,14 @@ export function SessionPage({ id }: { id: string }) {
             <dd>{s.resources ? `${formatBytes(s.resources.memoryBytes)} (${s.resources.processCount} processes)` : '–'}</dd>
             <dt>CPU</dt>
             <dd>{s.resources ? `${s.resources.cpuPercent.toFixed(1)}% of one core` : '–'}</dd>
+            <dt>GPU</dt>
+            <dd>
+              {!s.resources
+                ? '–'
+                : s.resources.gpu
+                  ? `${s.resources.gpu.percent.toFixed(1)}% busy, ${formatBytes(s.resources.gpu.memoryBytes)} GPU memory`
+                  : 'Not used (WebGL in software on the CPU)'}
+            </dd>
             <dt>Crashes</dt>
             <dd>{s.crashCount}</dd>
             <dt>Restarts</dt>

@@ -1,7 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { formatBytes, formatDuration, formatRelative, keysymForChar, sessionInitials } from './format';
+import type { GpuDevice } from '@seal-msb/shared';
+import { formatBytes, formatDuration, formatRelative, gpuRenderingLabel, keysymForChar, primaryGpu, sessionInitials } from './format';
 
 describe('format helpers', () => {
+  it('summarises GPU rendering', () => {
+    expect(gpuRenderingLabel({ rendering: 'hardware', webglMode: 'gpu' })).toBe('GPU (hardware)');
+    expect(gpuRenderingLabel({ rendering: 'software', webglMode: 'gpu' })).toBe('CPU (software fallback)');
+    expect(gpuRenderingLabel({ rendering: 'software', webglMode: 'auto' })).toBe('CPU (software, SwiftShader)');
+    expect(gpuRenderingLabel({ rendering: 'unknown', webglMode: 'auto' })).toMatch(/Unknown/);
+    const dev = (id: string, accessible: boolean) => ({ id, accessible }) as GpuDevice;
+    expect(primaryGpu({ devices: [] })).toBeNull();
+    expect(primaryGpu({ devices: [dev('card0', false), dev('card1', true)] })?.id).toBe('card1');
+    expect(primaryGpu({ devices: [dev('card0', false)] })?.id).toBe('card0');
+  });
+
   it('formats bytes', () => {
     expect(formatBytes(0)).toBe('0 B');
     expect(formatBytes(1536)).toBe('1.5 KiB');

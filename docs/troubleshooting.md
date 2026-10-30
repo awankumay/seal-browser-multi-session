@@ -41,6 +41,8 @@ Chromium reopens the previous run's tabs whenever that run ended without closing
    page; if it persists, try `CHROMIUM_EXTRA_ARGS=--disable-gpu-compositing` and report the
    output of `diagnose --browser`.
 4. Visit `chrome://gpu` inside the session viewer for details.
+5. The **System** page GPU card shows whether sessions actually render on the GPU (per-session
+   GPU %) and lists what is missing (device mapping, render group, `WEBGL_MODE`).
 
 ## Viewer stays "Connecting" or closes with 1006 / 403
 - Through Nginx: the WebSocket location must re-set `Host`, `X-Forwarded-*`, `Upgrade` and

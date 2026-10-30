@@ -1,5 +1,6 @@
 import { api } from '../api';
-import { formatBytes, formatDuration } from '../format';
+import type { GpuDevice, GpuStatus } from '@seal-msb/shared';
+import { formatBytes, formatDuration, gpuRenderingLabel } from '../format';
 import { usePolling } from '../hooks';
 import { ErrorBox, Meter, Spinner, StatusBadge } from '../components/ui';
 
@@ -56,41 +57,111 @@ export function SystemPage() {
             <dd>{health.data?.version ?? '–'}</dd>
           </dl>
         </section>
-        <section className="card">
+        <GpuCard gpu={r.gpu} />
+        <section className="card span-all">
           <h2>Sessions</h2>
           <p className="muted">
             {r.sessions.running} running, {r.sessions.configured} configured, limit {r.sessions.max}.
             {perSession !== null && ` Average ${formatBytes(perSession)} per running session.`}
           </p>
-          <table className="table">
-            <thead>
-              <tr>
-                <th>ID</th>
-                <th>State</th>
-                <th>Memory</th>
-                <th>CPU</th>
-                <th>Uptime</th>
-                <th>Crashes</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(sessions.data?.sessions ?? []).map((s) => (
-                <tr key={s.id}>
-                  <td>{s.id}</td>
-                  <td>
-                    <StatusBadge state={s.state} />
-                  </td>
-                  <td>{formatBytes(s.resources?.memoryBytes)}</td>
-                  <td>{s.resources ? `${s.resources.cpuPercent.toFixed(0)}%` : '–'}</td>
-                  <td>{formatDuration(s.uptimeSeconds)}</td>
-                  <td>{s.crashCount}</td>
+          <div className="table-scroll">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>State</th>
+                  <th>Memory</th>
+                  <th>CPU</th>
+                  <th>GPU</th>
+                  <th>Uptime</th>
+                  <th>Crashes</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-          <p className="muted small">CPU is a percentage of one core. Sampled every few seconds from /proc.</p>
+              </thead>
+              <tbody>
+                {(sessions.data?.sessions ?? []).map((s) => (
+                  <tr key={s.id}>
+                    <td>{s.id}</td>
+                    <td>
+                      <StatusBadge state={s.state} />
+                    </td>
+                    <td>{formatBytes(s.resources?.memoryBytes)}</td>
+                    <td>{s.resources ? `${s.resources.cpuPercent.toFixed(0)}%` : '–'}</td>
+                    <td title={s.resources?.gpu ? `${formatBytes(s.resources.gpu.memoryBytes)} GPU memory` : 'No GPU device open: WebGL on CPU'}>
+                      {!s.resources ? '–' : s.resources.gpu ? `${s.resources.gpu.percent.toFixed(0)}%` : 'CPU'}
+                    </td>
+                    <td>{formatDuration(s.uptimeSeconds)}</td>
+                    <td>{s.crashCount}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <p className="muted small">
+            CPU is a percentage of one core. GPU is the render engine busy time of the session&apos;s processes; &quot;CPU&quot; means no GPU device is open, so
+            WebGL runs in software. Sampled every few seconds from /proc.
+          </p>
         </section>
       </div>
     </>
+  );
+}
+
+function GpuCard({ gpu }: { gpu: GpuStatus }) {
+  const tone = gpu.rendering === 'hardware' ? 'badge-running' : gpu.rendering === 'software' ? 'badge-starting' : 'badge-stopped';
+  return (
+    <section className="card">
+      <div className="page-head">
+        <h2>GPU</h2>
+        <span className={`badge ${tone}`}>WebGL: {gpuRenderingLabel(gpu)}</span>
+      </div>
+      {gpu.devices.length === 0 && <p className="muted">No GPU detected on this host.</p>}
+      {gpu.devices.map((d) => (
+        <GpuDeviceView key={d.id} device={d} />
+      ))}
+      <dl className="kv">
+        <dt>WEBGL_MODE</dt>
+        <dd>{gpu.webglMode}</dd>
+        <dt>/dev/dri</dt>
+        <dd>{gpu.devDri ? 'present' : 'not available here'}</dd>
+      </dl>
+      {gpu.hints.length > 0 && (
+        <ul className="muted small hint-list">
+          {gpu.hints.map((h) => (
+            <li key={h}>{h}</li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function GpuDeviceView({ device: d }: { device: GpuDevice }) {
+  const sensors = [
+    d.temperatureC !== null && `${d.temperatureC.toFixed(0)} °C`,
+    d.powerWatts !== null && `${d.powerWatts.toFixed(1)} W`,
+    d.clockMHz !== null && `${d.clockMHz} MHz`,
+  ].filter(Boolean);
+  return (
+    <div className="gpu-device">
+      <div className="gpu-name">
+        <strong>{d.name}</strong>
+        <span className={`badge ${d.accessible ? 'badge-running' : 'badge-stopped'}`}>{d.accessible ? 'usable' : 'no access'}</span>
+      </div>
+      {d.busyPercent !== null && <Meter label="Utilisation" percent={d.busyPercent} />}
+      {d.vram && <Meter label={`VRAM (${formatBytes(d.vram.usedBytes)} / ${formatBytes(d.vram.totalBytes)})`} percent={(d.vram.usedBytes / d.vram.totalBytes) * 100} />}
+      {d.gtt && <Meter label={`GTT (${formatBytes(d.gtt.usedBytes)} / ${formatBytes(d.gtt.totalBytes)})`} percent={(d.gtt.usedBytes / d.gtt.totalBytes) * 100} />}
+      <dl className="kv">
+        <dt>Driver</dt>
+        <dd>{d.driver ?? '–'}</dd>
+        <dt>Device</dt>
+        <dd>{[d.renderNode, d.pciId, d.pciSlot].filter(Boolean).join(' · ') || '–'}</dd>
+        {sensors.length > 0 && (
+          <>
+            <dt>Sensors</dt>
+            <dd>{sensors.join(' · ')}</dd>
+          </>
+        )}
+      </dl>
+    </div>
   );
 }
