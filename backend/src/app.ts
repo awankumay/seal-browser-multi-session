@@ -147,10 +147,20 @@ export async function buildApp(deps: AppDeps): Promise<App> {
 
   const dist = config.paths.frontendDist;
   if (dist && existsSync(path.join(dist, 'index.html'))) {
-    await app.register(fastifyStatic, { root: dist, wildcard: false, index: ['index.html'], maxAge: '1h' });
+    await app.register(fastifyStatic, {
+      root: dist,
+      wildcard: false,
+      index: ['index.html'],
+      maxAge: '1h',
+      // index.html names the hashed bundle of the current build, so a cached copy keeps the
+      // previous release on screen after a deploy. maxAge would override a reply header here.
+      setHeaders: (reply, file) => {
+        if (path.basename(file) === 'index.html') reply.header('cache-control', 'no-cache');
+      },
+    });
     app.setNotFoundHandler((req, reply) => {
       if (req.method === 'GET' && !req.url.startsWith('/api/')) {
-        return reply.header('cache-control', 'no-cache').sendFile('index.html');
+        return reply.sendFile('index.html');
       }
       return reply.code(404).send({ error: 'NOT_FOUND', message: 'Not found' } satisfies ApiError);
     });

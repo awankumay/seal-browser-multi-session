@@ -1,10 +1,10 @@
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { LightMyRequestResponse } from 'fastify';
 import { buildApp, type App } from '../../src/app.js';
 import { hashPassword } from '../../src/auth/password.js';
-import { FakeBrowserDriver, FakeDisplayDriver, TEST_PASSWORD, silentLogger, testConfig } from '../helpers/fakes.js';
+import { FakeBrowserDriver, FakeDisplayDriver, TEST_PASSWORD, silentLogger, tempDir, testConfig } from '../helpers/fakes.js';
 
 let hash: string;
 beforeAll(async () => {
@@ -406,5 +406,23 @@ describe('viewer upgrade', () => {
       expect(await rawUpgrade(port, target)).toMatch(/^HTTP\/1\.1 400 /);
     }
     expect((await instance.app.inject({ method: 'GET', url: '/api/health' })).statusCode).toBe(200);
+  });
+});
+
+describe('dashboard static files', () => {
+  it('revalidates index.html on every load but caches the hashed assets', async () => {
+    const dist = tempDir('msb-dist-');
+    mkdirSync(path.join(dist, 'assets'));
+    writeFileSync(path.join(dist, 'index.html'), '<script src="/assets/index-abc.js"></script>');
+    writeFileSync(path.join(dist, 'assets', 'index-abc.js'), 'console.log(1)');
+    const { instance } = await setup({ FRONTEND_DIST: dist });
+    for (const url of ['/', '/system', '/sessions/a']) {
+      const res = await instance.app.inject({ method: 'GET', url });
+      expect(res.statusCode, url).toBe(200);
+      expect(res.headers['cache-control'], url).toBe('no-cache');
+    }
+    const asset = await instance.app.inject({ method: 'GET', url: '/assets/index-abc.js' });
+    expect(asset.statusCode).toBe(200);
+    expect(asset.headers['cache-control']).toBe('public, max-age=3600');
   });
 });
