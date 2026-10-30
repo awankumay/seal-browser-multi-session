@@ -17,8 +17,10 @@ services:
       DATA_DIR: /data
       LOG_DIR: /data/logs
       RUNTIME_DIR: /tmp/seal-msb
-      # Requests arrive through Docker's proxy / cloudflared, never from loopback.
-      TRUST_PROXY: "true"
+      # Requests arrive through Docker's proxy / cloudflared on the compose network, never
+      # from loopback. Trust only private peers: "true" would take the client-supplied
+      # left-most X-Forwarded-For as req.ip and let anyone dodge the login rate limit.
+      TRUST_PROXY: "127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
       # Docker's default seccomp/AppArmor profiles block the user namespaces
       # Chromium's sandbox needs; the container itself is the isolation boundary.
       CHROMIUM_SANDBOX: ${CONTAINER_CHROMIUM_SANDBOX:-false}

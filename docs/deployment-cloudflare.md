@@ -29,8 +29,9 @@ Runs `cloudflared tunnel login` (opens a URL to authorize), creates the tunnel, 
 and `/etc/cloudflared/config.yml` from `deploy/cloudflared/config.yml.example`.
 
 ## App settings for the tunnel
-- `TRUST_PROXY=loopback` (standalone, cloudflared on the same host) or `true` (container,
-  already set in `compose.yaml`).
+- `TRUST_PROXY=loopback` (standalone, cloudflared on the same host) or the private ranges
+  set in `compose.yaml` (container). Never `true` or a hop count: either lets a client pick its
+  own IP via `X-Forwarded-For` and bypass the login rate limit.
 - `COOKIE_SECURE=true` (Cloudflare terminates HTTPS).
 - If the tunnel is the only entry, install with `--no-nginx`, or keep Nginx for LAN access.
 

@@ -309,7 +309,7 @@ setup_container() {
   build_image
   local engine; engine="$(engine_cmd)" || engine=docker
   create_env_file "$MSB_REPO_DIR/.env" "$engine run --rm -i --entrypoint node localhost/seal-msb:latest backend/dist/cli/hash-password.js" \
-    "HOST=0.0.0.0 DATA_DIR=/data LOG_DIR=/data/logs TRUST_PROXY=true"
+    "HOST=0.0.0.0 DATA_DIR=/data LOG_DIR=/data/logs TRUST_PROXY=127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
   run chmod 0600 "$MSB_REPO_DIR/.env"
   save_mode container
   info "starting containers"
