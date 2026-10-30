@@ -3,10 +3,11 @@ import RFB from '@novnc/novnc';
 import type { SessionInfo } from '@seal-msb/shared';
 import { api } from '../api';
 import { keysymForChar } from '../format';
-import { usePolling } from '../hooks';
+import { usePolling, useStoredState } from '../hooks';
 import { useRouter } from '../router';
 import { StatusBadge } from '../components/ui';
 import { TrackpadPanel } from '../components/TrackpadPanel';
+import { LivePreview, openRfb } from '../components/LivePreview';
 
 type ConnState = 'connecting' | 'connected' | 'disconnected' | 'error';
 
@@ -45,17 +46,21 @@ export function ViewerPage({ id }: { id: string }) {
   const { navigate } = useRouter();
   const sessions = usePolling(() => api.sessions(), 5000);
   const current: SessionInfo | undefined = sessions.data?.sessions.find((s) => s.id === id);
-  const switchable = (sessions.data?.sessions ?? []).filter((s) => s.state === 'RUNNING');
+  const all = sessions.data?.sessions ?? [];
+  const others = all.filter((s) => s.id !== id && s.state === 'RUNNING' && s.viewerAvailable);
+  const [prefs, setPrefs] = useStoredState('msb.viewer', { rail: true });
+  // ponytail: width read once per render, no resize listener; rail streams only start on wide screens
+  const wide = window.matchMedia?.('(min-width: 901px)').matches ?? true;
+  const showRail = prefs.rail && wide && others.length > 0;
 
   useEffect(() => {
     let cancelled = false;
     let rfb: RFB | null = null;
     (async () => {
       try {
-        const t = await api.viewerToken(id);
-        if (cancelled || !screenRef.current) return;
-        const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-        rfb = new RFB(screenRef.current, `${proto}//${window.location.host}${t.path}`, { shared: true });
+        if (!screenRef.current) return;
+        rfb = await openRfb(screenRef.current, id, () => cancelled);
+        if (!rfb) return;
         rfb.scaleViewport = scale;
         rfb.clipViewport = !scale;
         rfb.dragViewport = false;
@@ -150,17 +155,22 @@ export function ViewerPage({ id }: { id: string }) {
         <button type="button" className="btn btn-small" onClick={() => navigate(`/sessions/${encodeURIComponent(id)}`)}>
           ← Back
         </button>
-        <label className="viewer-select">
-          <span className="sr-only">Session</span>
-          <select value={id} onChange={(e) => navigate(`/viewer/${encodeURIComponent(e.target.value)}`)}>
-            {!switchable.some((s) => s.id === id) && <option value={id}>{id}</option>}
-            {switchable.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.label} ({s.id})
-              </option>
-            ))}
-          </select>
-        </label>
+        <nav className="viewer-tabs" aria-label="Sessions">
+          {all.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              className="viewer-tab"
+              aria-current={s.id === id ? 'page' : undefined}
+              disabled={s.state !== 'RUNNING' && s.id !== id}
+              title={s.state === 'RUNNING' ? s.label : `${s.label} is ${s.state.toLowerCase()}`}
+              onClick={() => s.id !== id && navigate(`/viewer/${encodeURIComponent(s.id)}`)}
+            >
+              <span className="tile-id-sm">{s.id}</span>
+              <span className="hide-sm">{s.label}</span>
+            </button>
+          ))}
+        </nav>
         {current && <StatusBadge state={current.state} />}
         <span className={`conn conn-${conn}`}>{conn}</span>
         <div className="viewer-tools">
@@ -171,10 +181,18 @@ export function ViewerPage({ id }: { id: string }) {
             onClick={toggleTrackpad}
             title="Kontrol mouse lewat trackpad (untuk HP)"
           >
-            🖱 Trackpad
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+              <rect x="2" y="2" width="12" height="9" rx="1.5" />
+              <path d="M2 13.5h12" />
+            </svg>
+            Trackpad
           </button>
           <button type="button" className="btn btn-small" onClick={() => kbdRef.current?.focus()} title="Show on-screen keyboard">
-            ⌨ Keyboard
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+              <rect x="1.5" y="4" width="13" height="8" rx="1" />
+              <path d="M4 7h1M7 7h1M10 7h1M5 9.5h6" />
+            </svg>
+            Keyboard
           </button>
           <button type="button" className="btn btn-small" onClick={() => setShowText((v) => !v)}>
             Send text
@@ -185,6 +203,11 @@ export function ViewerPage({ id }: { id: string }) {
           <button type="button" className="btn btn-small hide-sm" onClick={fullscreen}>
             Fullscreen
           </button>
+          {wide && others.length > 0 && (
+            <button type="button" className="btn btn-small" aria-pressed={prefs.rail} onClick={() => setPrefs({ rail: !prefs.rail })}>
+              Other sessions
+            </button>
+          )}
           {conn !== 'connected' && conn !== 'connecting' && (
             <button type="button" className="btn btn-small btn-primary" onClick={() => {
                 setConn('connecting');
@@ -225,6 +248,7 @@ export function ViewerPage({ id }: { id: string }) {
         onBeforeInput={onBeforeInput}
         onChange={(e) => (e.target.value = '')}
       />
+      <div className="viewer-row">
       <div className={`viewer-body${trackpad ? ' with-trackpad' : ''}`}>
         <div ref={stageRef} className="viewer-stage">
           <div ref={screenRef} className="viewer-screen" data-testid="viewer-screen" />
@@ -235,6 +259,21 @@ export function ViewerPage({ id }: { id: string }) {
           </div>
         </div>
         {trackpad && conn === 'connected' && <TrackpadPanel key={`${id}-${attempt}`} stageRef={stageRef} cursorRef={cursorRef} />}
+      </div>
+      {showRail && (
+        <aside className="viewer-rail" aria-label="Other running sessions">
+          <h2 className="muted small">Other sessions, live</h2>
+          {others.map((s) => (
+            <div key={s.id} className="rail-item">
+              <button type="button" className="rail-item-head" onClick={() => navigate(`/viewer/${encodeURIComponent(s.id)}`)}>
+                <span className="tile-id-sm">{s.id}</span>
+                <span className="truncate">Switch to {s.label}</span>
+              </button>
+              <LivePreview id={s.id} quality="low" />
+            </div>
+          ))}
+        </aside>
+      )}
       </div>
     </div>
   );
