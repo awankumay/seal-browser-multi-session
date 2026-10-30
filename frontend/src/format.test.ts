@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatBytes, formatDuration, formatRelative, keysymForChar } from './format';
+import { formatBytes, formatDuration, formatRelative, keysymForChar, sessionInitials } from './format';
 
 describe('format helpers', () => {
   it('formats bytes', () => {
@@ -25,5 +25,15 @@ describe('format helpers', () => {
     expect(keysymForChar('\n')).toBe(0xff0d);
     expect(keysymForChar('€')).toBe(0x01000000 + 0x20ac);
     expect(keysymForChar('\u0001')).toBeNull();
+  });
+
+  it('derives short session badges from IDs', () => {
+    expect(sessionInitials('BocahEdan')).toBe('BE');
+    expect(sessionInitials('BocahHeal')).toBe('BH');
+    expect(sessionInitials('bocah_edan')).toBe('BE');
+    expect(sessionInitials('bot-2')).toBe('B2');
+    expect(sessionInitials('MainAltBackupFarm')).toBe('MAB');
+    expect(sessionInitials('A')).toBe('A');
+    expect(sessionInitials('main')).toBe('MA');
   });
 });

@@ -44,3 +44,10 @@ export function keysymForChar(ch: string): number | null {
   if (cp < 0x20) return null;
   return 0x01000000 + cp;
 }
+
+/** Short badge text for a session ID: initials of its words ("BocahEdan" → "BE", "bot-2" → "B2"). */
+export function sessionInitials(id: string): string {
+  const words = id.split(/[-_]+|(?<=[a-z])(?=[A-Z])|(?<=[A-Za-z])(?=\d)|(?<=\d)(?=[A-Za-z])/).filter(Boolean);
+  if (words.length === 1) return id.slice(0, 2).toUpperCase();
+  return words.slice(0, 3).map((w) => w[0]).join('').toUpperCase();
+}

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import RFB from '@novnc/novnc';
 import type { SessionInfo } from '@seal-msb/shared';
 import { api } from '../api';
-import { keysymForChar } from '../format';
+import { keysymForChar, sessionInitials } from '../format';
 import { usePolling, useStoredState } from '../hooks';
 import { useRouter } from '../router';
 import { StatusBadge } from '../components/ui';
@@ -166,7 +166,7 @@ export function ViewerPage({ id }: { id: string }) {
               title={s.state === 'RUNNING' ? s.label : `${s.label} is ${s.state.toLowerCase()}`}
               onClick={() => s.id !== id && navigate(`/viewer/${encodeURIComponent(s.id)}`)}
             >
-              <span className="tile-id-sm">{s.id}</span>
+              <span className="tile-id-sm">{sessionInitials(s.id)}</span>
               <span className="hide-sm">{s.label}</span>
             </button>
           ))}
@@ -266,7 +266,7 @@ export function ViewerPage({ id }: { id: string }) {
           {others.map((s) => (
             <div key={s.id} className="rail-item">
               <button type="button" className="rail-item-head" onClick={() => navigate(`/viewer/${encodeURIComponent(s.id)}`)}>
-                <span className="tile-id-sm">{s.id}</span>
+                <span className="tile-id-sm">{sessionInitials(s.id)}</span>
                 <span className="truncate">Switch to {s.label}</span>
               </button>
               <LivePreview id={s.id} quality="low" />

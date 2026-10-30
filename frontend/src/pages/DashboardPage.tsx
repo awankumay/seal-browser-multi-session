@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { SESSION_ID_PATTERN, type BrowserMode, type SessionInfo } from '@seal-msb/shared';
 import { api } from '../api';
-import { formatBytes, formatDuration } from '../format';
+import { formatBytes, formatDuration, sessionInitials } from '../format';
 import { usePolling, useStoredState } from '../hooks';
 import { Link } from '../router';
 import { SessionActions } from '../components/SessionActions';
@@ -119,8 +119,8 @@ function SessionTile({ s, className, onFocus, paused, quality, onChanged }: Tile
   return (
     <article className={`tile state-${s.state.toLowerCase()} ${className}`}>
       <header className="tile-head">
-        <span className="tile-id" aria-hidden="true">
-          {s.id}
+        <span className="tile-id" aria-hidden="true" title={s.id}>
+          {sessionInitials(s.id)}
         </span>
         <div className="tile-label">
           <Link to={`/sessions/${encodeURIComponent(s.id)}`} className="session-title">
