@@ -1,0 +1,38 @@
+# Host-specific tuning for the container deployment.
+#   cp compose.override.example.yaml compose.override.yaml   # docker compose loads it automatically
+#   edit, then: docker compose up -d seal-msb
+# Every block is optional; delete what does not apply to this host. Numbers below were measured
+# on a Ryzen + Radeon 680M host with 2 sessions in-game (container CPU, 60 s average).
+services:
+  seal-msb:
+    # ---- resource caps ------------------------------------------------------------------
+    # Keep Chromium from starving other services on a shared host. Without a GPU, WebGL runs
+    # in software and one session can take several cores, so cap before anything else.
+    cpus: 4
+    # mem_limit: 6g
+
+    # ---- GPU WebGL (AMD/Intel via /dev/dri) -----------------------------------------------
+    # Renders WebGL on the GPU instead of SwiftShader/llvmpipe on the CPU (~9 cores -> 2-3.5
+    # for 2 sessions on the host above). Requires a host GPU with Mesa drivers.
+    # group_add must be the host's numeric group IDs owning the devices:
+    #   stat -c '%g %n' /dev/dri/card* /dev/dri/renderD*
+    devices:
+      - /dev/dri:/dev/dri
+    group_add:
+      - "44"   # video  (/dev/dri/card*)
+      - "991"  # render (/dev/dri/renderD*)
+    environment:
+      WEBGL_MODE: gpu
+      # --use-angle=gl-egl: under Xvfb only the EGL backend reaches the GPU; the default
+      #   GLX path silently falls back to llvmpipe. Check with: scripts/msb.sh diagnose --browser
+      # --disable-infobars: hides the "Chrome for Testing ... only for automated testing"
+      #   banner that Playwright's bundled Chromium always shows (~57 px of game view).
+      #   Also hides other infobars such as "restore pages".
+      CHROMIUM_EXTRA_ARGS: --use-angle=gl-egl --disable-infobars
+
+    # ---- related settings that live in .env, not here ---------------------------------------
+    # SCREEN_WIDTH=960 / SCREEN_HEIGHT=540: Xvfb cannot show GPU buffers, so the compositor
+    #   copies every frame through the CPU; cost scales with pixels. 1280x720 -> 960x540 cut
+    #   container CPU 195% -> 165% (compositor thread -38%). Check the game stays readable.
+    # The dashboard live preview adds ~40% CPU for 2 sessions while a dashboard tab is open;
+    #   use "Pause previews" or close the tab when not watching.
