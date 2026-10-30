@@ -97,6 +97,22 @@ describe('authentication', () => {
     expect(codes).toEqual([401, 401, 401, 429, 429]);
   });
 
+  it('keys the login rate limit on the proxy-appended client IP, not a spoofed X-Forwarded-For', async () => {
+    const { instance } = await setup({ TRUST_PROXY: '127.0.0.1/8,172.19.0.0/16', LOGIN_RATE_LIMIT_MAX: '5' });
+    const codes: number[] = [];
+    for (let i = 0; i < 7; i += 1) {
+      const res = await instance.app.inject({
+        method: 'POST',
+        url: '/api/auth/login',
+        remoteAddress: '172.19.0.3', // cloudflared on the compose network
+        headers: { 'x-forwarded-for': `198.51.100.${i}, 203.0.113.7` },
+        payload: { username: 'admin', password: 'wrong password!' },
+      });
+      codes.push(res.statusCode);
+    }
+    expect(codes).toEqual([401, 401, 401, 401, 401, 429, 429]);
+  });
+
   it('issues an httpOnly SameSite=Strict signed cookie', async () => {
     const { instance } = await setup();
     const res = await instance.app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'admin', password: TEST_PASSWORD } });
