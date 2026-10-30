@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { SESSION_ID_PATTERN, type BrowserMode, type SessionInfo } from '@seal-msb/shared';
 import { api } from '../api';
-import { formatBytes, formatDuration, sessionInitials } from '../format';
+import { formatBytes, formatDuration, gpuRenderingLabel, primaryGpu, sessionInitials } from '../format';
 import { usePolling, useStoredState } from '../hooks';
 import { Link } from '../router';
 import { SessionActions } from '../components/SessionActions';
@@ -14,6 +14,7 @@ export function DashboardPage() {
   const list = sessions.data?.sessions ?? [];
   const max = sessions.data?.max ?? 0;
   const r = resources.data;
+  const gpu = r ? primaryGpu(r.gpu) : null;
   const [prefs, setPrefs] = useStoredState('msb.monitor', { layout: 'grid', focus: '', paused: false, quality: 'low' as PreviewQuality });
   const focusId = list.some((s) => s.id === prefs.focus) ? prefs.focus : list[0]?.id;
 
@@ -30,6 +31,17 @@ export function DashboardPage() {
         <section className="card resource-strip">
           <Meter label="CPU" percent={r.cpuPercent} />
           <Meter label={`Memory (${formatBytes(r.memory.totalBytes - r.memory.availableBytes)} / ${formatBytes(r.memory.totalBytes)})`} percent={r.memory.usedPercent} />
+          {gpu?.busyPercent != null ? (
+            <Meter label={`GPU · WebGL ${gpuRenderingLabel(r.gpu)}`} percent={gpu.busyPercent} />
+          ) : (
+            <div className="meter">
+              <div className="meter-label">
+                <span>GPU</span>
+                <span>{gpu ? gpu.name : 'none'}</span>
+              </div>
+              <span className="small">WebGL: {gpuRenderingLabel(r.gpu)}</span>
+            </div>
+          )}
           {r.warnings.length > 0 && (
             <div className="alert alert-warn">
               {r.warnings.map((w) => (

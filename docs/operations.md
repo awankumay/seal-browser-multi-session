@@ -126,6 +126,26 @@ estimates, **not measured with the game**.
 session memory/CPU/processes). Warnings are logged when `MEMORY_WARN_PERCENT` /
 `CPU_WARN_PERCENT` are exceeded.
 
+### GPU
+The **System** page has a GPU card, the dashboard strip a GPU meter, and every session a GPU
+column. Sources, all read-only:
+
+| Shown | Source | Notes |
+| --- | --- | --- |
+| Device name, driver, render node | `/sys/class/drm/cardN/device` + `pci.ids` | Without the `pci.ids` package the name is `AMD GPU [1002:1681]`. |
+| Utilisation, VRAM, GTT | amdgpu `gpu_busy_percent`, `mem_info_{vram,gtt}_*` | Integrated GPUs (e.g. Radeon 680M) have a small VRAM carve-out and use GTT (system RAM) for most buffers. Intel exposes no utilisation file, so only the name and access are shown. |
+| Temperature, power, clock | amdgpu `hwmon` / `pp_dpm_sclk` | Hidden when the driver does not expose them. |
+| NVIDIA metrics | `nvidia-smi` | Only when the tool is installed. |
+| Per-session GPU % and memory | `/proc/<pid>/fdinfo` of the session's `/dev/dri` file descriptors | Render engine busy time. "CPU" means no session process has a GPU device open, so WebGL runs in software. |
+| WebGL: GPU (hardware) / CPU (software) | the per-session data above | "hardware" once a running session has submitted work to the GPU. |
+
+The card also lists setup hints: GPU visible in `/sys` but `/dev/dri` not mapped into the
+container, no permission on the render node (standalone: `sudo usermod -aG render,video
+sealmsb`; container: `group_add` with the GID from `stat -c %g /dev/dri/renderD128`), a usable
+GPU while `WEBGL_MODE` is not `gpu`, and `WEBGL_MODE=gpu` without `--use-angle=gl-egl`.
+`WEBGL_MODE=gpu` with running sessions that stay on the CPU is reported as a warning. See
+`compose.override.example.yaml` for the container GPU setup.
+
 ## Crash recovery
 If Chromium, Xvfb or the VNC server dies, the session goes to `CRASHED` and, with
 `AUTO_RECOVERY=true`, is restarted with exponential backoff (`RECOVERY_BACKOFF_MS`, up to

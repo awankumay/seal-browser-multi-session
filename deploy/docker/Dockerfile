@@ -27,7 +27,7 @@ FROM ${PLAYWRIGHT_IMAGE}
 # X server, VNC server (unix socket only), XFCE window manager and fonts.
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      xvfb x11vnc xauth xfwm4 dbus dbus-x11 tini fonts-noto-color-emoji fonts-noto-cjk \
+      xvfb x11vnc xauth xfwm4 dbus dbus-x11 tini fonts-noto-color-emoji fonts-noto-cjk pci.ids \
  && rm -rf /var/lib/apt/lists/* \
  && mkdir -p /data && chown pwuser:pwuser /data
 WORKDIR /app

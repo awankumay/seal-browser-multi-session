@@ -68,6 +68,18 @@ export interface ResourceUsage {
   /** CPU percentage of one core, averaged since the previous sample. */
   cpuPercent: number;
   processCount: number;
+  /**
+   * GPU use of the session's processes from DRM fdinfo, or null when no process
+   * has a /dev/dri device open (WebGL then runs in software on the CPU).
+   */
+  gpu: SessionGpuUsage | null;
+}
+
+export interface SessionGpuUsage {
+  /** Render engine busy time as a percentage of one GPU, averaged since the previous sample. */
+  percent: number;
+  /** GPU memory (VRAM + GTT) held by the session's processes, in bytes. */
+  memoryBytes: number;
 }
 
 export interface SessionInfo {
@@ -114,8 +126,49 @@ export interface SystemResources {
   disk: { path: string; totalBytes: number; availableBytes: number } | null;
   process: { rssBytes: number; uptimeSeconds: number };
   sessions: { configured: number; running: number; max: number };
+  gpu: GpuStatus;
   warnings: string[];
   sampledAt: string;
+}
+
+export type GpuVendor = 'amd' | 'intel' | 'nvidia' | 'other';
+
+export interface GpuDevice {
+  /** DRM card name (card0) or nvidiaN for devices only seen by nvidia-smi. */
+  id: string;
+  vendor: GpuVendor;
+  /** PCI vendor:device, e.g. "1002:1681". */
+  pciId: string | null;
+  name: string;
+  driver: string | null;
+  pciSlot: string | null;
+  /** e.g. /dev/dri/renderD128 */
+  renderNode: string | null;
+  /** The render node exists here and the service user can open it. */
+  accessible: boolean;
+  busyPercent: number | null;
+  vram: { usedBytes: number; totalBytes: number } | null;
+  /** System memory mapped for the GPU; the main pool of integrated GPUs. */
+  gtt: { usedBytes: number; totalBytes: number } | null;
+  temperatureC: number | null;
+  powerWatts: number | null;
+  clockMHz: number | null;
+}
+
+export interface GpuStatus {
+  /** WEBGL_MODE from the configuration. */
+  webglMode: 'auto' | 'swiftshader' | 'gpu';
+  /** /dev/dri exists in this environment (host, or container with the device mapped). */
+  devDri: boolean;
+  devices: GpuDevice[];
+  /**
+   * How running sessions render, measured from their open GPU devices:
+   * hardware = at least one session uses the GPU, software = none does,
+   * unknown = no session is running.
+   */
+  rendering: 'hardware' | 'software' | 'unknown';
+  /** Human-readable setup hints (missing device mapping, permissions, WEBGL_MODE). */
+  hints: string[];
 }
 
 export interface HealthResponse {
