@@ -101,11 +101,37 @@ export async function lookupPciName(files: string[], vendorId: string, deviceId:
   return null;
 }
 
+/**
+ * amdgpu's gpu_busy_percent is an instantaneous reading; on APUs it flips between
+ * 0 and 100 as the GPU races through a frame at a low clock and idles. A single read
+ * per sample is therefore mostly noise, so it is averaged over a short burst.
+ */
+export interface BusySampling {
+  samples: number;
+  gapMs: number;
+}
+
+export const defaultBusySampling: BusySampling = { samples: 20, gapMs: 50 };
+
 export class GpuProbe {
   private cards: StaticCard[] | null = null;
   private nvidiaSmi: boolean | null = null;
 
-  constructor(private readonly paths: GpuPaths = defaultGpuPaths) {}
+  constructor(
+    private readonly paths: GpuPaths = defaultGpuPaths,
+    private readonly busySampling: BusySampling = defaultBusySampling,
+  ) {}
+
+  private async averageBusy(file: string): Promise<number | null> {
+    const values: number[] = [];
+    for (let i = 0; i < this.busySampling.samples; i++) {
+      if (i > 0 && this.busySampling.gapMs > 0) await new Promise((r) => setTimeout(r, this.busySampling.gapMs));
+      const v = await readNumber(file);
+      if (v === null) return null;
+      values.push(v);
+    }
+    return values.length > 0 ? Math.round(values.reduce((a, b) => a + b, 0) / values.length) : null;
+  }
 
   /** True when /dev/dri exists in this environment (host, or container with the device mapped). */
   async devDriPresent(): Promise<boolean> {
@@ -195,11 +221,14 @@ export class GpuProbe {
     } catch {
       /* no hwmon */
     }
+    // amdgpu: one line per shader clock level, the active one marked with '*', e.g. "1: 2200Mhz *".
+    const sclk = (await readText(path.join(d, 'pp_dpm_sclk'))) ?? '';
     if (clockMHz === null) {
-      // amdgpu: the active shader clock level is marked with '*', e.g. "1: 2200Mhz *".
-      const m = /(\d+)\s*Mhz\s*\*/i.exec((await readText(path.join(d, 'pp_dpm_sclk'))) ?? '');
+      const m = /(\d+)\s*Mhz\s*\*/i.exec(sclk);
       if (m) clockMHz = Number(m[1]);
     }
+    const levels = [...sclk.matchAll(/(\d+)\s*Mhz/gi)].map((m) => Number(m[1]));
+    const clockMaxMHz = levels.length > 0 ? Math.max(...levels) : null;
     return {
       id: c.card,
       vendor: c.vendor,
@@ -209,12 +238,13 @@ export class GpuProbe {
       pciSlot: c.pciSlot,
       renderNode: c.renderNode,
       accessible,
-      busyPercent: await readNumber(path.join(d, 'gpu_busy_percent')),
+      busyPercent: await this.averageBusy(path.join(d, 'gpu_busy_percent')),
       vram: await pair('mem_info_vram_used', 'mem_info_vram_total'),
       gtt: await pair('mem_info_gtt_used', 'mem_info_gtt_total'),
       temperatureC,
       powerWatts,
       clockMHz,
+      clockMaxMHz,
     };
   }
 
@@ -263,6 +293,7 @@ export function parseNvidiaSmi(csv: string): GpuDevice[] {
         temperatureC: num(temp),
         powerWatts: num(power),
         clockMHz: num(clock),
+        clockMaxMHz: null,
       };
     });
 }

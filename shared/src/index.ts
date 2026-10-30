@@ -146,6 +146,7 @@ export interface GpuDevice {
   renderNode: string | null;
   /** The render node exists here and the service user can open it. */
   accessible: boolean;
+  /** Averaged over a short burst; at a low clock (see clockMHz) a high value is not saturation. */
   busyPercent: number | null;
   vram: { usedBytes: number; totalBytes: number } | null;
   /** System memory mapped for the GPU; the main pool of integrated GPUs. */
@@ -153,6 +154,8 @@ export interface GpuDevice {
   temperatureC: number | null;
   powerWatts: number | null;
   clockMHz: number | null;
+  /** Highest shader clock level; the GPU raises its clock towards this under load. */
+  clockMaxMHz: number | null;
 }
 
 export interface GpuStatus {

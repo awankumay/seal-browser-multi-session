@@ -139,7 +139,7 @@ function GpuDeviceView({ device: d }: { device: GpuDevice }) {
   const sensors = [
     d.temperatureC !== null && `${d.temperatureC.toFixed(0)} °C`,
     d.powerWatts !== null && `${d.powerWatts.toFixed(1)} W`,
-    d.clockMHz !== null && `${d.clockMHz} MHz`,
+    d.clockMHz !== null && (d.clockMaxMHz ? `${d.clockMHz} / ${d.clockMaxMHz} MHz` : `${d.clockMHz} MHz`),
   ].filter(Boolean);
   return (
     <div className="gpu-device">

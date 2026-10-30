@@ -48,9 +48,11 @@ function fakeAmdHost(opts: { devDri?: boolean } = {}): GpuPaths {
   return { sys, dev, proc: path.join(root, 'proc'), pciIds: [path.join(root, 'missing.ids'), path.join(root, 'pci.ids')] };
 }
 
+const FAST = { samples: 3, gapMs: 0 };
+
 describe('GPU discovery', () => {
   it('reads an amdgpu device with utilisation, memory and sensors', async () => {
-    const devices = await new GpuProbe(fakeAmdHost()).devices();
+    const devices = await new GpuProbe(fakeAmdHost(), FAST).devices();
     expect(devices).toHaveLength(1);
     expect(devices[0]).toMatchObject({
       id: 'card1',
@@ -65,6 +67,7 @@ describe('GPU discovery', () => {
       temperatureC: 52,
       powerWatts: 12.3,
       clockMHz: 1500,
+      clockMaxMHz: 2200,
     });
     expect(devices[0]?.renderNode).toMatch(/dev\/dri\/renderD128$/);
     expect(devices[0]?.accessible).toBe(true);
@@ -79,7 +82,7 @@ describe('GPU discovery', () => {
 
   it('marks the render node unusable when /dev/dri is not mapped (container without devices:)', async () => {
     const paths = fakeAmdHost({ devDri: false });
-    const probe = new GpuProbe(paths);
+    const probe = new GpuProbe(paths, FAST);
     const [d] = await probe.devices();
     expect(d?.accessible).toBe(false);
     expect(await probe.devDriPresent()).toBe(false);
@@ -87,7 +90,7 @@ describe('GPU discovery', () => {
 
   it('falls back to a vendor label when pci.ids is not installed', async () => {
     const paths = fakeAmdHost();
-    const [d] = await new GpuProbe({ ...paths, pciIds: [] }).devices();
+    const [d] = await new GpuProbe({ ...paths, pciIds: [] }, FAST).devices();
     expect(d?.name).toBe('AMD GPU [1002:1681]');
     expect(await lookupPciName(paths.pciIds, '0x8086', '0x1681')).toBe('Not this one');
   });
@@ -140,7 +143,7 @@ describe('ResourceMonitor GPU status', () => {
 
   it('hints at mapping /dev/dri when the GPU is only visible in /sys', async () => {
     const config = testConfig(hash, { WEBGL_MODE: 'auto' });
-    const m = new ResourceMonitor(config, manager([]), logger, new GpuProbe(fakeAmdHost({ devDri: false })));
+    const m = new ResourceMonitor(config, manager([]), logger, new GpuProbe(fakeAmdHost({ devDri: false }), FAST));
     const { gpu } = await m.sample();
     expect(gpu.rendering).toBe('unknown');
     expect(gpu.devDri).toBe(false);
@@ -149,14 +152,14 @@ describe('ResourceMonitor GPU status', () => {
 
   it('suggests WEBGL_MODE=gpu when a usable GPU is present', async () => {
     const config = testConfig(hash, { WEBGL_MODE: 'auto' });
-    const { gpu } = await new ResourceMonitor(config, manager([]), logger, new GpuProbe(fakeAmdHost())).sample();
+    const { gpu } = await new ResourceMonitor(config, manager([]), logger, new GpuProbe(fakeAmdHost(), FAST)).sample();
     expect(gpu.devices[0]?.accessible).toBe(true);
     expect(gpu.hints.join('\n')).toMatch(/Set WEBGL_MODE=gpu/);
   });
 
   it('warns when WEBGL_MODE=gpu but running sessions render on the CPU', async () => {
     const config = testConfig(hash, { WEBGL_MODE: 'gpu', CHROMIUM_EXTRA_ARGS: '--use-angle=gl-egl' });
-    const res = await new ResourceMonitor(config, manager(['A']), logger, new GpuProbe(fakeAmdHost())).sample();
+    const res = await new ResourceMonitor(config, manager(['A']), logger, new GpuProbe(fakeAmdHost(), FAST)).sample();
     expect(res.gpu.rendering).toBe('software');
     expect(res.gpu.hints).toEqual([]);
     expect(res.warnings.join('\n')).toMatch(/WEBGL_MODE=gpu but no running session renders on the GPU/);
