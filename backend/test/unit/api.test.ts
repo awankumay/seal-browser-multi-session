@@ -318,6 +318,19 @@ describe('session API', () => {
     expect(t.json().path).toMatch(/^\/api\/sessions\/A\/vnc\?token=[\w-]{20,}$/);
   });
 
+  it('accepts a bodyless JSON POST that a proxy forwards as chunked', async () => {
+    const ctx = await setupLoggedIn();
+    await call(ctx, 'POST', '/api/sessions', { id: 'A' });
+    await call(ctx, 'POST', '/api/sessions/A/start');
+    const res = await ctx.instance.app.inject({
+      method: 'POST',
+      url: '/api/sessions/A/viewer-token',
+      headers: { cookie: ctx.cookie, 'x-csrf-token': ctx.csrf, 'content-type': 'application/json', 'transfer-encoding': 'chunked' },
+      payload: '',
+    });
+    expect(res.statusCode).toBe(200);
+  });
+
   it('navigates only to allowed origins', async () => {
     const ctx = await setupLoggedIn();
     await call(ctx, 'POST', '/api/sessions', { id: 'A' });

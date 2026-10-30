@@ -34,7 +34,9 @@ export function setUnauthenticatedHandler(fn: () => void): void {
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { accept: 'application/json' };
-  if (body !== undefined) headers['content-type'] = 'application/json';
+  // Always typed: a proxy (Cloudflare) may forward a bodyless POST as chunked, which Fastify
+  // rejects with 415 when there is no content type. An empty JSON body parses as no body.
+  if (method !== 'GET') headers['content-type'] = 'application/json';
   if (method !== 'GET' && csrfToken) headers['x-csrf-token'] = csrfToken;
   let res: Response;
   try {
