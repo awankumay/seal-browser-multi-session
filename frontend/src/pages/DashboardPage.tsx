@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from 'react';
-import { SESSION_ID_PATTERN, type BrowserMode } from '@seal-msb/shared';
+import { SESSION_ID_PATTERN, type BrowserMode, type SessionInfo } from '@seal-msb/shared';
 import { api } from '../api';
-import { formatBytes, formatDuration, formatRelative } from '../format';
-import { usePolling } from '../hooks';
+import { formatBytes, formatDuration } from '../format';
+import { usePolling, useStoredState } from '../hooks';
 import { Link } from '../router';
 import { SessionActions } from '../components/SessionActions';
+import { LivePreview, type PreviewQuality } from '../components/LivePreview';
 import { BrowserModeField, ErrorBox, Meter, Spinner, StatusBadge, useToast } from '../components/ui';
 
 export function DashboardPage() {
@@ -13,6 +14,8 @@ export function DashboardPage() {
   const list = sessions.data?.sessions ?? [];
   const max = sessions.data?.max ?? 0;
   const r = resources.data;
+  const [prefs, setPrefs] = useStoredState('msb.monitor', { layout: 'grid', focus: '', paused: false, quality: 'low' as PreviewQuality });
+  const focusId = list.some((s) => s.id === prefs.focus) ? prefs.focus : list[0]?.id;
 
   return (
     <>
@@ -47,41 +50,44 @@ export function DashboardPage() {
         </div>
       )}
 
-      <div className="grid">
-        {list.map((s) => (
-          <article key={s.id} className={`card session-card state-${s.state.toLowerCase()}`}>
-            <header className="session-card-head">
-              <div>
-                <Link to={`/sessions/${encodeURIComponent(s.id)}`} className="session-title">
-                  {s.label}
-                </Link>
-                <div className="muted small">
-                  ID {s.id} · display :{s.display}
-                </div>
-              </div>
-              <StatusBadge state={s.state} />
-            </header>
-            <dl className="kv">
-              <dt>Uptime</dt>
-              <dd>{formatDuration(s.uptimeSeconds)}</dd>
-              <dt>Last activity</dt>
-              <dd>{formatRelative(s.lastActivityAt)}</dd>
-              <dt>Page</dt>
-              <dd className="truncate" title={s.currentUrl ?? ''}>
-                {s.pageTitle || s.currentUrl || '–'}
-              </dd>
-              <dt>Resources</dt>
-              <dd>{s.resources ? `${formatBytes(s.resources.memoryBytes)} · ${s.resources.cpuPercent.toFixed(0)}% CPU` : '–'}</dd>
-              <dt>Crashes / restarts</dt>
-              <dd>
-                {s.crashCount} / {s.restartCount}
-              </dd>
-            </dl>
-            {s.lastError && <div className="alert alert-error small">{s.lastError}</div>}
-            {s.state === 'RUNNING' && !s.viewerAvailable && <div className="alert alert-warn small">Remote viewer is not available; see session logs.</div>}
-            <SessionActions session={s} onChanged={() => void sessions.refresh()} />
-          </article>
-        ))}
+      {list.length > 0 && (
+        <div className="wall-tools">
+          <div className="seg" role="group" aria-label="Layout">
+            <button type="button" aria-pressed={prefs.layout === 'grid'} onClick={() => setPrefs({ layout: 'grid' })}>
+              Grid
+            </button>
+            <button type="button" aria-pressed={prefs.layout === 'focus'} onClick={() => setPrefs({ layout: 'focus' })}>
+              Focus
+            </button>
+          </div>
+          <label className="inline-field">
+            Preview quality
+            <select value={prefs.quality} onChange={(e) => setPrefs({ quality: e.target.value as PreviewQuality })}>
+              <option value="low">Low (saves bandwidth)</option>
+              <option value="medium">Medium</option>
+            </select>
+          </label>
+          <button type="button" className="btn btn-small" aria-pressed={prefs.paused} onClick={() => setPrefs({ paused: !prefs.paused })}>
+            {prefs.paused ? 'Resume previews' : 'Pause previews'}
+          </button>
+        </div>
+      )}
+
+      <div className={`wall${prefs.layout === 'focus' ? ' wall-focus' : ''}`}>
+        {list.map((s) => {
+          const main = prefs.layout === 'focus' && s.id === focusId;
+          return (
+            <SessionTile
+              key={s.id}
+              s={s}
+              className={prefs.layout === 'focus' ? (main ? 'tile-main' : 'tile-side') : ''}
+              onFocus={main ? undefined : () => setPrefs({ layout: 'focus', focus: s.id })}
+              paused={prefs.paused}
+              quality={prefs.quality}
+              onChanged={() => void sessions.refresh()}
+            />
+          );
+        })}
       </div>
 
       {sessions.data && list.length < max && <CreateSessionForm existing={list.map((s) => s.id)} onCreated={() => void sessions.refresh()} />}
@@ -89,6 +95,61 @@ export function DashboardPage() {
         <p className="muted small">Session limit reached (MAX_SESSIONS={max}). Raise it in the environment file after checking resources on the System page.</p>
       )}
     </>
+  );
+}
+
+interface TileProps {
+  s: SessionInfo;
+  className: string;
+  onFocus?: () => void;
+  paused: boolean;
+  quality: PreviewQuality;
+  onChanged: () => void;
+}
+
+function SessionTile({ s, className, onFocus, paused, quality, onChanged }: TileProps) {
+  const running = s.state === 'RUNNING';
+  let screen;
+  if (running && s.viewerAvailable && !paused) screen = <LivePreview key={quality} id={s.id} quality={quality} />;
+  else if (running && !s.viewerAvailable) screen = <p className="tile-msg">Remote viewer is not available; see session logs.</p>;
+  else if (running) screen = <p className="tile-msg">Preview paused. The browser keeps running.</p>;
+  else if (s.state === 'STARTING' || s.state === 'STOPPING') screen = <p className="tile-msg">{s.state === 'STARTING' ? 'Starting…' : 'Stopping…'}</p>;
+  else screen = <p className="tile-msg">{s.state === 'STOPPED' ? 'Stopped. The profile and logins are kept.' : 'Browser is not running.'}</p>;
+
+  return (
+    <article className={`tile state-${s.state.toLowerCase()} ${className}`}>
+      <header className="tile-head">
+        <span className="tile-id" aria-hidden="true">
+          {s.id}
+        </span>
+        <div className="tile-label">
+          <Link to={`/sessions/${encodeURIComponent(s.id)}`} className="session-title">
+            {s.label}
+          </Link>
+          <div className="muted small truncate" title={s.currentUrl ?? ''}>
+            ID {s.id} · display :{s.display}
+            {s.pageTitle ? ` · ${s.pageTitle}` : ''}
+          </div>
+        </div>
+        <StatusBadge state={s.state} />
+        {onFocus && (
+          <button type="button" className="btn btn-small btn-icon" aria-label={`Show ${s.label} large`} title="Show large" onClick={onFocus}>
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+              <path d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4" />
+            </svg>
+          </button>
+        )}
+      </header>
+      <div className="tile-screen">{screen}</div>
+      {s.lastError && <div className="alert alert-error small tile-alert">{s.lastError}</div>}
+      <footer className="tile-foot">
+        <span className="metric">CPU {s.resources ? `${s.resources.cpuPercent.toFixed(0)}%` : '–'}</span>
+        <span className="metric">RAM {s.resources ? formatBytes(s.resources.memoryBytes) : '–'}</span>
+        <span className="metric">up {formatDuration(s.uptimeSeconds)}</span>
+        {s.crashCount > 0 && <span className="metric">crashes {s.crashCount}</span>}
+        <SessionActions session={s} onChanged={onChanged} compact />
+      </footer>
+    </article>
   );
 }
 

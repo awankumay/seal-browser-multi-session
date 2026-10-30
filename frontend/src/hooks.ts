@@ -33,3 +33,30 @@ export function usePolling<T>(loader: () => Promise<T>, intervalMs: number, deps
 
   return { data, error, loading, refresh };
 }
+
+/** Object state remembered per browser in localStorage (layout and preview preferences). */
+export function useStoredState<T extends object>(key: string, initial: T) {
+  const [value, setValue] = useState<T>(() => {
+    try {
+      const raw = localStorage.getItem(key);
+      if (raw !== null) return { ...initial, ...(JSON.parse(raw) as Partial<T>) };
+    } catch {
+      /* storage unavailable or corrupt: use the default */
+    }
+    return initial;
+  });
+  const update = useCallback(
+    (patch: Partial<T>) =>
+      setValue((v) => {
+        const next = { ...v, ...patch };
+        try {
+          localStorage.setItem(key, JSON.stringify(next));
+        } catch {
+          /* storage unavailable */
+        }
+        return next;
+      }),
+    [key],
+  );
+  return [value, update] as const;
+}

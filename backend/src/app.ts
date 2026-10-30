@@ -177,10 +177,17 @@ export async function buildApp(deps: AppDeps): Promise<App> {
     tokens.revokeForAdmin(sid);
   });
   app.server.on('upgrade', (req, socket, head) => {
-    if (!proxy.handleUpgrade(req, socket, head)) {
-      socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
-      socket.destroy();
+    // An exception here is outside Fastify and would kill the process before any auth check.
+    socket.on('error', () => socket.destroy());
+    let status = '404 Not Found';
+    try {
+      if (proxy.handleUpgrade(req, socket, head)) return;
+    } catch (err) {
+      logger.warn({ err: (err as Error).message }, 'malformed upgrade request');
+      status = '400 Bad Request';
     }
+    socket.write(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+    socket.destroy();
   });
 
   if (deps.startMonitor !== false) monitor.start();

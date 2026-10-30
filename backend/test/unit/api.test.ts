@@ -367,3 +367,28 @@ describe('session API', () => {
     expect(new Set(ctx.display.started.map((d) => d.displayNumber))).toEqual(new Set([101, 102, 103, 104]));
   });
 });
+
+describe('viewer upgrade', () => {
+  async function rawUpgrade(port: number, target: string): Promise<string> {
+    const { connect } = await import('node:net');
+    return new Promise((resolve, reject) => {
+      const s = connect(port, '127.0.0.1', () =>
+        s.write(`GET ${target} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n`),
+      );
+      let data = '';
+      s.on('data', (d) => (data += d.toString()));
+      s.on('close', () => resolve(data));
+      s.on('error', reject);
+    });
+  }
+
+  it('rejects malformed percent-escapes with 400 before auth and keeps serving', async () => {
+    const { instance } = await setup();
+    await instance.app.listen({ host: '127.0.0.1', port: 0 });
+    const { port } = instance.app.server.address() as { port: number };
+    for (const target of ['/api/sessions/%/vnc', '/api/sessions/%C0/vnc']) {
+      expect(await rawUpgrade(port, target)).toMatch(/^HTTP\/1\.1 400 /);
+    }
+    expect((await instance.app.inject({ method: 'GET', url: '/api/health' })).statusCode).toBe(200);
+  });
+});
