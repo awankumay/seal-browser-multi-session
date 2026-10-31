@@ -83,6 +83,29 @@ The `1×` chip on the pad changes cursor speed (0.75× to 3×). In landscape on 
 pad moves to the right of the screen. Tapping the remote screen directly still clicks
 where you tap.
 
+## Pause View (lighter previews)
+
+Every live tile on the dashboard (and every live tile in the viewer's "Other sessions" rail) holds one
+view-only noVNC stream. Pausing a preview closes that stream; the session's browser, game and login keep
+running.
+
+- **⏸ / ▶ on a tile** pauses or resumes that session's preview. The choice is remembered in this browser.
+- **⏸ Pause all previews / ▶ Resume all previews** pauses or resumes every tile and clears per-tile choices.
+  ▶ Resume on a single tile while everything is paused brings back only that tile.
+- **Auto-pause: on** (default) closes a preview after it has been off screen, or the dashboard tab hidden,
+  for 2 seconds, and reopens it when it is visible again. On a phone this means only the tiles you scroll to
+  stream.
+- **Focus layout → Side previews: Paused** (default) keeps only the large tile live; "Show live" on a side
+  tile brings it back.
+- A paused tile shows the last frame (dimmed) with the time it was taken and a `PAUSED · <reason>` tag.
+- **Streams N/M** in the toolbar counts the open preview streams on this page.
+- In the viewer, the "Other sessions" rail starts paused; "▶ Live previews" turns it on.
+
+What it saves: x11vnc screen scanning and encoding, the backend's WebSocket relay, upload bandwidth, and
+the phone's battery and data. What it does not save: the browser itself. Rendering the game (WebGL, in
+software on a GPU-less server) is usually the largest cost and continues while a preview is paused. Measure
+on your server before and after with `pidstat -C 'x11vnc|node|chrom' 5` and `nload`.
+
 ## Browser modes
 Each session has a browser mode (Session settings; default from `BROWSER_MODE`):
 

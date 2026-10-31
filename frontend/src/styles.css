@@ -118,6 +118,13 @@ input[aria-invalid='true'] { border-color: var(--danger); }
 .preview-screen { width: 100%; height: 100%; overflow: hidden; pointer-events: none; }
 .preview-tag { position: absolute; top: 6px; left: 6px; font-family: var(--mono); font-size: 0.75rem; padding: 1px 6px; border-radius: 4px; background: rgba(10, 11, 13, 0.8); color: var(--ok); }
 .preview-msg { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 8px; align-items: center; justify-content: center; color: var(--muted); font-size: 0.85rem; text-align: center; padding: 8px; }
+.preview-snapshot { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; filter: grayscale(0.8) brightness(0.5); }
+.preview-paused .preview-msg { color: var(--text); background: rgba(10, 11, 13, 0.6); }
+.preview-paused .preview-msg .small { color: var(--muted); max-width: 32ch; }
+.preview-tag.paused { color: var(--primary); }
+.stream-count { font-family: var(--mono); font-size: 0.8rem; color: var(--muted); padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; font-variant-numeric: tabular-nums; }
+.tile-head .btn-icon { min-width: 40px; min-height: 40px; justify-content: center; }
+.rail-paused { position: relative; aspect-ratio: 16 / 9; display: grid; place-items: center; background: #0a0b0d; border-radius: 4px; color: var(--muted); font-size: 0.8rem; text-align: center; padding: 6px; }
 .kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0; font-size: 0.92rem; }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; min-width: 0; }
@@ -184,6 +191,7 @@ input[aria-invalid='true'] { border-color: var(--danger); }
 .viewer-row > .viewer-body { flex: 1; min-width: 0; }
 .viewer-rail { flex: 0 0 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 10px; background: var(--bg); border-left: 1px solid var(--border); }
 .viewer-rail h2 { margin: 0; }
+.rail-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .rail-item { display: flex; flex-direction: column; gap: 6px; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
 .rail-item .preview { position: relative; aspect-ratio: 16 / 9; inset: auto; background: #0a0b0d; border-radius: 4px; overflow: hidden; }
 .rail-item-head { font: inherit; font-size: 0.85rem; min-height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel-2); color: var(--text); cursor: pointer; text-align: left; min-width: 0; }
