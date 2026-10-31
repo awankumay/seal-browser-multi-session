@@ -1,8 +1,9 @@
-import { useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { SESSION_ID_PATTERN, type BrowserMode, type SessionInfo } from '@seal-msb/shared';
 import { api } from '../api';
 import { formatBytes, formatDuration, gpuRenderingLabel, primaryGpu, sessionInitials } from '../format';
-import { usePolling, useStoredState } from '../hooks';
+import { useAway, usePolling, useStoredState } from '../hooks';
+import { previewPauseReason, toggleTile, type PauseReason, type TileOverride } from '../previewPause';
 import { Link } from '../router';
 import { SessionActions } from '../components/SessionActions';
 import { LivePreview, type PreviewQuality } from '../components/LivePreview';
@@ -15,8 +16,22 @@ export function DashboardPage() {
   const max = sessions.data?.max ?? 0;
   const r = resources.data;
   const gpu = r ? primaryGpu(r.gpu) : null;
-  const [prefs, setPrefs] = useStoredState('msb.monitor', { layout: 'grid', focus: '', paused: false, quality: 'low' as PreviewQuality });
+  const [prefs, setPrefs] = useStoredState('msb.monitor', {
+    layout: 'grid',
+    focus: '',
+    paused: false,
+    quality: 'low' as PreviewQuality,
+    tiles: {} as Record<string, TileOverride>,
+    autoPause: true,
+    sidePreviews: 'pause' as 'pause' | 'live',
+  });
   const focusId = list.some((s) => s.id === prefs.focus) ? prefs.focus : list[0]?.id;
+  const [streaming, setStreaming] = useState<Record<string, boolean>>({});
+  const onStreaming = useCallback((id: string, on: boolean) => setStreaming((m) => (m[id] === on ? m : { ...m, [id]: on })), []);
+  const running = list.filter((s) => s.state === 'RUNNING' && s.viewerAvailable);
+  const streamCount = running.filter((s) => streaming[s.id]).length;
+  // "Pause all"/"Resume all" is a reset: it drops the per-tile choices so every tile follows it
+  const setAll = (paused: boolean) => setPrefs({ paused, tiles: {} });
 
   return (
     <>
@@ -79,22 +94,51 @@ export function DashboardPage() {
               <option value="medium">Medium</option>
             </select>
           </label>
-          <button type="button" className="btn btn-small" aria-pressed={prefs.paused} onClick={() => setPrefs({ paused: !prefs.paused })}>
-            {prefs.paused ? 'Resume previews' : 'Pause previews'}
+          {prefs.layout === 'focus' && (
+            <label className="inline-field">
+              Side previews
+              <select value={prefs.sidePreviews} onChange={(e) => setPrefs({ sidePreviews: e.target.value as 'pause' | 'live' })}>
+                <option value="pause">Paused (lighter)</option>
+                <option value="live">Live</option>
+              </select>
+            </label>
+          )}
+          <button type="button" className="btn btn-small" aria-pressed={prefs.paused} onClick={() => setAll(!prefs.paused)}>
+            {prefs.paused ? '▶ Resume all previews' : '⏸ Pause all previews'}
           </button>
+          <button
+            type="button"
+            className="btn btn-small"
+            aria-pressed={prefs.autoPause}
+            title="Close a preview while it is off screen or this tab is hidden; reopen it when it is visible again"
+            onClick={() => setPrefs({ autoPause: !prefs.autoPause })}
+          >
+            Auto-pause: {prefs.autoPause ? 'on' : 'off'}
+          </button>
+          {running.length > 0 && (
+            <span className="stream-count" title="Open preview streams on this page. A paused preview uses no VNC stream; the browser keeps running.">
+              Streams {streamCount}/{running.length}
+            </span>
+          )}
         </div>
       )}
 
       <div className={`wall${prefs.layout === 'focus' ? ' wall-focus' : ''}`}>
         {list.map((s) => {
-          const main = prefs.layout === 'focus' && s.id === focusId;
+          const focus = prefs.layout === 'focus';
+          const main = focus && s.id === focusId;
           return (
             <SessionTile
               key={s.id}
               s={s}
-              className={prefs.layout === 'focus' ? (main ? 'tile-main' : 'tile-side') : ''}
+              className={focus ? (main ? 'tile-main' : 'tile-side') : ''}
               onFocus={main ? undefined : () => setPrefs({ layout: 'focus', focus: s.id })}
-              paused={prefs.paused}
+              override={prefs.tiles[s.id]}
+              pauseAll={prefs.paused}
+              side={focus && !main && prefs.sidePreviews === 'pause'}
+              autoPause={prefs.autoPause}
+              onTogglePause={(pausedNow) => setPrefs({ tiles: toggleTile(prefs.tiles, s.id, pausedNow) })}
+              onStreaming={onStreaming}
               quality={prefs.quality}
               onChanged={() => void sessions.refresh()}
             />
@@ -114,17 +158,62 @@ interface TileProps {
   s: SessionInfo;
   className: string;
   onFocus?: () => void;
-  paused: boolean;
+  override?: TileOverride;
+  pauseAll: boolean;
+  side: boolean;
+  autoPause: boolean;
+  onTogglePause: (pausedNow: boolean) => void;
+  onStreaming: (id: string, on: boolean) => void;
   quality: PreviewQuality;
   onChanged: () => void;
 }
 
-function SessionTile({ s, className, onFocus, paused, quality, onChanged }: TileProps) {
+const PAUSE_TEXT: Record<PauseReason, string> = {
+  manual: 'Preview paused',
+  all: 'All previews paused',
+  side: 'Side preview paused',
+  auto: 'Paused while not visible',
+};
+
+function SessionTile({ s, className, onFocus, override, pauseAll, side, autoPause, onTogglePause, onStreaming, quality, onChanged }: TileProps) {
   const running = s.state === 'RUNNING';
+  const canPreview = running && s.viewerAvailable;
+  const screenRef = useRef<HTMLDivElement>(null);
+  const away = useAway(screenRef, autoPause && canPreview);
+  const reason = previewPauseReason({ override, pauseAll, side, away });
+  const streamingNow = canPreview && reason === null;
+  const [shot, setShot] = useState<{ url: string; at: Date; run: string | null } | null>(null);
+  const keepSnapshot = useCallback((url: string) => setShot({ url, at: new Date(), run: s.startedAt }), [s.startedAt]);
+  // a frame from before a restart would show a screen that no longer exists
+  const snapshot = shot && shot.run === s.startedAt ? shot : null;
+
+  useEffect(() => {
+    onStreaming(s.id, streamingNow);
+  }, [onStreaming, s.id, streamingNow]);
+  useEffect(() => () => onStreaming(s.id, false), [onStreaming, s.id]);
+
   let screen;
-  if (running && s.viewerAvailable && !paused) screen = <LivePreview key={quality} id={s.id} quality={quality} />;
+  if (streamingNow) screen = <LivePreview key={quality} id={s.id} quality={quality} onSnapshot={keepSnapshot} />;
   else if (running && !s.viewerAvailable) screen = <p className="tile-msg">Remote viewer is not available; see session logs.</p>;
-  else if (running) screen = <p className="tile-msg">Preview paused. The browser keeps running.</p>;
+  else if (canPreview && reason)
+    screen = (
+      <div className="preview preview-paused">
+        {snapshot && <img src={snapshot.url} alt="" className="preview-snapshot" />}
+        <span className="preview-tag paused">PAUSED · {reason}</span>
+        <div className="preview-msg">
+          <strong>{PAUSE_TEXT[reason]}</strong>
+          <span className="small">
+            The browser keeps running.
+            {snapshot ? ` Last frame ${snapshot.at.toLocaleTimeString()}.` : ''}
+          </span>
+          {reason !== 'auto' && (
+            <button type="button" className="btn btn-small" onClick={() => onTogglePause(true)}>
+              ▶ {reason === 'side' ? 'Show live' : 'Resume'}
+            </button>
+          )}
+        </div>
+      </div>
+    );
   else if (s.state === 'STARTING' || s.state === 'STOPPING') screen = <p className="tile-msg">{s.state === 'STARTING' ? 'Starting…' : 'Stopping…'}</p>;
   else screen = <p className="tile-msg">{s.state === 'STOPPED' ? 'Stopped. The profile and logins are kept.' : 'Browser is not running.'}</p>;
 
@@ -144,6 +233,27 @@ function SessionTile({ s, className, onFocus, paused, quality, onChanged }: Tile
           </div>
         </div>
         <StatusBadge state={s.state} />
+        {canPreview && (
+          <button
+            type="button"
+            className="btn btn-small btn-icon"
+            aria-pressed={reason !== null && reason !== 'auto'}
+            aria-label={reason ? `Resume preview of ${s.label}` : `Pause preview of ${s.label}`}
+            title={reason ? 'Resume preview' : 'Pause preview (the browser keeps running)'}
+            onClick={() => onTogglePause(reason !== null)}
+          >
+            {reason ? (
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                <path d="M4.5 2.5v11l9-5.5z" />
+              </svg>
+            ) : (
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                <rect x="3.5" y="2.5" width="3" height="11" rx="0.5" />
+                <rect x="9.5" y="2.5" width="3" height="11" rx="0.5" />
+              </svg>
+            )}
+          </button>
+        )}
         {onFocus && (
           <button type="button" className="btn btn-small btn-icon" aria-label={`Show ${s.label} large`} title="Show large" onClick={onFocus}>
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
@@ -152,7 +262,9 @@ function SessionTile({ s, className, onFocus, paused, quality, onChanged }: Tile
           </button>
         )}
       </header>
-      <div className="tile-screen">{screen}</div>
+      <div ref={screenRef} className="tile-screen">
+        {screen}
+      </div>
       {s.lastError && <div className="alert alert-error small tile-alert">{s.lastError}</div>}
       <footer className="tile-foot">
         <span className="metric">CPU {s.resources ? `${s.resources.cpuPercent.toFixed(0)}%` : '–'}</span>

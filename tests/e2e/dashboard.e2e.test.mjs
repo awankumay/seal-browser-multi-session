@@ -133,6 +133,57 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
     await page.screenshot({ path: path.join(shots, '01-dashboard-two-running.png'), fullPage: true });
   });
 
+  await t.test('pause view closes preview streams without touching the browsers', async () => {
+    const tileA = page.locator('article', { hasText: 'ID A' });
+    const tileB = page.locator('article', { hasText: 'ID B' });
+    const streams = page.locator('.stream-count');
+    await tileA.locator('.preview-tag', { hasText: 'LIVE' }).waitFor({ timeout: 20_000 });
+    await tileB.locator('.preview-tag', { hasText: 'LIVE' }).waitFor({ timeout: 20_000 });
+    await streams.filter({ hasText: 'Streams 2/2' }).waitFor();
+    await page.waitForTimeout(800);
+
+    await tileA.getByRole('button', { name: 'Pause preview of Session A' }).click();
+    await tileA.getByText('PAUSED · manual').waitFor();
+    await streams.filter({ hasText: 'Streams 1/2' }).waitFor();
+    assert.equal(await tileA.locator('.preview-screen canvas').count(), 0, 'paused tile still has a VNC canvas');
+    assert.equal(await tileA.locator('img.preview-snapshot').count(), 1, 'paused tile shows no last frame');
+    assert.equal((await apiSession(page, 'A')).state, 'RUNNING');
+    await tileB.locator('.preview-tag', { hasText: 'LIVE' }).waitFor();
+    await page.screenshot({ path: path.join(shots, '13-pause-one-tile.png'), fullPage: true });
+
+    await page.reload();
+    await tileA.getByText('PAUSED · manual').waitFor({ timeout: 10_000 });
+    await tileB.locator('.preview-tag', { hasText: 'LIVE' }).waitFor({ timeout: 20_000 });
+
+    await page.getByRole('button', { name: '⏸ Pause all previews' }).click();
+    await tileB.getByText('PAUSED · all').waitFor();
+    await streams.filter({ hasText: 'Streams 0/2' }).waitFor();
+    await tileB.getByRole('button', { name: '▶ Resume' }).click();
+    await tileB.locator('.preview-tag', { hasText: 'LIVE' }).waitFor({ timeout: 20_000 });
+    await tileA.getByText('PAUSED · all').waitFor();
+
+    await page.getByRole('button', { name: '▶ Resume all previews' }).click();
+    await streams.filter({ hasText: 'Streams 2/2' }).waitFor({ timeout: 20_000 });
+    for (const id of ['A', 'B']) assert.equal((await apiSession(page, id)).state, 'RUNNING');
+  });
+
+  await t.test('previews scrolled off screen pause automatically and resume when visible', async () => {
+    const small = await browser.newContext({ viewport: { width: 600, height: 520 } });
+    const p = await small.newPage();
+    await p.goto(BASE);
+    await p.getByLabel('Username').fill('admin');
+    await p.getByLabel('Password').fill(PASSWORD);
+    await p.getByRole('button', { name: 'Sign in' }).click();
+    const tileA = p.locator('article', { hasText: 'ID A' });
+    const tileB = p.locator('article', { hasText: 'ID B' });
+    await tileA.locator('.preview-tag', { hasText: 'LIVE' }).waitFor({ timeout: 20_000 });
+    await tileB.getByText('PAUSED · auto').waitFor({ timeout: 10_000 });
+    await tileB.locator('.tile-foot').scrollIntoViewIfNeeded();
+    await tileB.locator('.preview-tag', { hasText: 'LIVE' }).waitFor({ timeout: 20_000 });
+    await tileA.getByText('PAUSED · auto').waitFor({ timeout: 10_000 });
+    await small.close();
+  });
+
   await t.test('remote viewer delivers mouse and keyboard to session A only', async () => {
     await page.locator('article', { hasText: 'ID A' }).getByRole('button', { name: 'Open viewer' }).click();
     await page.locator('.conn-connected').waitFor({ timeout: 20_000 });

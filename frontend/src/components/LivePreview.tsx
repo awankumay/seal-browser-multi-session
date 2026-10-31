@@ -13,19 +13,25 @@ export async function openRfb(target: HTMLElement, id: string, isCancelled: () =
 }
 
 /** Small view-only live stream of one session; input never reaches the remote browser. */
-export function LivePreview({ id, quality }: { id: string; quality: PreviewQuality }) {
+export function LivePreview({ id, quality, onSnapshot }: { id: string; quality: PreviewQuality; onSnapshot?: (dataUrl: string) => void }) {
   const screenRef = useRef<HTMLDivElement>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [live, setLive] = useState(false);
+  const snapshotRef = useRef(onSnapshot);
+  useEffect(() => {
+    snapshotRef.current = onSnapshot;
+  });
 
   useEffect(() => {
     let cancelled = false;
     let rfb: RFB | null = null;
+    let connected = false;
+    const target = screenRef.current;
     (async () => {
       try {
-        if (!screenRef.current) return;
-        rfb = await openRfb(screenRef.current, id, () => cancelled);
+        if (!target) return;
+        rfb = await openRfb(target, id, () => cancelled);
         if (!rfb) return;
         rfb.viewOnly = true;
         rfb.focusOnClick = false;
@@ -34,7 +40,10 @@ export function LivePreview({ id, quality }: { id: string; quality: PreviewQuali
         rfb.qualityLevel = quality === 'low' ? 2 : 5;
         rfb.compressionLevel = 9;
         rfb.background = '#0a0b0d';
-        rfb.addEventListener('connect', () => setLive(true));
+        rfb.addEventListener('connect', () => {
+          connected = true;
+          setLive(true);
+        });
         rfb.addEventListener('disconnect', (e) => {
           if (!cancelled) setFailed((e as CustomEvent<{ clean: boolean }>).detail?.clean ? 'Preview closed.' : 'Preview connection lost.');
         });
@@ -44,6 +53,15 @@ export function LivePreview({ id, quality }: { id: string; quality: PreviewQuali
     })();
     return () => {
       cancelled = true;
+      // keep the last frame so a paused tile still shows what the session looked like
+      const canvas = connected ? target?.querySelector('canvas') : null;
+      if (canvas && canvas.width > 0 && snapshotRef.current) {
+        try {
+          snapshotRef.current(canvas.toDataURL('image/jpeg', 0.7));
+        } catch {
+          /* canvas unreadable */
+        }
+      }
       try {
         rfb?.disconnect();
       } catch {

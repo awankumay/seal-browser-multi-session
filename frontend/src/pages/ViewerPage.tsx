@@ -3,7 +3,7 @@ import RFB from '@novnc/novnc';
 import type { SessionInfo } from '@seal-msb/shared';
 import { api } from '../api';
 import { keysymForChar, sessionInitials } from '../format';
-import { usePolling, useStoredState } from '../hooks';
+import { usePageHidden, usePolling, useStoredState } from '../hooks';
 import { useRouter } from '../router';
 import { StatusBadge } from '../components/ui';
 import { TrackpadPanel } from '../components/TrackpadPanel';
@@ -48,7 +48,10 @@ export function ViewerPage({ id }: { id: string }) {
   const current: SessionInfo | undefined = sessions.data?.sessions.find((s) => s.id === id);
   const all = sessions.data?.sessions ?? [];
   const others = all.filter((s) => s.id !== id && s.state === 'RUNNING' && s.viewerAvailable);
-  const [prefs, setPrefs] = useStoredState('msb.viewer', { rail: true });
+  // rail previews start paused: while one session is being played, the others rarely need a live stream
+  const [prefs, setPrefs] = useStoredState('msb.viewer', { rail: true, railLive: false });
+  const pageHidden = usePageHidden();
+  const railStreams = prefs.railLive && !pageHidden;
   // ponytail: width read once per render, no resize listener; rail streams only start on wide screens
   const wide = window.matchMedia?.('(min-width: 901px)').matches ?? true;
   const showRail = prefs.rail && wide && others.length > 0;
@@ -262,14 +265,23 @@ export function ViewerPage({ id }: { id: string }) {
       </div>
       {showRail && (
         <aside className="viewer-rail" aria-label="Other running sessions">
-          <h2 className="muted small">Other sessions, live</h2>
+          <div className="rail-head">
+            <h2 className="muted small">Other sessions</h2>
+            <button type="button" className="btn btn-small" aria-pressed={!prefs.railLive} onClick={() => setPrefs({ railLive: !prefs.railLive })}>
+              {prefs.railLive ? '⏸ Pause previews' : '▶ Live previews'}
+            </button>
+          </div>
           {others.map((s) => (
             <div key={s.id} className="rail-item">
               <button type="button" className="rail-item-head" onClick={() => navigate(`/viewer/${encodeURIComponent(s.id)}`)}>
                 <span className="tile-id-sm">{sessionInitials(s.id)}</span>
                 <span className="truncate">Switch to {s.label}</span>
               </button>
-              <LivePreview id={s.id} quality="low" />
+              {railStreams ? (
+                <LivePreview id={s.id} quality="low" />
+              ) : (
+                <div className="rail-paused">Preview paused. The browser keeps running.</div>
+              )}
             </div>
           ))}
         </aside>
