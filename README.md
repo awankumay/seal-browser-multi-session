@@ -10,7 +10,7 @@ persistent profile, viewable and controllable from a PC or Android browser throu
 - React dashboard: live view-only preview wall of all sessions (grid/focus layout, per-tile and pause-all
   Pause View with auto-pause off screen, low/medium quality), start/stop/restart (also for several selected sessions in turn), navigate, session tabs and a rail of the
   other sessions (paused by default) in the viewer, live viewer (mouse, touch,
-  phone trackpad mode with Klik Kiri/Klik Kanan, on-screen keyboard, send text, fit/1:1 scaling, fullscreen), logs, system page
+  phone trackpad mode with Klik Kiri/Klik Kanan, on-screen keyboard, hotkey buttons (one key per press), send text, fit/1:1 scaling, fullscreen), logs, system page
 - Deploy as **standalone** (systemd) or **container** (Docker/Podman), with Nginx HTTPS or
   Cloudflare Tunnel; no VNC, CDP or backend port is public
 - No game automation: automation is disabled by default and limited to read-only checks

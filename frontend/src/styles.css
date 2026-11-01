@@ -242,3 +242,21 @@ body.trackpad-on #noVNC_mouse_capture_elem { pointer-events: none !important; }
 .tile-pick { display: grid; place-items: center; min-width: 40px; min-height: 40px; margin: -4px 0 -4px -6px; cursor: pointer; flex: 0 0 auto; }
 .tile-pick input { width: 18px; height: 18px; min-height: auto; margin: 0; accent-color: var(--primary); cursor: pointer; }
 .tile-selected { border-color: var(--primary); }
+
+/* viewer hotkeys: one press = one key, this session only */
+.hotkeys { display: flex; flex-direction: column; gap: 4px; padding: 6px 8px max(6px, env(safe-area-inset-bottom, 0px)); padding-left: max(8px, env(safe-area-inset-left, 0px)); padding-right: max(8px, env(safe-area-inset-right, 0px)); background: var(--panel); border-top: 1px solid var(--border); }
+.hotkeys-row { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
+.hotkey { font: inherit; font-size: 0.88rem; flex: 0 0 auto; min-width: 48px; min-height: 44px; padding: 4px 10px; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.15; border: 1px solid var(--border); border-bottom-width: 3px; border-radius: 8px; background: var(--panel-2); color: var(--text); cursor: pointer; touch-action: manipulation; }
+.hotkey small { font-family: var(--mono); font-size: 0.68rem; color: var(--muted); }
+.hotkey small:empty { display: none; }
+.hotkey:active:not(:disabled) { background: var(--primary); color: #1a1206; }
+.hotkey:disabled { opacity: 0.5; cursor: not-allowed; }
+.hotkey-risky { border-color: rgba(239, 68, 68, 0.5); }
+.hotkey-armed { background: rgba(239, 68, 68, 0.2); }
+.hotkey-edit { border-style: dashed; color: var(--muted); }
+.hotkey-edit[aria-pressed='true'] { color: var(--text); border-color: var(--primary); }
+.hotkeys-status { min-height: 1.2em; }
+.hotkeys-form { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.hotkeys-form input[type='text'], .hotkeys-form > input { width: 150px; min-height: 34px; }
+.hotkeys-form select { min-height: 34px; }
+.hotkeys-mod { margin: 0; flex: 0 0 auto; }
