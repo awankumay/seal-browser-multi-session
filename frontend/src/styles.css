@@ -234,3 +234,11 @@ body.trackpad-on #noVNC_mouse_capture_elem { pointer-events: none !important; }
   .topbar-user { margin-left: auto; }
   .viewer-tools { margin-left: 0; }
 }
+
+/* actions on several selected sessions */
+.bulk-bar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 8px 10px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); }
+.bulk-count { font-size: 0.88rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.bulk-spacer { flex: 1; }
+.tile-pick { display: grid; place-items: center; min-width: 40px; min-height: 40px; margin: -4px 0 -4px -6px; cursor: pointer; flex: 0 0 auto; }
+.tile-pick input { width: 18px; height: 18px; min-height: auto; margin: 0; accent-color: var(--primary); cursor: pointer; }
+.tile-selected { border-color: var(--primary); }

@@ -91,6 +91,8 @@ before(async () => {
     RECOVERY_BACKOFF_MS: '1000',
     BOOT_START_STAGGER_MS: '0',
     LOG_LEVEL: 'warn',
+    // the tests poll the API several times a second on top of the dashboard's own polling
+    API_RATE_LIMIT_PER_MINUTE: '1000',
   };
   await startServer();
   browser = await chromium.launch();
@@ -369,6 +371,41 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
     await page.waitForTimeout(1500);
     await page.screenshot({ path: path.join(shots, '07-viewer-manual-mode.png') });
     assert.equal((await apiSession(page, 'A')).state, 'RUNNING');
+  });
+
+  await t.test('bulk actions reload and restart selected sessions one at a time', async () => {
+    await page.goto(BASE);
+    await page.getByRole('heading', { name: 'Sessions', exact: true }).waitFor();
+    const bar = page.getByRole('region', { name: 'Actions for selected sessions' });
+    await bar.getByText('0 selected').waitFor();
+    assert.equal(await bar.getByRole('button', { name: /^Restart/ }).isDisabled(), true);
+    await bar.getByRole('button', { name: 'Select all' }).click();
+    await bar.getByText('2 selected').waitFor();
+
+    // Reload only applies to A: B runs in manual mode and has no automation channel.
+    // The trackpad test left A's title at 'wheel:down'; a reload brings back the fixture title.
+    assert.equal((await apiSession(page, 'A')).pageTitle, 'wheel:down');
+    const bTitle = (await apiSession(page, 'B')).pageTitle;
+    await bar.getByRole('button', { name: 'Reload game' }).click();
+    await page.getByText('Reload game: 1 done, 1 skipped').waitFor({ timeout: 20_000 });
+    await waitUntil(async () => /^fixture visits=\d+$/.test((await apiSession(page, 'A')).pageTitle ?? ''), 15_000, 'A was not reloaded');
+    assert.equal((await apiSession(page, 'B')).pageTitle, bTitle);
+
+    const before = { A: (await apiSession(page, 'A')).restartCount, B: (await apiSession(page, 'B')).restartCount };
+    await bar.getByRole('button', { name: 'Restart (2)' }).click();
+    await page.getByRole('button', { name: 'Restart 2 sessions' }).click();
+    await page.getByText('Restart: 2 done').waitFor({ timeout: 120_000 });
+    const a = await apiSession(page, 'A');
+    const b = await apiSession(page, 'B');
+    assert.equal(a.restartCount, before.A + 1);
+    assert.equal(b.restartCount, before.B + 1);
+    assert.equal(a.state, 'RUNNING');
+    assert.equal(b.state, 'RUNNING');
+    // one at a time with a pause in between, never both at once
+    assert.ok(Date.parse(b.startedAt) - Date.parse(a.startedAt) >= 2500, `restarts overlapped: ${a.startedAt} / ${b.startedAt}`);
+    // previews reconnect to the new browser runs on their own
+    for (const id of ['A', 'B']) await page.locator('article', { hasText: `ID ${id}` }).locator('.preview-tag', { hasText: 'LIVE' }).waitFor({ timeout: 20_000 });
+    await page.screenshot({ path: path.join(shots, '14-bulk-actions.png'), fullPage: true });
   });
 
   await ctx.close();
