@@ -6,6 +6,7 @@ import { useAway, usePolling, useStoredState } from '../hooks';
 import { previewPauseReason, toggleTile, type PauseReason, type TileOverride } from '../previewPause';
 import { Link } from '../router';
 import { SessionActions } from '../components/SessionActions';
+import { BulkActions } from '../components/BulkActions';
 import { LivePreview, type PreviewQuality } from '../components/LivePreview';
 import { BrowserModeField, ErrorBox, Meter, Spinner, StatusBadge, useToast } from '../components/ui';
 
@@ -32,6 +33,9 @@ export function DashboardPage() {
   const streamCount = running.filter((s) => streaming[s.id]).length;
   // "Pause all"/"Resume all" is a reset: it drops the per-tile choices so every tile follows it
   const setAll = (paused: boolean) => setPrefs({ paused, tiles: {} });
+  const [picked, setPicked] = useState<string[]>([]);
+  const selected = picked.filter((id) => list.some((s) => s.id === id));
+  const togglePick = (id: string, on: boolean) => setPicked((p) => (on ? [...p.filter((x) => x !== id), id] : p.filter((x) => x !== id)));
 
   return (
     <>
@@ -123,6 +127,8 @@ export function DashboardPage() {
         </div>
       )}
 
+      {list.length > 1 && <BulkActions sessions={list} selected={selected} onSelect={setPicked} onChanged={() => void sessions.refresh()} />}
+
       <div className={`wall${prefs.layout === 'focus' ? ' wall-focus' : ''}`}>
         {list.map((s) => {
           const focus = prefs.layout === 'focus';
@@ -141,6 +147,9 @@ export function DashboardPage() {
               onStreaming={onStreaming}
               quality={prefs.quality}
               onChanged={() => void sessions.refresh()}
+              selectable={list.length > 1}
+              selected={selected.includes(s.id)}
+              onSelect={(on) => togglePick(s.id, on)}
             />
           );
         })}
@@ -166,6 +175,9 @@ interface TileProps {
   onStreaming: (id: string, on: boolean) => void;
   quality: PreviewQuality;
   onChanged: () => void;
+  selectable: boolean;
+  selected: boolean;
+  onSelect: (on: boolean) => void;
 }
 
 const PAUSE_TEXT: Record<PauseReason, string> = {
@@ -175,7 +187,7 @@ const PAUSE_TEXT: Record<PauseReason, string> = {
   auto: 'Paused while not visible',
 };
 
-function SessionTile({ s, className, onFocus, override, pauseAll, side, autoPause, onTogglePause, onStreaming, quality, onChanged }: TileProps) {
+function SessionTile({ s, className, onFocus, override, pauseAll, side, autoPause, onTogglePause, onStreaming, quality, onChanged, selectable, selected, onSelect }: TileProps) {
   const running = s.state === 'RUNNING';
   const canPreview = running && s.viewerAvailable;
   const screenRef = useRef<HTMLDivElement>(null);
@@ -193,7 +205,8 @@ function SessionTile({ s, className, onFocus, override, pauseAll, side, autoPaus
   useEffect(() => () => onStreaming(s.id, false), [onStreaming, s.id]);
 
   let screen;
-  if (streamingNow) screen = <LivePreview key={quality} id={s.id} quality={quality} onSnapshot={keepSnapshot} />;
+  // a new key after a (re)start reconnects a preview that the previous browser run closed
+  if (streamingNow) screen = <LivePreview key={`${quality}:${s.startedAt ?? ''}`} id={s.id} quality={quality} onSnapshot={keepSnapshot} />;
   else if (running && !s.viewerAvailable) screen = <p className="tile-msg">Remote viewer is not available; see session logs.</p>;
   else if (canPreview && reason)
     screen = (
@@ -218,8 +231,13 @@ function SessionTile({ s, className, onFocus, override, pauseAll, side, autoPaus
   else screen = <p className="tile-msg">{s.state === 'STOPPED' ? 'Stopped. The profile and logins are kept.' : 'Browser is not running.'}</p>;
 
   return (
-    <article className={`tile state-${s.state.toLowerCase()} ${className}`}>
+    <article className={`tile state-${s.state.toLowerCase()} ${className}${selected ? ' tile-selected' : ''}`}>
       <header className="tile-head">
+        {selectable && (
+          <label className="tile-pick" title="Select for actions on several sessions">
+            <input type="checkbox" checked={selected} onChange={(e) => onSelect(e.target.checked)} aria-label={`Select ${s.label}`} />
+          </label>
+        )}
         <span className="tile-id" aria-hidden="true" title={s.id}>
           {sessionInitials(s.id)}
         </span>

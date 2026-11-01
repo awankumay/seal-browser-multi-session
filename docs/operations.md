@@ -106,6 +106,23 @@ the phone's battery and data. What it does not save: the browser itself. Renderi
 software on a GPU-less server) is usually the largest cost and continues while a preview is paused. Measure
 on your server before and after with `pidstat -C 'x11vnc|node|chrom' 5` and `nload`.
 
+## Actions on several sessions
+
+With two or more sessions, each dashboard tile has a checkbox and a bar above the tiles runs one action
+on the selected sessions: **Start**, **Reload game**, **Restart** or **Stop**.
+
+- Sessions are handled one at a time, 3 seconds apart, so several Chromium starts do not saturate the CPU.
+- A button is disabled when no selected session can take that action; sessions in the wrong state are
+  skipped and counted in the result toast (e.g. "Reload game: 1 done, 1 skipped").
+- **Restart** and **Stop** ask for confirmation first. A failure on one session does not stop the rest.
+- **Reload game** opens the start URL again. It needs browser mode `playwright`; in `manual` mode the
+  server has no way to navigate the browser, so press F5 in the viewer instead.
+- Every start, stop, restart and navigation is written to that session's log, as before.
+
+These are actions on the browser process only. They never send input to the game; gameplay macros
+(recorded clicks, auto-click, loops, input sent to several sessions) are not part of this project.
+See [security.md](security.md#automation-policy).
+
 ## Browser modes
 Each session has a browser mode (Session settings; default from `BROWSER_MODE`):
 
