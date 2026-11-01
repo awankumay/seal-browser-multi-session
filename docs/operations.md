@@ -123,6 +123,22 @@ These are actions on the browser process only. They never send input to the game
 (recorded clicks, auto-click, loops, input sent to several sessions) are not part of this project.
 See [security.md](security.md#automation-policy).
 
+## Viewer hotkeys
+
+**Hotkeys** in the viewer toolbar shows a row of key buttons under the screen (on by default on phones
+and tablets): Esc, Enter, Tab, Space, the arrows, Ctrl+V and F5. Each press sends **one key or one
+combination pressed together, once, to the session in the viewer only**, through the same noVNC
+connection as the normal keyboard.
+
+- **F5** (and other keys that reload or close the page, such as Ctrl+W or Alt+F4) needs a second press
+  within 2 seconds, so a stray tap does not reload the game.
+- **Edit** removes buttons or adds one (optional label, Ctrl/Alt/Shift, one key). **Reset to defaults**
+  restores the default row. The list is stored in this browser only, so a phone and a PC can differ.
+- Click into the game first so its window has keyboard focus, just like with a physical keyboard.
+- There is no repeat, timer, key sequence or "send to all sessions". Those would make a hotkey a
+  gameplay macro, which this project does not provide (see [security.md](security.md#automation-policy)).
+  Entries with such fields are dropped when the list is loaded.
+
 ## Browser modes
 Each session has a browser mode (Session settings; default from `BROWSER_MODE`):
 

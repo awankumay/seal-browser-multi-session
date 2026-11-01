@@ -408,5 +408,52 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
     await page.screenshot({ path: path.join(shots, '14-bulk-actions.png'), fullPage: true });
   });
 
+  await t.test('viewer hotkeys send one key or one combination to the open session only', async () => {
+    await page.goto(`${BASE}/viewer/A`);
+    await page.locator('.conn-connected').waitFor({ timeout: 20_000 });
+    const toggle = page.getByRole('button', { name: 'Hotkeys' });
+    if ((await toggle.getAttribute('aria-pressed')) !== 'true') await toggle.click();
+    const bar = page.getByRole('toolbar', { name: 'Hotkeys' });
+    const title = async () => (await apiSession(page, 'A')).pageTitle ?? '';
+    const bTitle = (await apiSession(page, 'B')).pageTitle;
+    await page.waitForTimeout(800);
+    // click into the page first, as a player would, so the remote window has keyboard focus
+    const box = await page.locator('[data-testid=viewer-screen] canvas').boundingBox();
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await waitUntil(async () => (await title()).startsWith('clicked:'), 15_000, 'click did not reach A');
+
+    await bar.getByRole('button', { name: 'Esc', exact: true }).click();
+    await waitUntil(async () => (await title()) === 'key:Escape', 15_000, `Esc hotkey did not reach A (title ${await title()})`);
+    await bar.getByRole('button', { name: 'Ctrl+V', exact: true }).click();
+    // Ctrl+V pastes into the focused field (title 'typed:…'), which proves the combination arrived
+    await waitUntil(async () => /^(key:Control\+v|typed:)/.test(await title()), 15_000, 'Ctrl+V hotkey did not reach A');
+    const afterPaste = await title();
+
+    // F5 is guarded: the first press only arms it, the second one reloads the page.
+    await page.waitForTimeout(300);
+    await bar.getByRole('button', { name: 'F5', exact: true }).click();
+    await bar.getByText('Press F5 again').waitFor();
+    await page.waitForTimeout(1000);
+    assert.equal(await title(), afterPaste, 'the first F5 press was sent');
+    await bar.getByRole('button', { name: 'F5', exact: true }).click();
+    await waitUntil(async () => /^fixture visits=\d+$/.test(await title()), 15_000, 'second F5 press did not reload A');
+
+    // A button added in edit mode is kept per device and sends its combination.
+    await bar.getByRole('button', { name: 'Edit' }).click();
+    await bar.getByLabel('Hotkey label').fill('Alt+1');
+    await bar.getByLabel('Alt', { exact: true }).check();
+    await bar.getByLabel('Key', { exact: true }).selectOption('1');
+    await bar.getByRole('button', { name: 'Add Alt+1' }).click();
+    await bar.getByRole('button', { name: 'Done' }).click();
+    await page.reload();
+    await page.locator('.conn-connected').waitFor({ timeout: 20_000 });
+    await page.waitForTimeout(800);
+    await page.getByRole('toolbar', { name: 'Hotkeys' }).getByRole('button', { name: 'Alt+1', exact: true }).click();
+    await waitUntil(async () => (await title()) === 'key:Alt+1', 15_000, 'custom Alt+1 hotkey did not reach A');
+
+    assert.equal((await apiSession(page, 'B')).pageTitle, bTitle, 'a hotkey reached session B');
+    await page.screenshot({ path: path.join(shots, '15-viewer-hotkeys.png') });
+  });
+
   await ctx.close();
 });

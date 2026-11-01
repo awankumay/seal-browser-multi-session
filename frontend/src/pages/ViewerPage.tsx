@@ -7,6 +7,7 @@ import { usePageHidden, usePolling, useStoredState } from '../hooks';
 import { useRouter } from '../router';
 import { StatusBadge } from '../components/ui';
 import { TrackpadPanel } from '../components/TrackpadPanel';
+import { HotkeyBar } from '../components/HotkeyBar';
 import { LivePreview, openRfb } from '../components/LivePreview';
 
 type ConnState = 'connecting' | 'connected' | 'disconnected' | 'error';
@@ -14,6 +15,7 @@ type ConnState = 'connecting' | 'connected' | 'disconnected' | 'error';
 const XK_BACKSPACE = 0xff08;
 const XK_RETURN = 0xff0d;
 const TRACKPAD_KEY = 'msb.viewer.trackpad';
+const COARSE_POINTER = window.matchMedia?.('(pointer: coarse)').matches ?? false;
 
 /** Trackpad mode is remembered per device; phones/tablets start with it on. */
 function initialTrackpad(): boolean {
@@ -49,7 +51,8 @@ export function ViewerPage({ id }: { id: string }) {
   const all = sessions.data?.sessions ?? [];
   const others = all.filter((s) => s.id !== id && s.state === 'RUNNING' && s.viewerAvailable);
   // rail previews start paused: while one session is being played, the others rarely need a live stream
-  const [prefs, setPrefs] = useStoredState('msb.viewer', { rail: true, railLive: false });
+  const [prefs, setPrefs] = useStoredState('msb.viewer', { rail: true, railLive: false, hotkeys: COARSE_POINTER });
+  const getRfb = useCallback(() => rfbRef.current, []);
   const pageHidden = usePageHidden();
   const railStreams = prefs.railLive && !pageHidden;
   // ponytail: width read once per render, no resize listener; rail streams only start on wide screens
@@ -197,6 +200,15 @@ export function ViewerPage({ id }: { id: string }) {
             </svg>
             Keyboard
           </button>
+          <button
+            type="button"
+            className={`btn btn-small${prefs.hotkeys ? ' btn-primary' : ''}`}
+            aria-pressed={prefs.hotkeys}
+            title="On-screen buttons for Esc, arrows, F-keys and shortcuts"
+            onClick={() => setPrefs({ hotkeys: !prefs.hotkeys })}
+          >
+            Hotkeys
+          </button>
           <button type="button" className="btn btn-small" onClick={() => setShowText((v) => !v)}>
             Send text
           </button>
@@ -287,6 +299,7 @@ export function ViewerPage({ id }: { id: string }) {
         </aside>
       )}
       </div>
+      {prefs.hotkeys && <HotkeyBar getRfb={getRfb} sessionLabel={current?.label ?? id} disabled={conn !== 'connected'} />}
     </div>
   );
 }

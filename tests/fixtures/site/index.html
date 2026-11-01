@@ -33,6 +33,9 @@
   });
   document.addEventListener('contextmenu', (e) => e.preventDefault());
   document.addEventListener('wheel', (e) => { document.title = 'wheel:' + (e.deltaY > 0 ? 'down' : 'up'); });
+  document.addEventListener('keydown', (e) => {
+    document.title = 'key:' + (e.ctrlKey && e.key !== 'Control' ? 'Control+' : '') + (e.altKey && e.key !== 'Alt' ? 'Alt+' : '') + (e.shiftKey && e.key !== 'Shift' ? 'Shift+' : '') + e.key;
+  });
   document.getElementById('field').addEventListener('input', (e) => { document.title = 'typed:' + e.target.value; });
 </script>
 </body>
