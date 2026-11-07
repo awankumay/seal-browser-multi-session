@@ -1,3 +1,4 @@
+import { BROWSER_NAMES } from '@seal-msb/shared';
 import { api } from '../api';
 import { usePolling } from '../hooks';
 import { ErrorBox, Spinner } from '../components/ui';
@@ -14,6 +15,7 @@ export function SettingsPage() {
     ['Screen', `${c.screen.width}×${c.screen.height}×${c.screen.depth}`],
     ['Window manager', c.windowManager],
     ['Chromium sandbox', c.chromiumSandbox ? 'enabled' : 'DISABLED'],
+    ['Default browser', `${BROWSER_NAMES[c.defaultBrowser]} (DEFAULT_BROWSER)`],
     ['Default browser mode', c.defaultBrowserMode],
     ['Browser start timeout', `${c.timeouts.browserStartMs / 1000} s`],
     ['Navigation timeout', `${c.timeouts.navigationMs / 1000} s`],

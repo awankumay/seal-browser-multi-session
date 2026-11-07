@@ -1,9 +1,13 @@
 import type { Page } from 'playwright';
-import type { BrowserMode } from '@seal-msb/shared';
+import type { BrowserKind, BrowserMode } from '@seal-msb/shared';
 
 export interface BrowserLaunchOptions {
   sessionId: string;
   mode: BrowserMode;
+  /** Which browser to start; executablePath is resolved by the BrowserRegistry. */
+  browser?: BrowserKind;
+  /** Executable to start. Absent: CHROMIUM_EXECUTABLE_PATH or Playwright's bundled Chromium. */
+  executablePath?: string;
   profileDir: string;
   startUrl: string;
   env: Record<string, string>;

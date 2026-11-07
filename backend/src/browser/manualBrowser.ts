@@ -1,6 +1,6 @@
 import { promises as fs } from 'node:fs';
 import { chromium } from 'playwright';
-import type { BrowserMode } from '@seal-msb/shared';
+import { BROWSER_NAMES, type BrowserMode } from '@seal-msb/shared';
 import type { AppConfig } from '../config.js';
 import { ManagedProcess, waitForSpawn } from '../util/managedProcess.js';
 import { safeUrl } from '../util/redact.js';
@@ -32,8 +32,8 @@ export class ManualBrowserDriver implements BrowserDriver {
     return args;
   }
 
-  executable(): string {
-    return this.config.executablePath ?? chromium.executablePath();
+  executable(opts?: Pick<BrowserLaunchOptions, 'executablePath'>): string {
+    return opts?.executablePath ?? this.config.executablePath ?? chromium.executablePath();
   }
 
   async launch(opts: BrowserLaunchOptions, events: BrowserEvents): Promise<BrowserHandle> {
@@ -41,13 +41,15 @@ export class ManualBrowserDriver implements BrowserDriver {
     await clearStaleProfileLock(opts.profileDir, events);
     await clearRestorableTabs(opts.profileDir);
 
-    const proc = new ManagedProcess(`chromium:${opts.sessionId}`, this.executable(), this.buildArgs(opts), {
+    const kind = opts.browser ?? 'chromium';
+    const name = BROWSER_NAMES[kind];
+    const proc = new ManagedProcess(`${kind}:${opts.sessionId}`, this.executable(opts), this.buildArgs(opts), {
       env: { ...process.env, ...opts.env },
     });
     await waitForSpawn(proc);
     const early = await Promise.race([proc.exited.then(() => true), sleep(STARTUP_GRACE_MS).then(() => false)]);
     if (early || !proc.running) {
-      throw new Error(describeLaunchError(new Error(proc.stderr() || 'Chromium exited during startup'), this.config.sandbox));
+      throw new Error(describeLaunchError(new Error(proc.stderr() || `${name} exited during startup`), this.config.sandbox, kind));
     }
 
     let closing = false;
@@ -55,7 +57,7 @@ export class ManualBrowserDriver implements BrowserDriver {
       if (closing) return;
       events.onUnexpectedClose(`Browser closed unexpectedly (exit ${signal ?? code})`);
     });
-    events.onLog('info', `Chromium started in manual mode (no automation channel) at ${safeUrl(opts.startUrl)}`);
+    events.onLog('info', `${name} started in manual mode (no automation channel) at ${safeUrl(opts.startUrl)}`);
 
     const unsupported = (what: string) => Promise.reject(new Error(`${what} is not available in manual browser mode`));
     return {

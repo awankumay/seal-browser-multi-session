@@ -151,6 +151,34 @@ Use `manual` for logins protected by human verification (see
 [troubleshooting.md](troubleshooting.md#human-verification)). A mode change applies on the next
 start. Manual mode stops Chromium with SIGINT (a normal quit) so new cookies are written to disk.
 
+## Choosing the browser (Chromium, Google Chrome, Brave, Opera) {#extra-browsers}
+Each session runs one Chromium-based browser, chosen in **New session** or **Session settings**
+(default from `DEFAULT_BROWSER`, normally `chromium`). The System page lists what is installed
+(version, path, allowed modes, sessions using it); press **Re-scan** after installing one.
+
+| Browser | Install | Modes | Notes |
+|---|---|---|---|
+| Chromium | bundled (Playwright, Chrome for Testing) | playwright, manual | Tested with the game. |
+| Google Chrome | `sudo scripts/install-browser.sh chrome` | playwright, manual | amd64 only; proprietary licence. |
+| Brave | `sudo scripts/install-browser.sh brave` | playwright, manual | amd64/arm64. The script adds a policy (`/etc/brave/policies/managed/seal-msb.json`) that turns off Rewards, Wallet, VPN, Leo and Tor; `--no-policy` skips it. If the game does not load, turn Shields off for the game site once in the viewer. |
+| Opera | `sudo scripts/install-browser.sh opera` | manual only | amd64 only; proprietary licence. Its Chromium is older than what Playwright expects. |
+
+Extra browsers are installed from the vendors' official apt repositories, so `apt upgrade` keeps
+them current. Override the search paths with `BROWSER_PATH_CHROME`, `BROWSER_PATH_BRAVE`,
+`BROWSER_PATH_OPERA`.
+
+**Profiles:** each browser keeps its own profile per session (`sessions/<id>/profile` for Chromium,
+`sessions/<id>/profile-<browser>` for the others). Switching a session to another browser means
+logging in again; switching back brings the old login back. The change applies on the next start.
+
+**Container mode:** browsers are part of the image. Put `EXTRA_BROWSERS="brave opera"` (any of
+`chrome brave opera`) in `.env` and run `sudo scripts/msb.sh rebuild`. Do not push an image with
+Chrome or Opera to a public registry (licence).
+
+Only Chromium and Google Chrome have been tested with this application so far. Brave and Opera
+have not been tested against the live game (login with Cloudflare, WebGL); check them on the server
+before relying on them.
+
 ## Scaling from 2 to 4 sessions
 1. Set `MAX_SESSIONS=4` in the env file (hard cap 8).
 2. `scripts/msb.sh restart`.

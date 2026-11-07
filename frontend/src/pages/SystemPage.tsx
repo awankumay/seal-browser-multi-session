@@ -1,8 +1,9 @@
+import { useState } from 'react';
 import { api } from '../api';
-import type { GpuDevice, GpuStatus } from '@seal-msb/shared';
+import { BROWSER_NAMES, type BrowsersResponse, type GpuDevice, type GpuStatus } from '@seal-msb/shared';
 import { formatBytes, formatDuration, gpuRenderingLabel } from '../format';
 import { usePolling } from '../hooks';
-import { ErrorBox, Meter, Spinner, StatusBadge } from '../components/ui';
+import { BrowserMark, ErrorBox, Meter, Spinner, StatusBadge, useToast } from '../components/ui';
 
 export function SystemPage() {
   const res = usePolling(() => api.resources(), 5000);
@@ -58,6 +59,7 @@ export function SystemPage() {
           </dl>
         </section>
         <GpuCard gpu={r.gpu} />
+        <BrowsersCard />
         <section className="card span-all">
           <h2>Sessions</h2>
           <p className="muted">
@@ -69,6 +71,7 @@ export function SystemPage() {
               <thead>
                 <tr>
                   <th>ID</th>
+                  <th>Browser</th>
                   <th>State</th>
                   <th>Memory</th>
                   <th>CPU</th>
@@ -81,6 +84,7 @@ export function SystemPage() {
                 {(sessions.data?.sessions ?? []).map((s) => (
                   <tr key={s.id}>
                     <td>{s.id}</td>
+                    <td>{BROWSER_NAMES[s.browser]}</td>
                     <td>
                       <StatusBadge state={s.state} />
                     </td>
@@ -103,6 +107,74 @@ export function SystemPage() {
         </section>
       </div>
     </>
+  );
+}
+
+function BrowsersCard() {
+  const browsers = usePolling(() => api.browsers(), 30000);
+  const [scanned, setScanned] = useState<BrowsersResponse | null>(null);
+  const [busy, setBusy] = useState(false);
+  const toast = useToast();
+  const data = scanned ?? browsers.data;
+  const rescan = () => {
+    setBusy(true);
+    api
+      .rescanBrowsers()
+      .then((d) => {
+        setScanned(d);
+        void browsers.refresh();
+        toast('success', 'Browser list updated');
+      })
+      .catch((e: Error) => toast('error', e.message))
+      .finally(() => setBusy(false));
+  };
+  return (
+    <section className="card span-all">
+      <div className="page-head">
+        <h2>Browsers</h2>
+        <button type="button" className="btn btn-small" disabled={busy} onClick={rescan}>
+          {busy ? 'Scanning…' : 'Re-scan'}
+        </button>
+      </div>
+      {browsers.error && !data && <ErrorBox error={browsers.error} />}
+      {data && (
+        <div className="table-scroll">
+          <table className="table">
+            <thead>
+              <tr>
+                <th>Browser</th>
+                <th>Version</th>
+                <th>Path</th>
+                <th>Modes</th>
+                <th>Sessions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.browsers.map((b) => (
+                <tr key={b.kind}>
+                  <td>
+                    <span className="bchip">
+                      <BrowserMark kind={b.kind} />
+                      {b.name}
+                    </span>
+                    {b.kind === data.defaultBrowser && <span className="muted small"> default</span>}
+                  </td>
+                  <td>{b.version ?? (b.available ? 'unknown' : '–')}</td>
+                  <td>{b.path ? <code>{b.path}</code> : <span className="muted">not installed</span>}</td>
+                  <td>{b.modes.join(', ')}</td>
+                  <td>{b.sessions.length ? b.sessions.join(', ') : '–'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      <p className="muted small">
+        Install another browser on the server with <code>sudo scripts/install-browser.sh chrome|brave|opera</code> (container: build with{' '}
+        <code>EXTRA_BROWSERS</code>), then press Re-scan. Each browser keeps its own profile per session.
+        {data?.scannedAt && ` Last scan ${new Date(data.scannedAt).toLocaleTimeString()}.`}
+      </p>
+    </section>
   );
 }
 

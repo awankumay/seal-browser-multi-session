@@ -57,7 +57,7 @@ describe('admin sessions', () => {
 });
 
 describe('chromium arguments', () => {
-  const base = { sandbox: true, executablePath: undefined, defaultMode: 'playwright' as const, startTimeoutMs: 1, navigationTimeoutMs: 1, shutdownTimeoutMs: 1 };
+  const base = { sandbox: true, executablePath: undefined, defaultMode: 'playwright' as const, defaultBrowser: 'chromium' as const, paths: {}, startTimeoutMs: 1, navigationTimeoutMs: 1, shutdownTimeoutMs: 1 };
   const opts = { sessionId: 'A', mode: 'manual' as const, profileDir: '/x', startUrl: 'https://a/', env: {}, width: 1280, height: 720, startTimeoutMs: 1, navigationTimeoutMs: 1 };
   it('never lets configuration open a remote debugging port', () => {
     const d = new PlaywrightBrowserDriver({ ...base, extraArgs: ['--remote-debugging-port=9222', '--remote-debugging-address=0.0.0.0', '--lang=id'], webglMode: 'auto' });
@@ -89,5 +89,11 @@ describe('chromium arguments', () => {
     expect(describeLaunchError(new Error("Executable doesn't exist at /x"), true)).toMatch(/playwright install/);
     expect(describeLaunchError(new Error('No usable sandbox!'), true)).toMatch(/AppArmor/);
     expect(describeLaunchError(new Error('error while loading shared libraries: libnss3.so'), true)).toMatch(/install-deps/);
+    expect(describeLaunchError(new Error("Executable doesn't exist at /usr/bin/opera"), true, 'opera')).toMatch(/install-browser\.sh opera/);
+    expect(describeLaunchError(new Error('No usable sandbox!'), true, 'brave')).toMatch(/^Brave sandbox.*AppArmor/);
+  });
+  it('starts manual mode with the executable chosen for the session', () => {
+    const d = new ManualBrowserDriver({ ...base, extraArgs: [], webglMode: 'auto' });
+    expect(d.executable({ executablePath: '/usr/bin/brave-browser' })).toBe('/usr/bin/brave-browser');
   });
 });
