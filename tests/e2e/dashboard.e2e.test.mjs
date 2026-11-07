@@ -363,7 +363,7 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
     const b = await apiSession(page, 'B');
     assert.equal(b.controllable, false);
     assert.equal(b.viewerAvailable, true);
-    await page.getByText('Manual (plain Chromium, no automation)').waitFor();
+    await page.getByText('Manual (plain browser, no automation)').waitFor();
     assert.equal(await page.getByRole('button', { name: 'Go to start page' }).count(), 0);
     await page.screenshot({ path: path.join(shots, '06-session-manual-mode.png'), fullPage: true });
     await page.goto(`${BASE}/viewer/B`);
@@ -371,6 +371,50 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
     await page.waitForTimeout(1500);
     await page.screenshot({ path: path.join(shots, '07-viewer-manual-mode.png') });
     assert.equal((await apiSession(page, 'A')).state, 'RUNNING');
+  });
+
+  await t.test('browser picker lists installed browsers and a session can switch to one', async () => {
+    const list = await page.evaluate(async () => (await fetch('/api/system/browsers')).json());
+    const byKind = Object.fromEntries(list.browsers.map((b) => [b.kind, b]));
+    await page.goto(`${BASE}/system`);
+    await page.getByRole('heading', { name: 'Browsers' }).waitFor();
+    await page.getByRole('button', { name: 'Re-scan' }).click();
+    await page.getByText('Browser list updated').waitFor();
+    await page.screenshot({ path: path.join(shots, '09-system-browsers.png'), fullPage: true });
+
+    await page.goto(`${BASE}/sessions/B`);
+    const radio = (name) => page.getByRole('radio', { name });
+    await radio(/^Chromium/).waitFor();
+    // Browsers that are not installed are listed but cannot be picked.
+    for (const [kind, name] of [['chrome', /^Google Chrome/], ['brave', /^Brave/], ['opera', /^Opera/]]) {
+      assert.equal(await radio(name).isDisabled(), !byKind[kind].available, `${kind} radio state`);
+    }
+    if (!byKind.chrome.available) return;
+
+    // Switch the running manual session B to Google Chrome: warned about the separate profile, applied on restart.
+    await radio(/^Google Chrome/).check({ force: true });
+    await page.getByText('uses its own profile').waitFor();
+    await page.getByRole('button', { name: 'Save' }).click();
+    await waitUntil(async () => (await apiSession(page, 'B')).browser === 'chrome', 10_000, 'browser not saved');
+    await page.getByRole('button', { name: 'Restart' }).first().click();
+    await page.getByRole('button', { name: 'Restart session' }).click();
+    await waitUntil(async () => {
+      const s = await apiSession(page, 'B');
+      return s.state === 'RUNNING' && s.browser === 'chrome' && s.restartCount >= 1;
+    }, 60_000, 'B did not restart with Google Chrome');
+    await page.screenshot({ path: path.join(shots, '10-session-browser-chrome.png'), fullPage: true });
+    await page.goto(BASE);
+    await page.locator('.tile', { hasText: 'ID B' }).getByText('Google Chrome').waitFor();
+    await page.screenshot({ path: path.join(shots, '11-dashboard-browser-chips.png') });
+
+    // Back to Chromium for the remaining tests (its profile still holds B's login).
+    await page.goto(`${BASE}/sessions/B`);
+    await radio(/^Chromium/).check({ force: true });
+    await page.getByRole('button', { name: 'Save' }).click();
+    await waitUntil(async () => (await apiSession(page, 'B')).browser === 'chromium', 10_000, 'browser not reset');
+    await page.getByRole('button', { name: 'Restart' }).first().click();
+    await page.getByRole('button', { name: 'Restart session' }).click();
+    await waitUntil(async () => (await apiSession(page, 'B')).state === 'RUNNING', 60_000, 'B did not restart with Chromium');
   });
 
   await t.test('bulk actions reload and restart selected sessions one at a time', async () => {

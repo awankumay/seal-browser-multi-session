@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { SESSION_ID_PATTERN, type BrowserMode, type SessionInfo } from '@seal-msb/shared';
+import { SESSION_ID_PATTERN, type BrowserKind, type BrowserMode, type SessionInfo } from '@seal-msb/shared';
 import { api } from '../api';
 import { formatBytes, formatDuration, gpuRenderingLabel, primaryGpu, sessionInitials } from '../format';
 import { useAway, usePolling, useStoredState } from '../hooks';
@@ -8,7 +8,7 @@ import { Link } from '../router';
 import { SessionActions } from '../components/SessionActions';
 import { BulkActions } from '../components/BulkActions';
 import { LivePreview, type PreviewQuality } from '../components/LivePreview';
-import { BrowserModeField, ErrorBox, Meter, Spinner, StatusBadge, useToast } from '../components/ui';
+import { BrowserChip, BrowserModeField, BrowserPicker, ErrorBox, Meter, Spinner, StatusBadge, useToast } from '../components/ui';
 
 export function DashboardPage() {
   const sessions = usePolling(() => api.sessions(), 3000);
@@ -250,6 +250,7 @@ function SessionTile({ s, className, onFocus, override, pauseAll, side, autoPaus
             {s.pageTitle ? ` · ${s.pageTitle}` : ''}
           </div>
         </div>
+        <BrowserChip kind={s.browser} />
         <StatusBadge state={s.state} />
         {canPreview && (
           <button
@@ -305,6 +306,16 @@ function CreateSessionForm({ existing, onCreated }: { existing: string[]; onCrea
   const [label, setLabel] = useState('');
   const [autoStart, setAutoStart] = useState(false);
   const [browserMode, setBrowserMode] = useState<BrowserMode | ''>('');
+  const browsers = usePolling(() => api.browsers(), 60000);
+  const [browserChoice, setBrowserChoice] = useState<BrowserKind | null>(null);
+  const browser = browserChoice ?? browsers.data?.defaultBrowser ?? 'chromium';
+  const browserModes = browsers.data?.browsers.find((b) => b.kind === browser)?.modes;
+  const pickBrowser = (k: BrowserKind) => {
+    setBrowserChoice(k);
+    const modes = browsers.data?.browsers.find((b) => b.kind === k)?.modes ?? [];
+    // A browser limited to one mode (Opera: manual) gets that mode explicitly.
+    if (modes.length === 1) setBrowserMode(modes[0]!);
+  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const toast = useToast();
@@ -316,7 +327,7 @@ function CreateSessionForm({ existing, onCreated }: { existing: string[]; onCrea
     setBusy(true);
     setError(null);
     try {
-      await api.createSession({ id, label: label.trim() || undefined, autoStart, browserMode: browserMode || undefined });
+      await api.createSession({ id, label: label.trim() || undefined, autoStart, browserMode: browserMode || undefined, browser });
       toast('success', `Session ${id} created`);
       setId(suggestId([...existing, id]));
       setLabel('');
@@ -342,7 +353,8 @@ function CreateSessionForm({ existing, onCreated }: { existing: string[]; onCrea
           <input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={64} placeholder="e.g. Main account" />
         </label>
       </div>
-      <BrowserModeField value={browserMode} onChange={setBrowserMode} allowDefault />
+      {browsers.data && <BrowserPicker browsers={browsers.data.browsers} value={browser} onChange={pickBrowser} />}
+      <BrowserModeField value={browserMode} onChange={setBrowserMode} allowDefault={!browserModes || browserModes.length > 1} allowed={browserModes} />
       <label className="checkbox">
         <input type="checkbox" checked={autoStart} onChange={(e) => setAutoStart(e.target.checked)} />
         Start automatically when the server boots

@@ -1,11 +1,11 @@
 import { useState, type FormEvent } from 'react';
-import type { SessionInfo } from '@seal-msb/shared';
+import { BROWSER_NAMES, type BrowserKind, type SessionInfo } from '@seal-msb/shared';
 import { api, ApiRequestError } from '../api';
 import { formatBytes, formatDuration, formatRelative, formatTime } from '../format';
 import { usePolling } from '../hooks';
 import { useRouter } from '../router';
 import { SessionActions } from '../components/SessionActions';
-import { BrowserModeField, ErrorBox, Spinner, StatusBadge, useConfirm, useToast } from '../components/ui';
+import { BrowserChip, BrowserModeField, BrowserPicker, ErrorBox, Spinner, StatusBadge, useConfirm, useToast } from '../components/ui';
 
 export function SessionPage({ id }: { id: string }) {
   const session = usePolling(() => api.session(id), 3000, [id]);
@@ -31,8 +31,12 @@ export function SessionPage({ id }: { id: string }) {
             <dd>{s.health}</dd>
             <dt>Display</dt>
             <dd>:{s.display}</dd>
+            <dt>Browser</dt>
+            <dd>
+              <BrowserChip kind={s.browser} />
+            </dd>
             <dt>Browser mode</dt>
-            <dd>{s.browserMode === 'manual' ? 'Manual (plain Chromium, no automation)' : 'Playwright'}</dd>
+            <dd>{s.browserMode === 'manual' ? 'Manual (plain browser, no automation)' : 'Playwright'}</dd>
             <dt>Created</dt>
             <dd>{formatTime(s.createdAt)}</dd>
             <dt>Started</dt>
@@ -121,6 +125,14 @@ function SessionSettings({ session, onSaved }: { session: SessionInfo; onSaved: 
   const [startUrl, setStartUrl] = useState(session.startUrl);
   const [autoStart, setAutoStart] = useState(session.autoStart);
   const [browserMode, setBrowserMode] = useState(session.browserMode);
+  const [browser, setBrowser] = useState<BrowserKind>(session.browser);
+  const browsers = usePolling(() => api.browsers(), 60000);
+  const modes = browsers.data?.browsers.find((b) => b.kind === browser)?.modes;
+  const pickBrowser = (k: BrowserKind) => {
+    setBrowser(k);
+    const m = browsers.data?.browsers.find((b) => b.kind === k)?.modes ?? [];
+    if (!m.includes(browserMode) && m[0]) setBrowserMode(m[0]);
+  };
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const toast = useToast();
@@ -130,7 +142,7 @@ function SessionSettings({ session, onSaved }: { session: SessionInfo; onSaved: 
     setBusy(true);
     setError(null);
     try {
-      await api.updateSession(session.id, { label, startUrl, autoStart, browserMode });
+      await api.updateSession(session.id, { label, startUrl, autoStart, browserMode, ...(browser !== session.browser ? { browser } : {}) });
       toast('success', 'Settings saved');
       onSaved();
     } catch (err) {
@@ -153,12 +165,19 @@ function SessionSettings({ session, onSaved }: { session: SessionInfo; onSaved: 
           <input value={startUrl} onChange={(e) => setStartUrl(e.target.value)} type="url" required />
         </label>
       </div>
-      <BrowserModeField value={browserMode} onChange={(m) => m && setBrowserMode(m)} />
+      {browsers.data && <BrowserPicker browsers={browsers.data.browsers} value={browser} onChange={pickBrowser} />}
+      {browser !== session.browser && (
+        <div className="alert alert-warn">
+          {BROWSER_NAMES[browser]} uses its own profile: cookies and the game login do not move over, so log in again in the viewer after the next start. The{' '}
+          {BROWSER_NAMES[session.browser]} profile stays on disk; switching back restores it.
+        </div>
+      )}
+      <BrowserModeField value={browserMode} onChange={(m) => m && setBrowserMode(m)} allowed={modes} />
       <label className="checkbox">
         <input type="checkbox" checked={autoStart} onChange={(e) => setAutoStart(e.target.checked)} />
         Start automatically when the server boots
       </label>
-      <p className="muted small">The start URL and browser mode are used on the next start. Only origins listed in ALLOWED_START_ORIGINS are accepted.</p>
+      <p className="muted small">The start URL, browser and browser mode are used on the next start. Only origins listed in ALLOWED_START_ORIGINS are accepted.</p>
       <button type="submit" className="btn" disabled={busy}>
         Save
       </button>

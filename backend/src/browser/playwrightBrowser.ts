@@ -2,6 +2,7 @@ import { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { chromium, type BrowserContext, type Page } from 'playwright';
+import { BROWSER_NAMES, type BrowserKind } from '@seal-msb/shared';
 import type { AppConfig } from '../config.js';
 import { findProcessesByArg, isAlive } from '../util/procfs.js';
 import { safeUrl } from '../util/redact.js';
@@ -33,14 +34,14 @@ export class PlaywrightBrowserDriver implements BrowserDriver {
         args: this.buildArgs(opts),
         env: { ...process.env, ...opts.env } as Record<string, string>,
         chromiumSandbox: this.config.sandbox,
-        executablePath: this.config.executablePath,
+        executablePath: opts.executablePath ?? this.config.executablePath,
         timeout: opts.startTimeoutMs,
         handleSIGINT: false,
         handleSIGTERM: false,
         handleSIGHUP: false,
       });
     } catch (err) {
-      throw new Error(describeLaunchError(err as Error, this.config.sandbox), { cause: err });
+      throw new Error(describeLaunchError(err as Error, this.config.sandbox, opts.browser ?? 'chromium'), { cause: err });
     }
 
     let closing = false;
@@ -195,13 +196,21 @@ function firstLine(msg: string): string {
   return msg.split('\n')[0] ?? msg;
 }
 
-export function describeLaunchError(err: Error, sandbox: boolean): string {
+export function describeLaunchError(err: Error, sandbox: boolean, browser: BrowserKind = 'chromium'): string {
   const msg = err.message;
-  if (/Executable doesn't exist/i.test(msg)) return 'Chromium is not installed for Playwright. Run: npx playwright install chromium';
-  if (sandbox && /(sandbox|namespace|zygote|No usable sandbox)/i.test(msg)) {
-    return 'Chromium sandbox failed to start. On Ubuntu 24.04 install the AppArmor profile from deploy/apparmor (see docs/troubleshooting.md); as a last resort set CHROMIUM_SANDBOX=false.';
+  const name = BROWSER_NAMES[browser];
+  if (/Executable doesn't exist/i.test(msg)) {
+    return browser === 'chromium' ? 'Chromium is not installed for Playwright. Run: npx playwright install chromium' : `${name} executable not found. Run: sudo scripts/install-browser.sh ${browser}`;
   }
-  if (/Missing X server|cannot open display/i.test(msg)) return 'Chromium could not connect to its X display.';
-  if (/error while loading shared libraries/i.test(msg)) return 'Chromium system libraries are missing. Run: sudo npx playwright install-deps chromium';
+  if (sandbox && /(sandbox|namespace|zygote|No usable sandbox)/i.test(msg)) {
+    return browser === 'chromium'
+      ? 'Chromium sandbox failed to start. On Ubuntu 24.04 install the AppArmor profile from deploy/apparmor (see docs/troubleshooting.md); as a last resort set CHROMIUM_SANDBOX=false.'
+      : `${name} sandbox failed to start. On Ubuntu 24.04 check that an AppArmor profile with "userns" covers its executable (see docs/troubleshooting.md, "Brave/Opera/Chrome").`;
+  }
+  if (/Missing X server|cannot open display/i.test(msg)) return `${name} could not connect to its X display.`;
+  if (/error while loading shared libraries/i.test(msg)) return `${name} system libraries are missing. Run: sudo npx playwright install-deps chromium`;
+  if (browser !== 'chromium' && /(Protocol error|Target closed|browserType\.launch)/i.test(msg)) {
+    return `${name} did not accept the Playwright automation channel (${firstLine(msg)}). Use Manual browser mode for this browser.`;
+  }
   return `Browser launch failed: ${firstLine(msg)}`;
 }

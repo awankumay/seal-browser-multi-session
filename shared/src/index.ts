@@ -24,6 +24,24 @@ export const sessionIdSchema = z.string().regex(SESSION_ID_PATTERN, 'Session ID 
 export const BROWSER_MODES = ['playwright', 'manual'] as const;
 export type BrowserMode = (typeof BROWSER_MODES)[number];
 
+/**
+ * Which Chromium-based browser a session runs. All of them take the same command-line
+ * switches, profile layout and X display; only the executable differs.
+ * - chromium: the build Playwright installs (Chrome for Testing); always selectable.
+ * - chrome: Google Chrome stable.
+ * - brave: Brave Browser.
+ * - opera: Opera; manual mode only (its Chromium lags behind what Playwright expects).
+ */
+export const BROWSER_KINDS = ['chromium', 'chrome', 'brave', 'opera'] as const;
+export type BrowserKind = (typeof BROWSER_KINDS)[number];
+
+export const BROWSER_NAMES: Record<BrowserKind, string> = {
+  chromium: 'Chromium',
+  chrome: 'Google Chrome',
+  brave: 'Brave',
+  opera: 'Opera',
+};
+
 export const createSessionSchema = z
   .object({
     id: sessionIdSchema,
@@ -34,6 +52,8 @@ export const createSessionSchema = z
     autoStart: z.boolean().optional(),
     /** Defaults to BROWSER_MODE from the server configuration. */
     browserMode: z.enum(BROWSER_MODES).optional(),
+    /** Defaults to DEFAULT_BROWSER from the server configuration. */
+    browser: z.enum(BROWSER_KINDS).optional(),
   })
   .strict();
 export type CreateSessionRequest = z.infer<typeof createSessionSchema>;
@@ -45,6 +65,8 @@ export const updateSessionSchema = z
     autoStart: z.boolean().optional(),
     /** Takes effect on the next start. */
     browserMode: z.enum(BROWSER_MODES).optional(),
+    /** Takes effect on the next start; each browser keeps its own profile (login). */
+    browser: z.enum(BROWSER_KINDS).optional(),
   })
   .strict();
 export type UpdateSessionRequest = z.infer<typeof updateSessionSchema>;
@@ -90,6 +112,7 @@ export interface SessionInfo {
   startUrl: string;
   autoStart: boolean;
   browserMode: BrowserMode;
+  browser: BrowserKind;
   /** False in manual mode: navigate and diagnostics are not available. */
   controllable: boolean;
   /** X display number used for this session (e.g. 101 -> ":101"). */
@@ -199,7 +222,29 @@ export interface PublicSettings {
   windowManager: string;
   chromiumSandbox: boolean;
   defaultBrowserMode: BrowserMode;
+  defaultBrowser: BrowserKind;
   version: string;
+}
+
+export interface InstalledBrowser {
+  kind: BrowserKind;
+  name: string;
+  /** Executable found and runnable. Chromium is always selectable (Playwright reports a missing build at start). */
+  available: boolean;
+  /** First line of `<executable> --version`, or null when it could not be read. */
+  version: string | null;
+  /** Resolved executable path, or null when none of the known locations exists. */
+  path: string | null;
+  /** Browser modes this browser may run in. */
+  modes: BrowserMode[];
+  /** Sessions configured to use this browser. */
+  sessions: string[];
+}
+
+export interface BrowsersResponse {
+  browsers: InstalledBrowser[];
+  defaultBrowser: BrowserKind;
+  scannedAt: string | null;
 }
 
 export interface ViewerTokenResponse {

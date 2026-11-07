@@ -439,3 +439,29 @@ describe('dashboard static files', () => {
     expect(asset.headers['cache-control']).toBe('public, max-age=3600');
   });
 });
+
+describe('browser selection API', () => {
+  it('lists browsers with the sessions that use them and validates the choice', async () => {
+    const ctx = await setupLoggedIn();
+    // The cloud/CI machine has no Brave or Opera installed under the standard paths.
+    expect((await call(ctx, 'POST', '/api/sessions', { id: 'A' })).statusCode).toBe(201);
+    const list = await call(ctx, 'GET', '/api/system/browsers');
+    expect(list.statusCode).toBe(200);
+    const body = list.json();
+    expect(body.defaultBrowser).toBe('chromium');
+    expect(body.browsers.map((b: { kind: string }) => b.kind)).toEqual(['chromium', 'chrome', 'brave', 'opera']);
+    expect(body.browsers[0]).toMatchObject({ kind: 'chromium', available: true, sessions: ['A'] });
+    expect(body.browsers[3]).toMatchObject({ kind: 'opera', modes: ['manual'] });
+    const bad = await call(ctx, 'POST', '/api/sessions', { id: 'B', browser: 'netscape' });
+    expect(bad.statusCode).toBe(400);
+    const rescan = await call(ctx, 'POST', '/api/system/browsers/rescan');
+    expect(rescan.statusCode).toBe(200);
+    expect(rescan.json().scannedAt).toEqual(expect.any(String));
+    expect((await call(ctx, 'GET', '/api/settings')).json().defaultBrowser).toBe('chromium');
+  });
+
+  it('requires login', async () => {
+    const { instance } = await setup();
+    expect((await instance.app.inject({ method: 'GET', url: '/api/system/browsers' })).statusCode).toBe(401);
+  });
+});

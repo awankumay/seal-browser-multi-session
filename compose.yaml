@@ -9,6 +9,10 @@ services:
     build:
       context: .
       dockerfile: deploy/docker/Dockerfile
+      args:
+        # Extra browsers baked into the image: any of "chrome brave opera" (set in .env).
+        # Chrome and Opera are proprietary: never push such an image to a public registry.
+        EXTRA_BROWSERS: ${EXTRA_BROWSERS:-}
     image: localhost/seal-msb:latest
     env_file: .env
     environment:

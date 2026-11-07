@@ -30,6 +30,14 @@ RUN apt-get update \
       xvfb x11vnc xauth xfwm4 dbus dbus-x11 tini fonts-noto-color-emoji fonts-noto-cjk pci.ids \
  && rm -rf /var/lib/apt/lists/* \
  && mkdir -p /data && chown pwuser:pwuser /data
+# Optional extra browsers (docker compose: EXTRA_BROWSERS in .env), e.g. "brave opera".
+ARG EXTRA_BROWSERS=""
+COPY scripts/install-browser.sh /tmp/msb-install/scripts/install-browser.sh
+COPY scripts/lib/common.sh /tmp/msb-install/scripts/lib/common.sh
+RUN if [ -n "$EXTRA_BROWSERS" ]; then \
+      MSB_IN_IMAGE=1 bash /tmp/msb-install/scripts/install-browser.sh $EXTRA_BROWSERS --yes; \
+    fi \
+ && rm -rf /tmp/msb-install /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build --chown=root:root /app/package.json ./
 COPY --from=build --chown=root:root /app/node_modules node_modules

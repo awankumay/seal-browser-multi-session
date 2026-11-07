@@ -4,7 +4,8 @@ Web dashboard for running 2–4 isolated Chromium sessions for
 [Seal Miriel](https://seal-miriel.my.id/) on an Ubuntu 24.04 server, each with its own
 persistent profile, viewable and controllable from a PC or Android browser through noVNC.
 
-- One Xvfb display + window manager + VNC (unix socket only) + Chromium profile per session
+- One Xvfb display + window manager + VNC (unix socket only) + browser profile per session;
+  each session picks Chromium (bundled), Google Chrome, Brave or Opera ([operations](docs/operations.md#extra-browsers))
 - Fastify backend: admin login (scrypt), CSRF, rate limiting, strict CSP, audit log,
   CPU/RAM monitoring, crash recovery, state restore after reboot
 - React dashboard: live view-only preview wall of all sessions (grid/focus layout, per-tile and pause-all

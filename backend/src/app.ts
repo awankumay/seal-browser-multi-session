@@ -10,6 +10,7 @@ import type { AppConfig } from './config.js';
 import type { Logger } from './logger.js';
 import { AdminSessionStore } from './auth/adminSessions.js';
 import { adminSessionFromRaw, originMatches, registerAuth } from './auth/plugin.js';
+import { BrowserRegistry } from './browser/registry.js';
 import type { BrowserDriver } from './browser/types.js';
 import type { DisplayDriver } from './display/types.js';
 import { HttpError } from './errors.js';
@@ -37,6 +38,8 @@ export interface AppDeps {
   logger: Logger;
   displayDriver: DisplayDriver;
   browserDriver: BrowserDriver;
+  /** Installed-browser lookup (tests pass one with a fake probe). */
+  browsers?: BrowserRegistry;
   /** Disable the periodic sampler in unit tests. */
   startMonitor?: boolean;
 }
@@ -58,7 +61,10 @@ export async function buildApp(deps: AppDeps): Promise<App> {
   await store.load();
   const logs = new SessionLogRegistry(path.join(config.paths.logs, 'sessions'), logger);
   await logs.init();
-  const manager = new SessionManager({ config, store, logs, displayDriver: deps.displayDriver, browserDriver: deps.browserDriver, logger });
+  const browsers = deps.browsers ?? new BrowserRegistry(config.browser);
+  const found = await browsers.scan();
+  logger.info({ browsers: found.filter((b) => b.path).map((b) => `${b.kind}=${b.path}`) }, 'browsers detected');
+  const manager = new SessionManager({ config, store, logs, displayDriver: deps.displayDriver, browserDriver: deps.browserDriver, browsers, logger });
   await manager.init();
   const monitor = new ResourceMonitor(config, manager, logger);
   const adminSessions = new AdminSessionStore(config.auth.sessionTtlMs);

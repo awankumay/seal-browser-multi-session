@@ -260,3 +260,28 @@ body.trackpad-on #noVNC_mouse_capture_elem { pointer-events: none !important; }
 .hotkeys-form input[type='text'], .hotkeys-form > input { width: 150px; min-height: 34px; }
 .hotkeys-form select { min-height: 34px; }
 .hotkeys-mod { margin: 0; flex: 0 0 auto; }
+
+/* browser selection */
+.bpicker { border: 0; padding: 0; margin: 10px 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.bpicker legend { font-size: 0.9rem; color: var(--muted); padding: 0; margin-bottom: 6px; }
+.bgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.bopt { position: relative; flex-direction: row; align-items: center; gap: 10px; padding: 10px; min-height: 52px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); color: var(--text); cursor: pointer; min-width: 0; }
+.bopt input { position: absolute; opacity: 0; pointer-events: none; }
+.bopt:focus-within { outline: 2px solid var(--primary-2); outline-offset: 2px; }
+.bopt-on { border-color: var(--primary-2); background: #2a2214; }
+.bopt-off { opacity: 0.5; cursor: not-allowed; }
+.bopt-meta { display: flex; flex-direction: column; min-width: 0; }
+.bopt-name { font-weight: 600; }
+.bopt-ver { font-family: var(--mono); font-size: 0.75rem; color: var(--muted); overflow-wrap: anywhere; }
+.bmark { flex: none; width: 30px; height: 30px; border-radius: 7px; display: inline-grid; place-items: center; font-weight: 800; font-size: 0.78rem; color: var(--on-primary); }
+.bmark-chromium { background: #7cb3f0; }
+.bmark-chrome { background: #4cc38a; }
+.bmark-brave { background: #f08a5d; }
+.bmark-opera { background: #ef6f7a; }
+.bchip { display: inline-flex; align-items: center; gap: 5px; font-size: 0.75rem; font-weight: 600; padding: 2px 8px 2px 3px; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--border); white-space: nowrap; }
+.bchip .bmark { width: 18px; height: 18px; border-radius: 4px; font-size: 0.6rem; }
+@media (max-width: 560px) {
+  .bgrid { grid-template-columns: 1fr 1fr; }
+  .bopt-ver { display: none; }
+  .tile-head .bchip { display: none; }
+}

@@ -3,6 +3,7 @@ import type {
   AuthStatus,
   AutomationResult,
   AutomationRoutineInfo,
+  BrowsersResponse,
   CreateSessionRequest,
   HealthResponse,
   PublicSettings,
@@ -85,6 +86,8 @@ export const api = {
   viewerToken: (id: string) => request<ViewerTokenResponse>('POST', `/api/sessions/${encodeURIComponent(id)}/viewer-token`),
   resources: () => request<SystemResources>('GET', '/api/system/resources'),
   settings: () => request<PublicSettings>('GET', '/api/settings'),
+  browsers: () => request<BrowsersResponse>('GET', '/api/system/browsers'),
+  rescanBrowsers: () => request<BrowsersResponse>('POST', '/api/system/browsers/rescan'),
   routines: () => request<{ enabled: boolean; routines: AutomationRoutineInfo[] }>('GET', '/api/automation/routines'),
   runRoutine: (id: string, routine: string) => request<AutomationResult>('POST', `/api/sessions/${encodeURIComponent(id)}/automation/${routine}`),
 };

@@ -19,6 +19,20 @@ Do not disable the restriction globally. As a last resort for one host, `CHROMIU
 (less isolation; documented in [security.md](security.md)). Containers use
 `CHROMIUM_SANDBOX=false` by default because the container is the boundary.
 
+## Brave / Opera / Chrome do not start {#other-browsers}
+- *"is not installed"*: the executable is not at the standard path. Install with
+  `sudo scripts/install-browser.sh <browser>`, or set `BROWSER_PATH_<BROWSER>` in the env file, then
+  press **Re-scan** on the System page.
+- *Sandbox / namespace errors*: Ubuntu 24.04 ships AppArmor profiles for these browsers, and
+  `install-browser.sh` tests the sandbox as the service user and adds
+  `/etc/apparmor.d/seal-msb-<browser>` only when it fails. Check with
+  `sudo aa-status | grep -Ei 'brave|opera|chrome'`.
+- *"did not accept the Playwright automation channel"*: use Manual mode for that browser
+  (Opera always runs in Manual mode).
+- *Brave shows the page but the game stays empty*: Shields may block game scripts or randomise the
+  WebGL/canvas fingerprint. Click the Brave (lion) icon in the address bar in the viewer and turn
+  Shields off for the game site; the setting is stored in that session's Brave profile.
+
 ## Chromium fails: "profile in use" / SingletonLock
 Left over from a hard kill. The app removes a stale lock automatically when no process uses
 that profile. If a stray Chromium still holds it: `pgrep -af -- '--user-data-dir=.*profiles/<id>'`.

@@ -1,22 +1,92 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
-import type { BrowserMode, SessionState } from '@seal-msb/shared';
+import { BROWSER_NAMES, type BrowserKind, type BrowserMode, type InstalledBrowser, type SessionState } from '@seal-msb/shared';
 
 export function StatusBadge({ state }: { state: SessionState }) {
   return <span className={`badge badge-${state.toLowerCase()}`}>{state}</span>;
 }
 
-/** Browser mode picker; allowDefault adds "server default" (BROWSER_MODE) as the empty choice. */
-export function BrowserModeField<T extends BrowserMode | ''>({ value, onChange, allowDefault = false }: { value: T; onChange: (v: T) => void; allowDefault?: boolean }) {
+/**
+ * Browser mode picker; allowDefault adds "server default" (BROWSER_MODE) as the empty choice.
+ * `allowed` disables modes the selected browser cannot run in (Opera: manual only).
+ */
+export function BrowserModeField<T extends BrowserMode | ''>({
+  value,
+  onChange,
+  allowDefault = false,
+  allowed,
+}: {
+  value: T;
+  onChange: (v: T) => void;
+  allowDefault?: boolean;
+  allowed?: BrowserMode[];
+}) {
+  const ok = (m: BrowserMode) => !allowed || allowed.includes(m);
   return (
     <label>
       Browser mode
       <select value={value} onChange={(e) => onChange(e.target.value as T)}>
         {allowDefault && <option value="">Server default (BROWSER_MODE)</option>}
-        <option value="playwright">Playwright (navigate, diagnostics)</option>
-        <option value="manual">Manual (plain Chromium, for logins with human verification)</option>
+        <option value="playwright" disabled={!ok('playwright')}>
+          Playwright (navigate, diagnostics){ok('playwright') ? '' : ' – not available for this browser'}
+        </option>
+        <option value="manual" disabled={!ok('manual')}>
+          Manual (plain browser, for logins with human verification)
+        </option>
       </select>
-      <span className="muted small">Manual runs Chromium without an automation channel; you operate it only through the viewer.</span>
+      <span className="muted small">Manual runs the browser without an automation channel; you operate it only through the viewer.</span>
     </label>
+  );
+}
+
+const BROWSER_SHORT: Record<BrowserKind, string> = { chromium: 'Cr', chrome: 'Gc', brave: 'Br', opera: 'Op' };
+
+/** Small logo-like square for a browser (letters, no brand artwork). */
+export function BrowserMark({ kind }: { kind: BrowserKind }) {
+  return (
+    <span className={`bmark bmark-${kind}`} aria-hidden="true">
+      {BROWSER_SHORT[kind]}
+    </span>
+  );
+}
+
+export function BrowserChip({ kind }: { kind: BrowserKind }) {
+  return (
+    <span className="bchip" title={`Browser: ${BROWSER_NAMES[kind]}`}>
+      <BrowserMark kind={kind} />
+      {BROWSER_NAMES[kind]}
+    </span>
+  );
+}
+
+const BROWSER_HINTS: Partial<Record<BrowserKind, string>> = {
+  brave: 'If the game does not load, turn Shields off for the game site in the viewer (lion icon in the address bar).',
+  opera: 'Manual mode only. Login with human verification and WebGL are not yet verified on the server.',
+  chrome: 'Google Chrome stable, with proprietary media codecs.',
+};
+
+/** Radio cards for choosing the browser of a session. Browsers that are not installed are shown disabled. */
+export function BrowserPicker({ browsers, value, onChange }: { browsers: InstalledBrowser[]; value: BrowserKind; onChange: (v: BrowserKind) => void }) {
+  const current = browsers.find((b) => b.kind === value);
+  const hint = BROWSER_HINTS[value];
+  return (
+    <fieldset className="bpicker">
+      <legend>Browser</legend>
+      <div className="bgrid">
+        {browsers.map((b) => (
+          <label key={b.kind} className={`bopt${b.available ? '' : ' bopt-off'}${b.kind === value ? ' bopt-on' : ''}`} title={b.available ? (b.path ?? undefined) : 'Not installed on the server'}>
+            <input type="radio" name="browser" value={b.kind} checked={b.kind === value} disabled={!b.available} onChange={() => onChange(b.kind)} />
+            <BrowserMark kind={b.kind} />
+            <span className="bopt-meta">
+              <span className="bopt-name">{b.name}</span>
+              <span className="bopt-ver">{b.available ? (b.version ?? 'version unknown') : 'Not installed'}</span>
+              {b.available && !b.modes.includes('playwright') && <span className="bopt-ver">Manual mode only</span>}
+            </span>
+          </label>
+        ))}
+      </div>
+      {current && !current.available && <p className="field-error">{current.name} is not installed; see the System page.</p>}
+      {hint && <p className="muted small">{hint}</p>}
+    </fieldset>
   );
 }
 
