@@ -507,5 +507,39 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
     await page.screenshot({ path: path.join(shots, '15-viewer-hotkeys.png') });
   });
 
+  await t.test('a recorded macro replays the same clicks and keys once, to the open session only', async () => {
+    const bar = page.getByRole('toolbar', { name: 'Tombol Pintas' });
+    const kb = page.getByTestId('keyboard');
+    const title = async () => (await apiSession(page, 'A')).pageTitle ?? '';
+    const bTitle = (await apiSession(page, 'B')).pageTitle;
+    const box = await page.locator('[data-testid=viewer-screen] canvas').boundingBox();
+
+    await bar.getByRole('button', { name: /Rekam/ }).click();
+    // the text field sits in the middle of the fixture page; clicking it focuses it
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await waitUntil(async () => (await title()).startsWith('clicked:'), 15_000, 'click while recording did not reach A');
+    const recordedClick = await title();
+    for (const name of ['x', 'y']) await kb.getByRole('button', { name, exact: true }).click();
+    await waitUntil(async () => (await title()).endsWith('xy'), 15_000, `typing while recording did not reach A (title ${await title()})`);
+    await bar.getByRole('button', { name: 'Selesai merekam' }).click();
+    await bar.getByLabel('Nama macro').fill('Tes');
+    await bar.getByRole('button', { name: 'Simpan' }).click();
+
+    // Click beside the field so it loses focus. Only a replayed click on the field
+    // focuses it again, so "xyxy" proves both the click and the keys were replayed.
+    await page.mouse.click(box.x + box.width * 0.2, box.y + box.height * 0.8);
+    await waitUntil(async () => (await title()).startsWith('clicked:') && (await title()) !== recordedClick, 15_000, 'second click did not reach A');
+    await page.reload();
+    await page.locator('.conn-connected').waitFor({ timeout: 20_000 });
+    await page.waitForTimeout(800);
+    await page.getByRole('toolbar', { name: 'Tombol Pintas' }).getByRole('button', { name: 'Putar Tes' }).click();
+    await waitUntil(async () => /^typed:.*xyxy$/.test(await title()), 15_000, `macro replay did not type again (title ${await title()})`);
+    await page.getByText('“Tes” selesai diputar').waitFor({ timeout: 10_000 });
+    await page.waitForTimeout(1500);
+    assert.match(await title(), /xyxy$/, 'the macro played more than once');
+    assert.equal((await apiSession(page, 'B')).pageTitle, bTitle, 'the macro reached session B');
+    await page.screenshot({ path: path.join(shots, '17-viewer-macro.png') });
+  });
+
   await ctx.close();
 });
