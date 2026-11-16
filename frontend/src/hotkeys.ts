@@ -1,9 +1,11 @@
 /**
- * Viewer hotkeys: on-screen buttons for keys that are hard to press from a
- * phone. One press sends one key, or one combination pressed together, to the
- * session in the viewer and nothing else. The model has no repeat, delay,
- * sequence or multi-session target on purpose: those would turn a hotkey into
- * a gameplay macro, which this project does not provide (docs/security.md).
+ * Viewer shortcut buttons ("Tombol Pintas") and the key table shared with the
+ * on-screen keyboard. One press sends one key, or one combination pressed
+ * together, to the session in the viewer and nothing else. A button may be in
+ * hold mode: the keys stay down while the finger stays on it, like a physical
+ * key. The model has no repeat, delay, sequence, recording or multi-session
+ * target on purpose: those would turn a button into a gameplay macro, which
+ * this project does not provide (docs/security.md).
  */
 
 /** X11 keysym and DOM `code` for every key a hotkey may use. */
@@ -25,6 +27,10 @@ const KEYS: Record<string, { sym: number; code: string }> = {
   Control: { sym: 0xffe3, code: 'ControlLeft' },
   Alt: { sym: 0xffe9, code: 'AltLeft' },
   Shift: { sym: 0xffe1, code: 'ShiftLeft' },
+  Period: { sym: 0x2e, code: 'Period' },
+  Comma: { sym: 0x2c, code: 'Comma' },
+  Minus: { sym: 0x2d, code: 'Minus' },
+  Slash: { sym: 0x2f, code: 'Slash' },
 };
 for (let i = 1; i <= 12; i++) KEYS[`F${i}`] = { sym: 0xffbd + i, code: `F${i}` };
 for (const c of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') KEYS[c] = { sym: c.toLowerCase().charCodeAt(0), code: `Key${c}` };
@@ -35,19 +41,28 @@ export type Modifier = (typeof MODIFIERS)[number];
 /** Keys offered as the main key of a hotkey (everything except the modifiers). */
 export const MAIN_KEYS = Object.keys(KEYS).filter((k) => !(MODIFIERS as readonly string[]).includes(k));
 
+/** X11 keysym and DOM `code` of a key name, or undefined for an unknown name. */
+export function keyDef(name: string): { sym: number; code: string } | undefined {
+  return Object.hasOwn(KEYS, name) ? KEYS[name] : undefined;
+}
+
 export const MAX_HOTKEYS = 24;
+/** At most this many non-modifier keys pressed together, e.g. W+D. */
+export const MAX_MAIN_KEYS = 3;
 const MAX_LABEL = 16;
 
 export interface Hotkey {
   id: string;
   label: string;
-  /** Modifiers first, then exactly one main key; pressed together once. */
+  /** Modifiers first, then one to three main keys; all pressed together. */
   keys: string[];
   /** Ask for a second press within a short time before sending. */
   confirmTwice: boolean;
+  /** Keep the keys down while the button is held instead of a quick tap. */
+  hold: boolean;
 }
 
-const SHORT: Record<string, string> = { Control: 'Ctrl', Escape: 'Esc', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', PageUp: 'PgUp', PageDown: 'PgDn', Delete: 'Del' };
+const SHORT: Record<string, string> = { Control: 'Ctrl', Escape: 'Esc', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', PageUp: 'PgUp', PageDown: 'PgDn', Delete: 'Del', Period: '.', Comma: ',', Minus: '-', Slash: '/' };
 
 /** Human-readable combination, e.g. "Ctrl+V". */
 export function comboText(keys: string[]): string {
@@ -60,23 +75,43 @@ export function isRisky(keys: string[]): boolean {
   return RISKY.has(keys.join('+'));
 }
 
-/** Build a hotkey from editor input, or explain why it is not allowed. */
-export function makeHotkey(label: string, mods: Modifier[], key: string, confirmTwice?: boolean): Hotkey | string {
-  if (!MAIN_KEYS.includes(key)) return 'Pick a key.';
-  const keys = [...MODIFIERS.filter((m) => mods.includes(m)), key];
-  const text = label.trim().slice(0, MAX_LABEL) || comboText(keys);
-  return { id: `${keys.join('+')}-${Date.now().toString(36)}`, label: text, keys, confirmTwice: confirmTwice ?? isRisky(keys) };
+const isModifier = (k: string) => (MODIFIERS as readonly string[]).includes(k);
+
+/** Distinct modifiers followed by 1–3 distinct main keys. */
+function validKeys(keys: string[]): boolean {
+  const firstMain = keys.findIndex((k) => !isModifier(k));
+  if (firstMain < 0) return false;
+  const mods = keys.slice(0, firstMain);
+  const mains = keys.slice(firstMain);
+  return (
+    mains.length <= MAX_MAIN_KEYS &&
+    mains.every((k) => MAIN_KEYS.includes(k)) &&
+    new Set(mains).size === mains.length &&
+    new Set(mods).size === mods.length
+  );
 }
 
-function valid(h: unknown): h is Hotkey {
+/** Build a hotkey from editor input, or explain why it is not allowed. */
+export function makeHotkey(label: string, mods: Modifier[], mainKeys: string[], opts: { confirmTwice?: boolean; hold?: boolean } = {}): Hotkey | string {
+  const mains = mainKeys.filter((k) => k !== '');
+  if (mains.length === 0 || !mains.every((k) => MAIN_KEYS.includes(k))) return 'Pick a key.';
+  if (new Set(mains).size !== mains.length) return 'Pick each key only once.';
+  if (mains.length > MAX_MAIN_KEYS) return `At most ${MAX_MAIN_KEYS} keys plus Ctrl/Alt/Shift.`;
+  const keys = [...MODIFIERS.filter((m) => mods.includes(m)), ...mains];
+  const text = label.trim().slice(0, MAX_LABEL) || comboText(keys);
+  const confirmTwice = opts.confirmTwice ?? isRisky(keys);
+  // a guarded key is always a tap: holding F5 must not become "press twice by holding"
+  return { id: `${keys.join('+')}-${Date.now().toString(36)}`, label: text, keys, confirmTwice, hold: !confirmTwice && (opts.hold ?? false) };
+}
+
+function valid(h: unknown): h is Omit<Hotkey, 'hold'> & { hold?: boolean } {
   if (!h || typeof h !== 'object') return false;
   const o = h as Record<string, unknown>;
   if (typeof o.id !== 'string' || typeof o.label !== 'string' || typeof o.confirmTwice !== 'boolean' || !Array.isArray(o.keys)) return false;
+  if (o.hold !== undefined && typeof o.hold !== 'boolean') return false;
   const keys = o.keys as unknown[];
-  if (keys.length < 1 || keys.length > 4 || !keys.every((k) => typeof k === 'string')) return false;
-  const main = keys[keys.length - 1] as string;
-  const mods = keys.slice(0, -1) as string[];
-  return MAIN_KEYS.includes(main) && mods.every((m) => (MODIFIERS as readonly string[]).includes(m)) && new Set(mods).size === mods.length;
+  if (keys.length < 1 || keys.length > MODIFIERS.length + MAX_MAIN_KEYS || !keys.every((k) => typeof k === 'string')) return false;
+  return validKeys(keys as string[]);
 }
 
 /**
@@ -89,30 +124,92 @@ export function parseHotkeys(raw: unknown): Hotkey[] | null {
   return raw
     .filter(valid)
     .slice(0, MAX_HOTKEYS)
-    .map((h) => ({ id: h.id, label: h.label.slice(0, MAX_LABEL), keys: [...h.keys], confirmTwice: h.confirmTwice }));
+    .map((h) => ({ id: h.id, label: h.label.slice(0, MAX_LABEL), keys: [...h.keys], confirmTwice: h.confirmTwice, hold: !h.confirmTwice && (h.hold ?? false) }));
 }
 
+/** Single keys (Esc, Space, arrows, ...) live on the on-screen keyboard; the shortcut row keeps combinations. */
 export const DEFAULT_HOTKEYS: Hotkey[] = [
-  { id: 'esc', label: 'Esc', keys: ['Escape'], confirmTwice: false },
-  { id: 'enter', label: 'Enter', keys: ['Enter'], confirmTwice: false },
-  { id: 'tab', label: 'Tab', keys: ['Tab'], confirmTwice: false },
-  { id: 'space', label: 'Space', keys: ['Space'], confirmTwice: false },
-  { id: 'up', label: '↑', keys: ['ArrowUp'], confirmTwice: false },
-  { id: 'down', label: '↓', keys: ['ArrowDown'], confirmTwice: false },
-  { id: 'left', label: '←', keys: ['ArrowLeft'], confirmTwice: false },
-  { id: 'right', label: '→', keys: ['ArrowRight'], confirmTwice: false },
-  { id: 'paste', label: 'Ctrl+V', keys: ['Control', 'V'], confirmTwice: false },
-  { id: 'f5', label: 'F5', keys: ['F5'], confirmTwice: true },
+  { id: 'paste', label: 'Ctrl+V', keys: ['Control', 'V'], confirmTwice: false, hold: false },
+  { id: 'f5', label: 'F5', keys: ['F5'], confirmTwice: true, hold: false },
 ];
 
 export interface KeySink {
   sendKey(keysym: number, code: string | null, down?: boolean): void;
 }
 
+/**
+ * Key definitions for a combination. With Shift in it, letters use the
+ * upper-case keysym like a physical keyboard does: x11vnc types exactly the
+ * keysym it gets, so Shift plus a lower-case "h" would still type "h".
+ */
+function defsOf(keys: string[]): { sym: number; code: string }[] | null {
+  const shifted = keys.includes('Shift');
+  const defs = keys
+    .map((k) => {
+      const d = keyDef(k);
+      return d && shifted && /^[A-Z]$/.test(k) ? { sym: k.charCodeAt(0), code: d.code } : d;
+    })
+    .filter((d): d is { sym: number; code: string } => !!d);
+  return defs.length === keys.length ? defs : null;
+}
+
 /** Press every key of the combination in order, then release them in reverse. Once. */
 export function sendHotkey(rfb: KeySink, keys: string[]): void {
-  const defs = keys.map((k) => KEYS[k]).filter((d): d is { sym: number; code: string } => !!d);
-  if (defs.length !== keys.length) return;
+  const defs = defsOf(keys);
+  if (!defs) return;
   for (const d of defs) rfb.sendKey(d.sym, d.code, true);
   for (const d of [...defs].reverse()) rfb.sendKey(d.sym, d.code, false);
+}
+
+/**
+ * Keys held by on-screen buttons. `down` presses a combination and keeps it
+ * down until `up` with the same id; a key shared by two held buttons (Shift on
+ * two fingers) is released only when the last one lets go. Nothing is ever
+ * sent on a timer: every key event follows a finger going down or up.
+ */
+export class HeldKeys {
+  private presses = new Map<string, string[]>();
+  private count = new Map<string, number>();
+
+  constructor(private readonly sink: () => KeySink | null) {}
+
+  down(id: string, keys: string[]): boolean {
+    if (this.presses.has(id)) return false;
+    const defs = defsOf(keys);
+    const rfb = this.sink();
+    if (!defs || !rfb) return false;
+    keys.forEach((k, i) => {
+      const n = this.count.get(k) ?? 0;
+      if (n === 0) rfb.sendKey(defs[i]!.sym, defs[i]!.code, true);
+      this.count.set(k, n + 1);
+    });
+    this.presses.set(id, keys);
+    return true;
+  }
+
+  up(id: string): void {
+    const keys = this.presses.get(id);
+    if (!keys) return;
+    this.presses.delete(id);
+    const rfb = this.sink();
+    for (const k of [...keys].reverse()) {
+      const n = (this.count.get(k) ?? 1) - 1;
+      if (n > 0) {
+        this.count.set(k, n);
+        continue;
+      }
+      this.count.delete(k);
+      const d = defsOf(keys)?.[keys.indexOf(k)];
+      if (rfb && d) rfb.sendKey(d.sym, d.code, false);
+    }
+  }
+
+  /** Let go of everything, e.g. when the panel closes or the page is hidden. */
+  releaseAll(): void {
+    for (const id of [...this.presses.keys()]) this.up(id);
+  }
+
+  isDown(id: string): boolean {
+    return this.presses.has(id);
+  }
 }

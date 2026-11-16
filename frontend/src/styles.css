@@ -197,8 +197,6 @@ input[aria-invalid='true'] { border-color: var(--danger); }
 .rail-item-head { font: inherit; font-size: 0.85rem; min-height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel-2); color: var(--text); cursor: pointer; text-align: left; min-width: 0; }
 .rail-item-head:hover { border-color: var(--primary-2); }
 .viewer-tools { display: flex; gap: 6px; margin-left: auto; flex-wrap: wrap; }
-.viewer-text { display: flex; gap: 6px; padding: 6px 8px; background: var(--panel); border-bottom: 1px solid var(--border); }
-.viewer-text input { flex: 1; min-height: 34px; }
 .viewer-msg { margin: 8px; }
 .viewer-body { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .viewer-stage { position: relative; flex: 1; min-height: 0; display: flex; overflow: hidden; }
@@ -216,12 +214,29 @@ body.trackpad-on #noVNC_mouse_capture_elem { pointer-events: none !important; }
 .conn { font-size: 0.8rem; color: var(--muted); }
 .conn-connected { color: #86efac; }
 .conn-error { color: #fca5a5; }
-.kbd-capture { position: absolute; left: -1000px; top: 0; width: 1px; height: 1px; opacity: 0; }
+
+/* on-screen keyboard: key down on touch, key up on release */
+.kb { display: flex; flex-direction: column; gap: 5px; padding: 6px; padding-bottom: max(6px, env(safe-area-inset-bottom, 0px)); padding-left: max(6px, env(safe-area-inset-left, 0px)); padding-right: max(6px, env(safe-area-inset-right, 0px)); background: var(--panel); border-top: 1px solid var(--border); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.kb-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.kb-pages { display: flex; gap: 4px; }
+.kb-pages button { font: inherit; font-size: 0.78rem; min-height: 30px; padding: 0 10px; border-radius: 6px; border: 1px solid var(--border); background: transparent; color: var(--muted); cursor: pointer; }
+.kb-pages button[aria-selected='true'] { color: var(--primary); border-color: var(--primary-2); }
+.kb-hint { font-size: 0.72rem; color: var(--muted); }
+.kb-row { display: flex; gap: 4px; }
+.kb-key { font: inherit; flex: 1 1 0; min-width: 0; height: 42px; padding: 0; border: 0; border-radius: 6px; background: var(--panel-2); color: var(--text); font-size: 0.95rem; cursor: pointer; box-shadow: 0 2px 0 rgba(0, 0, 0, 0.5); touch-action: none; }
+.kb-mod { color: var(--muted); font-size: 0.8rem; background: var(--bg); }
+.kb-space { color: var(--muted); font-size: 0.8rem; }
+.kb-down { background: #3a2c14; color: var(--primary); transform: translateY(2px); box-shadow: none; }
+.kb-sticky { background: #3a2c14; color: var(--primary); outline: 1px solid var(--primary-2); }
+.kb-locked { background: var(--primary-2); color: var(--on-primary); }
+.kb-gap { flex: 1 1 0; }
 
 @media (orientation: landscape) and (max-height: 560px) {
-  .viewer-body.with-trackpad { flex-direction: row; }
-  .with-trackpad .trackpad { width: min(40vw, 320px); border-top: 0; border-left: 1px solid var(--border); padding-right: max(8px, env(safe-area-inset-right, 0px)); }
-  .with-trackpad .trackpad-surface { flex: 1; height: auto; }
+  .viewer-body.with-panel { flex-direction: row; }
+  .with-panel .trackpad, .with-panel .kb { width: min(45vw, 360px); border-top: 0; border-left: 1px solid var(--border); padding-right: max(8px, env(safe-area-inset-right, 0px)); }
+  .with-panel .trackpad-surface { flex: 1; height: auto; }
+  .with-panel .kb-key { height: auto; min-height: 30px; flex-basis: 0; }
+  .with-panel .kb-row { flex: 1; }
 }
 
 @media (max-width: 760px) {
@@ -253,6 +268,8 @@ body.trackpad-on #noVNC_mouse_capture_elem { pointer-events: none !important; }
 .hotkey:disabled { opacity: 0.5; cursor: not-allowed; }
 .hotkey-risky { border-color: rgba(239, 68, 68, 0.5); }
 .hotkey-armed { background: rgba(239, 68, 68, 0.2); }
+.hotkey-hold { border-bottom-color: var(--primary-2); }
+.hotkey-held { background: var(--primary-2); color: var(--on-primary); }
 .hotkey-edit { border-style: dashed; color: var(--muted); }
 .hotkey-edit[aria-pressed='true'] { color: var(--text); border-color: var(--primary); }
 .hotkeys-status { min-height: 1.2em; }

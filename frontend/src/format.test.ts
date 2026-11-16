@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { GpuDevice } from '@seal-msb/shared';
-import { formatBytes, formatDuration, formatRelative, gpuRenderingLabel, keysymForChar, primaryGpu, sessionInitials } from './format';
+import { formatBytes, formatDuration, formatRelative, gpuRenderingLabel, primaryGpu, sessionInitials } from './format';
 
 describe('format helpers', () => {
   it('summarises GPU rendering', () => {
@@ -31,14 +31,6 @@ describe('format helpers', () => {
     expect(formatRelative('2026-01-01T00:09:58Z', now)).toBe('just now');
     expect(formatRelative('2026-01-01T00:00:00Z', now)).toBe('10m 0s ago');
   });
-  it('maps characters to X11 keysyms', () => {
-    expect(keysymForChar('a')).toBe(0x61);
-    expect(keysymForChar('é')).toBe(0xe9);
-    expect(keysymForChar('\n')).toBe(0xff0d);
-    expect(keysymForChar('€')).toBe(0x01000000 + 0x20ac);
-    expect(keysymForChar('\u0001')).toBeNull();
-  });
-
   it('derives short session badges from IDs', () => {
     expect(sessionInitials('BocahEdan')).toBe('BE');
     expect(sessionInitials('BocahHeal')).toBe('BH');

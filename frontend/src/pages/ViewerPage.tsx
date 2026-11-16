@@ -2,30 +2,33 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import RFB from '@novnc/novnc';
 import type { SessionInfo } from '@seal-msb/shared';
 import { api } from '../api';
-import { keysymForChar, sessionInitials } from '../format';
+import { sessionInitials } from '../format';
 import { usePageHidden, usePolling, useStoredState } from '../hooks';
 import { useRouter } from '../router';
 import { StatusBadge } from '../components/ui';
 import { TrackpadPanel } from '../components/TrackpadPanel';
 import { HotkeyBar } from '../components/HotkeyBar';
+import { KeyboardPanel } from '../components/KeyboardPanel';
 import { LivePreview, openRfb } from '../components/LivePreview';
 
 type ConnState = 'connecting' | 'connected' | 'disconnected' | 'error';
 
-const XK_BACKSPACE = 0xff08;
-const XK_RETURN = 0xff0d;
-const TRACKPAD_KEY = 'msb.viewer.trackpad';
+type Panel = 'trackpad' | 'keyboard' | null;
+const PANEL_KEY = 'msb.viewer.panel';
+const OLD_TRACKPAD_KEY = 'msb.viewer.trackpad';
 const COARSE_POINTER = window.matchMedia?.('(pointer: coarse)').matches ?? false;
 
-/** Trackpad mode is remembered per device; phones/tablets start with it on. */
-function initialTrackpad(): boolean {
+/** The panel under the screen is remembered per device; phones/tablets start with the trackpad. */
+function initialPanel(): Panel {
   try {
-    const v = localStorage.getItem(TRACKPAD_KEY);
-    if (v === '1' || v === '0') return v === '1';
+    const v = localStorage.getItem(PANEL_KEY);
+    if (v === 'trackpad' || v === 'keyboard' || v === 'none') return v === 'none' ? null : v;
+    const old = localStorage.getItem(OLD_TRACKPAD_KEY);
+    if (old === '1' || old === '0') return old === '1' ? 'trackpad' : null;
   } catch {
     /* storage unavailable */
   }
-  return window.matchMedia?.('(pointer: coarse)').matches ?? false;
+  return COARSE_POINTER ? 'trackpad' : null;
 }
 
 /**
@@ -37,14 +40,11 @@ export function ViewerPage({ id }: { id: string }) {
   const stageRef = useRef<HTMLDivElement>(null);
   const cursorRef = useRef<HTMLDivElement>(null);
   const rfbRef = useRef<RFB | null>(null);
-  const kbdRef = useRef<HTMLTextAreaElement>(null);
   const [conn, setConn] = useState<ConnState>('connecting');
   const [message, setMessage] = useState<string | null>(null);
   const [scale, setScale] = useState(true);
   const [attempt, setAttempt] = useState(0);
-  const [showText, setShowText] = useState(false);
-  const [text, setText] = useState('');
-  const [trackpad, setTrackpad] = useState(initialTrackpad);
+  const [panel, setPanel] = useState<Panel>(initialPanel);
   const { navigate } = useRouter();
   const sessions = usePolling(() => api.sessions(), 5000);
   const current: SessionInfo | undefined = sessions.data?.sessions.find((s) => s.id === id);
@@ -118,34 +118,16 @@ export function ViewerPage({ id }: { id: string }) {
     rfb.dragViewport = !scale;
   }, [scale, conn]);
 
-  const sendText = useCallback((value: string) => {
-    const rfb = rfbRef.current;
-    if (!rfb) return;
-    for (const ch of value) {
-      const sym = keysymForChar(ch);
-      if (sym !== null) rfb.sendKey(sym, null);
-    }
-  }, []);
-
-  // On-screen keyboard bridge for Android/iOS: a hidden textarea receives IME input.
-  const onBeforeInput = (e: React.FormEvent<HTMLTextAreaElement>) => {
-    const ev = e.nativeEvent as InputEvent;
-    const rfb = rfbRef.current;
-    if (!rfb) return;
-    if (ev.inputType === 'deleteContentBackward') rfb.sendKey(XK_BACKSPACE, 'Backspace');
-    else if (ev.inputType === 'insertLineBreak' || ev.inputType === 'insertParagraph') rfb.sendKey(XK_RETURN, 'Enter');
-    else if (ev.data) sendText(ev.data);
-    e.preventDefault();
-  };
-
-  const toggleTrackpad = () => {
-    setTrackpad((on) => {
+  /** Toolbar buttons: tap a panel to show it, tap it again to hide it. */
+  const togglePanel = (p: Exclude<Panel, null>) => {
+    setPanel((cur) => {
+      const next = cur === p ? null : p;
       try {
-        localStorage.setItem(TRACKPAD_KEY, on ? '0' : '1');
+        localStorage.setItem(PANEL_KEY, next ?? 'none');
       } catch {
         /* storage unavailable */
       }
-      return !on;
+      return next;
     });
   };
 
@@ -182,9 +164,9 @@ export function ViewerPage({ id }: { id: string }) {
         <div className="viewer-tools">
           <button
             type="button"
-            className={`btn btn-small${trackpad ? ' btn-primary' : ''}`}
-            aria-pressed={trackpad}
-            onClick={toggleTrackpad}
+            className={`btn btn-small${panel === 'trackpad' ? ' btn-primary' : ''}`}
+            aria-pressed={panel === 'trackpad'}
+            onClick={() => togglePanel('trackpad')}
             title="Kontrol mouse lewat trackpad (untuk HP)"
           >
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
@@ -193,7 +175,13 @@ export function ViewerPage({ id }: { id: string }) {
             </svg>
             Trackpad
           </button>
-          <button type="button" className="btn btn-small" onClick={() => kbdRef.current?.focus()} title="Show on-screen keyboard">
+          <button
+            type="button"
+            className={`btn btn-small${panel === 'keyboard' ? ' btn-primary' : ''}`}
+            aria-pressed={panel === 'keyboard'}
+            onClick={() => togglePanel('keyboard')}
+            title="Keyboard di layar: Spasi, tahan tombol, Ctrl/Alt/Shift"
+          >
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
               <rect x="1.5" y="4" width="13" height="8" rx="1" />
               <path d="M4 7h1M7 7h1M10 7h1M5 9.5h6" />
@@ -204,13 +192,10 @@ export function ViewerPage({ id }: { id: string }) {
             type="button"
             className={`btn btn-small${prefs.hotkeys ? ' btn-primary' : ''}`}
             aria-pressed={prefs.hotkeys}
-            title="On-screen buttons for Esc, arrows, F-keys and shortcuts"
+            title="Tombol berlabel untuk kombinasi seperti Ctrl+V atau Alt+1"
             onClick={() => setPrefs({ hotkeys: !prefs.hotkeys })}
           >
-            Hotkeys
-          </button>
-          <button type="button" className="btn btn-small" onClick={() => setShowText((v) => !v)}>
-            Send text
+            Tombol Pintas
           </button>
           <button type="button" className="btn btn-small" onClick={() => setScale((v) => !v)}>
             {scale ? '1:1' : 'Fit'}
@@ -234,37 +219,9 @@ export function ViewerPage({ id }: { id: string }) {
           )}
         </div>
       </div>
-      {showText && (
-        <form
-          className="viewer-text"
-          onSubmit={(e) => {
-            e.preventDefault();
-            sendText(text);
-            setText('');
-          }}
-        >
-          <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Text to type into the remote browser" autoComplete="off" />
-          <button type="submit" className="btn btn-small btn-primary">
-            Type
-          </button>
-          <button type="button" className="btn btn-small" onClick={() => rfbRef.current?.sendKey(XK_RETURN, 'Enter')}>
-            Enter
-          </button>
-        </form>
-      )}
       {message && <div className={`alert ${conn === 'error' ? 'alert-error' : 'alert-warn'} viewer-msg`}>{message}</div>}
-      <textarea
-        ref={kbdRef}
-        className="kbd-capture"
-        aria-label="On-screen keyboard input"
-        autoCapitalize="off"
-        autoCorrect="off"
-        spellCheck={false}
-        onBeforeInput={onBeforeInput}
-        onChange={(e) => (e.target.value = '')}
-      />
       <div className="viewer-row">
-      <div className={`viewer-body${trackpad ? ' with-trackpad' : ''}`}>
+      <div className={`viewer-body${panel ? ' with-panel' : ''}`}>
         <div ref={stageRef} className="viewer-stage">
           <div ref={screenRef} className="viewer-screen" data-testid="viewer-screen" />
           <div ref={cursorRef} className="tp-cursor" hidden aria-hidden="true">
@@ -273,7 +230,8 @@ export function ViewerPage({ id }: { id: string }) {
             </svg>
           </div>
         </div>
-        {trackpad && conn === 'connected' && <TrackpadPanel key={`${id}-${attempt}`} stageRef={stageRef} cursorRef={cursorRef} />}
+        {panel === 'trackpad' && conn === 'connected' && <TrackpadPanel key={`${id}-${attempt}`} stageRef={stageRef} cursorRef={cursorRef} />}
+        {panel === 'keyboard' && conn === 'connected' && <KeyboardPanel key={`${id}-${attempt}`} getRfb={getRfb} />}
       </div>
       {showRail && (
         <aside className="viewer-rail" aria-label="Other running sessions">

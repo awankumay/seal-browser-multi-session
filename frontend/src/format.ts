@@ -36,17 +36,6 @@ export function formatTime(iso: string | null | undefined): string {
   return new Date(iso).toLocaleString();
 }
 
-/** X11 keysym for a typed character (used by the on-screen keyboard bridge). */
-export function keysymForChar(ch: string): number | null {
-  const cp = ch.codePointAt(0);
-  if (cp === undefined) return null;
-  if (ch === '\n' || ch === '\r') return 0xff0d;
-  if (ch === '\t') return 0xff09;
-  if ((cp >= 0x20 && cp <= 0x7e) || (cp >= 0xa0 && cp <= 0xff)) return cp;
-  if (cp < 0x20) return null;
-  return 0x01000000 + cp;
-}
-
 /** Short badge text for a session ID: initials of its words ("BocahEdan" → "BE", "bot-2" → "B2"). */
 export function sessionInitials(id: string): string {
   const words = id.split(/[-_]+|(?<=[a-z])(?=[A-Z])|(?<=[A-Za-z])(?=\d)|(?<=\d)(?=[A-Za-z])/).filter(Boolean);
