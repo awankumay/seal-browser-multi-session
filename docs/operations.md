@@ -123,21 +123,41 @@ These are actions on the browser process only. They never send input to the game
 (recorded clicks, auto-click, loops, input sent to several sessions) are not part of this project.
 See [security.md](security.md#automation-policy).
 
-## Viewer hotkeys
+## Viewer keyboard
 
-**Hotkeys** in the viewer toolbar shows a row of key buttons under the screen (on by default on phones
-and tablets): Esc, Enter, Tab, Space, the arrows, Ctrl+V and F5. Each press sends **one key or one
-combination pressed together, once, to the session in the viewer only**, through the same noVNC
-connection as the normal keyboard.
+**Keyboard** in the viewer toolbar opens a keyboard drawn by the dashboard under the screen, in place
+of the trackpad (tap **Trackpad** or **Keyboard** again to hide the panel; the choice is remembered per
+device). It replaces the phone's own keyboard and the old *Send text* box.
 
+- Three pages: **ABC** (letters, Space, Enter, Backspace, Esc), **123 · F** (digits, F1–F12) and
+  **Navigasi** (arrows, Tab, Home/End, PgUp/PgDn, Delete).
+- Each key is sent as a real key press (X11 keysym plus key code), so **Space** reaches the game.
+  A phone keyboard sends composed text instead, and its Space was often lost on the way.
+- A key goes down when the finger touches it and up when the finger lifts, so it can be **held**
+  (walking with an arrow) and several keys can be held at once.
+- **Ctrl, Alt, Shift** are sticky: one tap applies to the next key, a second tap locks it, a third
+  tap turns it off.
+- Keys are released when the panel closes, the tab is hidden or the window loses focus, so nothing
+  stays stuck down on the remote side.
+
+## Viewer shortcut buttons (Tombol Pintas)
+
+**Tombol Pintas** in the viewer toolbar shows a row of labelled buttons under the screen (on by
+default on phones and tablets). Defaults: Ctrl+V and F5; single keys live on the keyboard. Each press
+sends **one key or one combination pressed together, once, to the session in the viewer only**,
+through the same noVNC connection as the normal keyboard.
+
+- A combination is Ctrl/Alt/Shift plus up to three other keys, all pressed together (for example
+  Alt+1, or W+D).
+- **Hold**: the keys stay down while the finger stays on the button, then are released.
 - **F5** (and other keys that reload or close the page, such as Ctrl+W or Alt+F4) needs a second press
-  within 2 seconds, so a stray tap does not reload the game.
-- **Edit** removes buttons or adds one (optional label, Ctrl/Alt/Shift, one key). **Reset to defaults**
-  restores the default row. The list is stored in this browser only, so a phone and a PC can differ.
+  within 2 seconds, so a stray tap does not reload the game. Such keys cannot be hold buttons.
+- **Edit** removes buttons or adds one. **Reset to defaults** restores the default row. The list is
+  stored in this browser only, so a phone and a PC can differ. Lists saved by an older version are
+  kept as they are.
 - Click into the game first so its window has keyboard focus, just like with a physical keyboard.
-- There is no repeat, timer, key sequence or "send to all sessions". Those would make a hotkey a
-  gameplay macro, which this project does not provide (see [security.md](security.md#automation-policy)).
-  Entries with such fields are dropped when the list is loaded.
+- A button has no repeat, timer, key sequence or "send to all sessions". Entries with such fields are
+  dropped when the list is loaded.
 
 ## Browser modes
 Each session has a browser mode (Session settings; default from `BROWSER_MODE`):

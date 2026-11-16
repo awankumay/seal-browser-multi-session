@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
-import { DEFAULT_HOTKEYS, MAIN_KEYS, MAX_HOTKEYS, MODIFIERS, comboText, makeHotkey, parseHotkeys, sendHotkey, type Hotkey, type KeySink, type Modifier } from '../hotkeys';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { DEFAULT_HOTKEYS, HeldKeys, MAIN_KEYS, MAX_HOTKEYS, MODIFIERS, comboText, makeHotkey, parseHotkeys, sendHotkey, type Hotkey, type KeySink, type Modifier } from '../hotkeys';
 
 const STORAGE_KEY = 'msb.viewer.hotkeys';
 const SECOND_PRESS_MS = 2000;
@@ -24,9 +24,11 @@ function save(list: Hotkey[]) {
 }
 
 /**
- * A row of on-screen key buttons under the viewer. One press sends one key or
- * one combination to this session only; there is no repeat, timer, sequence
- * or "send to all sessions" (see docs/security.md, "Automation policy").
+ * "Tombol Pintas": a row of labelled shortcut buttons under the viewer. One
+ * press sends one key or one combination to this session only; a button in
+ * hold mode keeps its keys down while the finger stays on it. There is no
+ * repeat, timer, sequence, recording or "send to all sessions" (see
+ * docs/security.md, "Automation policy").
  */
 export function HotkeyBar({ getRfb, sessionLabel, disabled }: { getRfb: () => KeySink | null; sessionLabel: string; disabled: boolean }) {
   const [list, setList] = useState<Hotkey[]>(load);
@@ -34,6 +36,30 @@ export function HotkeyBar({ getRfb, sessionLabel, disabled }: { getRfb: () => Ke
   const [armed, setArmed] = useState<string | null>(null);
   const [status, setStatus] = useState('');
   const lastPress = useRef(0);
+  const held = useMemo(() => new HeldKeys(getRfb), [getRfb]);
+  const [holding, setHolding] = useState<string | null>(null);
+
+  useEffect(() => {
+    const release = () => {
+      held.releaseAll();
+      setHolding(null);
+    };
+    window.addEventListener('blur', release);
+    return () => {
+      window.removeEventListener('blur', release);
+      held.releaseAll();
+    };
+  }, [held]);
+
+  const holdDown = (h: Hotkey, pointerId: number) => {
+    if (!held.down(`p${pointerId}`, h.keys)) return;
+    setHolding(h.id);
+    setStatus(`Holding ${comboText(h.keys)} on ${sessionLabel}.`);
+  };
+  const holdUp = (pointerId: number) => {
+    held.up(`p${pointerId}`);
+    setHolding(null);
+  };
 
   const update = (next: Hotkey[]) => {
     setList(next);
@@ -67,20 +93,40 @@ export function HotkeyBar({ getRfb, sessionLabel, disabled }: { getRfb: () => Ke
   );
 
   return (
-    <div className="hotkeys" role="toolbar" aria-label="Hotkeys">
+    <div className="hotkeys" role="toolbar" aria-label="Tombol Pintas">
       <div className="hotkeys-row">
         {list.map((h) => (
           <button
             key={h.id}
             type="button"
-            className={`hotkey${h.confirmTwice ? ' hotkey-risky' : ''}${armed === h.id ? ' hotkey-armed' : ''}`}
+            className={`hotkey${h.confirmTwice ? ' hotkey-risky' : ''}${armed === h.id ? ' hotkey-armed' : ''}${h.hold ? ' hotkey-hold' : ''}${holding === h.id ? ' hotkey-held' : ''}`}
             disabled={disabled && !editing}
-            title={editing ? `Remove ${h.label}` : `Send ${comboText(h.keys)}${h.confirmTwice ? ' (press twice)' : ''}`}
+            title={editing ? `Remove ${h.label}` : `${h.hold ? 'Hold' : 'Send'} ${comboText(h.keys)}${h.confirmTwice ? ' (press twice)' : ''}`}
             aria-label={editing ? `Remove ${h.label}` : h.label}
-            onClick={() => (editing ? update(list.filter((x) => x.id !== h.id)) : press(h))}
+            onPointerDown={(e) => {
+              if (editing || !h.hold) return;
+              e.preventDefault();
+              e.currentTarget.setPointerCapture(e.pointerId);
+              holdDown(h, e.pointerId);
+            }}
+            onPointerUp={(e) => h.hold && holdUp(e.pointerId)}
+            onPointerCancel={(e) => h.hold && holdUp(e.pointerId)}
+            onLostPointerCapture={(e) => h.hold && holdUp(e.pointerId)}
+            onContextMenu={(e) => h.hold && e.preventDefault()}
+            onClick={(e) => {
+              if (editing) update(list.filter((x) => x.id !== h.id));
+              // a hold button is driven by the pointer; a keyboard activation (detail 0) taps it once
+              else if (!h.hold || e.detail === 0) press(h);
+            }}
           >
             <span>{h.label}</span>
-            <small>{editing ? '✕ remove' : armed === h.id ? 'press again' : h.label === comboText(h.keys) ? (h.confirmTwice ? 'press 2×' : '') : comboText(h.keys)}</small>
+            <small>
+              {editing
+                ? '✕ remove'
+                : armed === h.id
+                  ? 'press again'
+                  : [h.label === comboText(h.keys) ? (h.confirmTwice ? 'press 2×' : '') : comboText(h.keys), h.hold ? 'hold' : ''].filter(Boolean).join(' · ')}
+            </small>
           </button>
         ))}
         <button type="button" className="hotkey hotkey-edit" aria-pressed={editing} onClick={() => setEditing((v) => !v)}>
@@ -95,7 +141,7 @@ export function HotkeyBar({ getRfb, sessionLabel, disabled }: { getRfb: () => Ke
         />
       ) : (
         <div className="hotkeys-status small muted" aria-live="polite">
-          {status || 'One press sends one key to this session only.'}
+          {status || 'One press sends one key or combination to this session only.'}
         </div>
       )}
     </div>
@@ -105,16 +151,21 @@ export function HotkeyBar({ getRfb, sessionLabel, disabled }: { getRfb: () => Ke
 function HotkeyForm({ full, onAdd, onReset }: { full: boolean; onAdd: (h: Hotkey) => void; onReset: () => void }) {
   const [label, setLabel] = useState('');
   const [mods, setMods] = useState<Modifier[]>([]);
-  const [key, setKey] = useState('Escape');
+  const [keys, setKeys] = useState(['Escape', '', '']);
+  const [hold, setHold] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const mains = keys.filter((k) => k !== '');
+  const combo = comboText([...MODIFIERS.filter((m) => mods.includes(m)), ...mains]);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const h = makeHotkey(label, mods, key);
+    const h = makeHotkey(label, mods, keys, { hold });
     if (typeof h === 'string') return setError(h);
     onAdd(h);
     setLabel('');
     setMods([]);
+    setKeys(['Escape', '', '']);
+    setHold(false);
     setError(null);
   };
 
@@ -127,21 +178,33 @@ function HotkeyForm({ full, onAdd, onReset }: { full: boolean; onAdd: (h: Hotkey
           {m === 'Control' ? 'Ctrl' : m}
         </label>
       ))}
-      <select value={key} onChange={(e) => setKey(e.target.value)} aria-label="Key">
-        {MAIN_KEYS.map((k) => (
-          <option key={k} value={k}>
-            {comboText([k])}
-          </option>
-        ))}
-      </select>
+      {keys.map((k, i) => (
+        <select
+          key={i}
+          value={k}
+          onChange={(e) => setKeys(keys.map((x, j) => (j === i ? e.target.value : x)))}
+          aria-label={i === 0 ? 'Key' : `Key ${i + 1}`}
+        >
+          {i > 0 && <option value="">{`+ key ${i + 1} (optional)`}</option>}
+          {MAIN_KEYS.map((name) => (
+            <option key={name} value={name}>
+              {comboText([name])}
+            </option>
+          ))}
+        </select>
+      ))}
+      <label className="checkbox hotkeys-mod" title="Keys stay down while your finger stays on the button">
+        <input type="checkbox" checked={hold} onChange={(e) => setHold(e.target.checked)} />
+        Hold
+      </label>
       <button type="submit" className="btn btn-small btn-primary" disabled={full}>
-        Add {comboText([...MODIFIERS.filter((m) => mods.includes(m)), key])}
+        Add {combo}
       </button>
       <button type="button" className="btn btn-small" onClick={onReset}>
         Reset to defaults
       </button>
       <span className="small muted">
-        {error ?? (full ? `At most ${MAX_HOTKEYS} buttons.` : 'Each button sends one key or one combination. Repeats, timers and key sequences are not available.')}
+        {error ?? (full ? `At most ${MAX_HOTKEYS} buttons.` : 'Keys in one button are pressed together. Hold keeps them down while your finger stays on it. Repeats, timers, recordings and key sequences are not available.')}
       </span>
     </form>
   );
