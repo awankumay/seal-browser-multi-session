@@ -73,7 +73,21 @@ should be added. Diagnostic routines are disabled by default and never interact 
 the game UI. Chromium keeps Playwright's `--enable-automation` flag (the
 "controlled by automated test software" bar and `navigator.webdriver=true`) so the
 browser does not hide that it is automation-capable; the game operator can see it.
-Only enable additional automation that the game operator has explicitly permitted.
+
+**Viewer macros (record & replay).** Decided by the project owner on 2026-11-16, without
+a permission from the game operator; the owner accepts the risk under the game's
+rules. The viewer can record the key and mouse events it sends to one session and play
+the recording back. The limits are part of the design and are enforced when stored
+macros are loaded:
+
+- one press plays a recording **once**; there is no loop, repeat count, timer or schedule;
+- it goes only to the session open in the viewer, never to several sessions;
+- recordings are capped (3000 events, 2 minutes) and stored only in that browser;
+- playback can be stopped at any time and releases every key and button it held.
+
+Anything beyond that (looping, auto-click, unattended or scheduled play, input to all
+sessions) is still out of scope. Only add it if the game operator has explicitly
+permitted it.
 
 ## Backups
 Backups contain login cookies: anyone with the archive can impersonate the logged-in

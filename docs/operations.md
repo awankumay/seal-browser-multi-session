@@ -159,6 +159,20 @@ through the same noVNC connection as the normal keyboard.
 - A button has no repeat, timer, key sequence or "send to all sessions". Entries with such fields are
   dropped when the list is loaded.
 
+## Viewer macros (Rekam & Putar Ulang)
+
+The Tombol Pintas row also holds macros. **● Rekam** starts recording everything the viewer sends
+to this session (mouse or trackpad movement and clicks, keyboard keys, shortcut buttons) with its
+timing; **■ Selesai** stops, then give it a name and **Simpan**. A **▶ name** button plays the
+recording back **once** at the recorded speed; while it plays the button shows **■ Stop**.
+
+- Playback goes only to the session open in the viewer, at the same screen positions. Keep the game
+  window in the same place and size as when recording.
+- Limits: 12 macros, 3000 events or 2 minutes per recording. There is no loop, timer or "play on all
+  sessions" (see [security.md](security.md#automation-policy)).
+- Macros are stored in this browser only. **Edit** removes them.
+- Using macros may be against the game's rules; that is the owner's decision.
+
 ## Browser modes
 Each session has a browser mode (Session settings; default from `BROWSER_MODE`):
 

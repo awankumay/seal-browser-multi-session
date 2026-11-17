@@ -270,6 +270,12 @@ body.trackpad-on #noVNC_mouse_capture_elem { pointer-events: none !important; }
 .hotkey-armed { background: rgba(239, 68, 68, 0.2); }
 .hotkey-hold { border-bottom-color: var(--primary-2); }
 .hotkey-held { background: var(--primary-2); color: var(--on-primary); }
+.hotkey-macro { border-color: rgba(124, 179, 240, 0.45); }
+.hotkey-playing { background: rgba(124, 179, 240, 0.2); }
+.hotkey-record { color: #fca5a5; border-style: dashed; }
+.hotkey-recording { background: rgba(239, 68, 68, 0.25); border-color: var(--danger); color: #fecaca; }
+.macro-name { display: flex; gap: 6px; align-items: center; flex: 0 0 auto; }
+.macro-name input { width: 130px; min-height: 40px; }
 .hotkey-edit { border-style: dashed; color: var(--muted); }
 .hotkey-edit[aria-pressed='true'] { color: var(--text); border-color: var(--primary); }
 .hotkeys-status { min-height: 1.2em; }

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { DEFAULT_HOTKEYS, HeldKeys, MAIN_KEYS, MAX_HOTKEYS, MODIFIERS, comboText, makeHotkey, parseHotkeys, sendHotkey, type Hotkey, type KeySink, type Modifier } from '../hotkeys';
+import type RFB from '@novnc/novnc';
+import { DEFAULT_HOTKEYS, HeldKeys, MAIN_KEYS, MAX_HOTKEYS, MODIFIERS, comboText, makeHotkey, parseHotkeys, sendHotkey, type Hotkey, type Modifier } from '../hotkeys';
+import { MacroButtons } from './MacroButtons';
 
 const STORAGE_KEY = 'msb.viewer.hotkeys';
 const SECOND_PRESS_MS = 2000;
@@ -30,7 +32,7 @@ function save(list: Hotkey[]) {
  * repeat, timer, sequence, recording or "send to all sessions" (see
  * docs/security.md, "Automation policy").
  */
-export function HotkeyBar({ getRfb, sessionLabel, disabled }: { getRfb: () => KeySink | null; sessionLabel: string; disabled: boolean }) {
+export function HotkeyBar({ getRfb, sessionLabel, disabled }: { getRfb: () => RFB | null; sessionLabel: string; disabled: boolean }) {
   const [list, setList] = useState<Hotkey[]>(load);
   const [editing, setEditing] = useState(false);
   const [armed, setArmed] = useState<string | null>(null);
@@ -129,6 +131,7 @@ export function HotkeyBar({ getRfb, sessionLabel, disabled }: { getRfb: () => Ke
             </small>
           </button>
         ))}
+        <MacroButtons getRfb={getRfb} editing={editing} disabled={disabled} sessionLabel={sessionLabel} onStatus={setStatus} />
         <button type="button" className="hotkey hotkey-edit" aria-pressed={editing} onClick={() => setEditing((v) => !v)}>
           <span>{editing ? 'Done' : 'Edit'}</span>
         </button>
