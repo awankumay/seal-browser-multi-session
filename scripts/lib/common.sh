@@ -145,6 +145,15 @@ build_image() {
   local engine; engine="$(engine_cmd)" || die "no container engine found"
   local extra=()
   [[ -n "${MSB_BUILD_CA_FILE:-}" ]] && extra+=(--secret "id=npm_ca,src=$MSB_BUILD_CA_FILE")
+  # Extra browsers baked into the image (EXTRA_BROWSERS in .env, e.g. "brave opera").
+  # docker build does not read .env itself, unlike docker compose build.
+  local browsers
+  browsers="${EXTRA_BROWSERS:-$(env_get "$MSB_REPO_DIR/.env" EXTRA_BROWSERS)}"
+  browsers="${browsers//\"/}"; browsers="${browsers//\'/}"
+  if [[ -n "${browsers// /}" ]]; then
+    info "including extra browsers in the image: $browsers"
+    extra+=(--build-arg "EXTRA_BROWSERS=$browsers")
+  fi
   (( $# )) && extra+=("$@")
   (cd "$MSB_REPO_DIR" && run "$engine" build "${extra[@]}" -f deploy/docker/Dockerfile -t localhost/seal-msb:latest .)
 }
