@@ -10,6 +10,8 @@ import { TrackpadPanel } from '../components/TrackpadPanel';
 import { HotkeyBar } from '../components/HotkeyBar';
 import { KeyboardPanel } from '../components/KeyboardPanel';
 import { LivePreview, openRfb } from '../components/LivePreview';
+import { GameConnCard, GameHandle, GameMenu, GamePad, HoldKey, useFullscreen, useMedia, useWakeLock } from '../components/GameControls';
+import { loadGameFlag, saveGameFlag, type GameLayout } from '../gameMode';
 
 type ConnState = 'connecting' | 'connected' | 'disconnected' | 'error';
 
@@ -17,6 +19,23 @@ type Panel = 'trackpad' | 'keyboard' | null;
 const PANEL_KEY = 'msb.viewer.panel';
 const OLD_TRACKPAD_KEY = 'msb.viewer.trackpad';
 const COARSE_POINTER = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+const GAME_LAYOUT: GameLayout = COARSE_POINTER ? 'touch' : 'desk';
+const FS_SUPPORTED = typeof document.documentElement.requestFullscreen === 'function' && document.fullscreenEnabled !== false;
+
+type KeyboardLockNavigator = Navigator & { keyboard?: { lock?: (keys?: string[]) => Promise<void>; unlock?: () => void } };
+
+/** Leave browser full screen and forget game mode for this tab; `popHistory` drops the Back-button entry. */
+function leaveGame(popHistory: boolean) {
+  saveGameFlag(false);
+  (navigator as KeyboardLockNavigator).keyboard?.unlock?.();
+  if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+  if (popHistory && (window.history.state as { msbGame?: boolean } | null)?.msbGame) window.history.back();
+}
+
+function requestFs() {
+  if (!FS_SUPPORTED || document.fullscreenElement) return;
+  void document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => undefined);
+}
 
 /** The panel under the screen is remembered per device; phones/tablets start with the trackpad. */
 function initialPanel(): Panel {
@@ -131,133 +150,299 @@ export function ViewerPage({ id }: { id: string }) {
     });
   };
 
-  const fullscreen = () => {
-    const el = document.documentElement;
-    if (document.fullscreenElement) void document.exitFullscreen();
-    else void el.requestFullscreen?.().catch(() => undefined);
+  // ---- full-screen game mode: only the game, small controls around it ----
+  const [game, setGame] = useState(loadGameFlag);
+  const [menu, setMenu] = useState(false);
+  const [pins, setPins] = useState(false);
+  const [rightCol, setRightCol] = useState<HTMLDivElement | null>(null);
+  const [fsHint, setFsHint] = useState(false);
+  const isFs = useFullscreen();
+  const landscape = useMedia('(orientation: landscape)');
+  const wasFs = useRef(false);
+  useWakeLock(game);
+
+  const enterGame = () => {
+    saveGameFlag(true);
+    setGame(true);
+    setMenu(false);
+    requestFs();
+  };
+  const exitGame = () => {
+    leaveGame(true);
+    setGame(false);
+    setMenu(false);
   };
 
-  return (
-    <div className="viewer">
-      <div className="viewer-bar">
-        <button type="button" className="btn btn-small" onClick={() => navigate(`/sessions/${encodeURIComponent(id)}`)}>
-          ← Back
-        </button>
-        <nav className="viewer-tabs" aria-label="Sessions">
-          {all.map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              className="viewer-tab"
-              aria-current={s.id === id ? 'page' : undefined}
-              disabled={s.state !== 'RUNNING' && s.id !== id}
-              title={s.state === 'RUNNING' ? s.label : `${s.label} is ${s.state.toLowerCase()}`}
-              onClick={() => s.id !== id && navigate(`/viewer/${encodeURIComponent(s.id)}`)}
-            >
-              <span className="tile-id-sm">{sessionInitials(s.id)}</span>
-              <span className="hide-sm">{s.label}</span>
-            </button>
-          ))}
-        </nav>
-        {current && <StatusBadge state={current.state} />}
-        <span className={`conn conn-${conn}`}>{conn}</span>
-        <div className="viewer-tools">
-          <button
-            type="button"
-            className={`btn btn-small${panel === 'trackpad' ? ' btn-primary' : ''}`}
-            aria-pressed={panel === 'trackpad'}
-            onClick={() => togglePanel('trackpad')}
-            title="Kontrol mouse lewat trackpad (untuk HP)"
-          >
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-              <rect x="2" y="2" width="12" height="9" rx="1.5" />
-              <path d="M2 13.5h12" />
-            </svg>
-            Trackpad
-          </button>
-          <button
-            type="button"
-            className={`btn btn-small${panel === 'keyboard' ? ' btn-primary' : ''}`}
-            aria-pressed={panel === 'keyboard'}
-            onClick={() => togglePanel('keyboard')}
-            title="Keyboard di layar: Spasi, tahan tombol, Ctrl/Alt/Shift"
-          >
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-              <rect x="1.5" y="4" width="13" height="8" rx="1" />
-              <path d="M4 7h1M7 7h1M10 7h1M5 9.5h6" />
-            </svg>
-            Keyboard
-          </button>
-          <button
-            type="button"
-            className={`btn btn-small${prefs.hotkeys ? ' btn-primary' : ''}`}
-            aria-pressed={prefs.hotkeys}
-            title="Tombol berlabel untuk kombinasi seperti Ctrl+V atau Alt+1"
-            onClick={() => setPrefs({ hotkeys: !prefs.hotkeys })}
-          >
-            Tombol Pintas
-          </button>
-          <button type="button" className="btn btn-small" onClick={() => setScale((v) => !v)}>
-            {scale ? '1:1' : 'Fit'}
-          </button>
-          <button type="button" className="btn btn-small hide-sm" onClick={fullscreen}>
-            Fullscreen
-          </button>
-          {wide && others.length > 0 && (
-            <button type="button" className="btn btn-small" aria-pressed={prefs.rail} onClick={() => setPrefs({ rail: !prefs.rail })}>
-              Other sessions
-            </button>
-          )}
-          {conn !== 'connected' && conn !== 'connecting' && (
-            <button type="button" className="btn btn-small btn-primary" onClick={() => {
-                setConn('connecting');
-                setMessage(null);
-                setAttempt((a) => a + 1);
-              }}>
-              Reconnect
-            </button>
-          )}
-        </div>
+  // Back button / back gesture leaves game mode instead of the viewer.
+  useEffect(() => {
+    if (!game) return;
+    if (!(window.history.state as { msbGame?: boolean } | null)?.msbGame) window.history.pushState({ msbGame: true }, '');
+    const onPop = () => {
+      if ((window.history.state as { msbGame?: boolean } | null)?.msbGame) return;
+      leaveGame(false);
+      setGame(false);
+      setMenu(false);
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [game]);
+
+  // Desktop: Esc reaches the game (hold Esc to leave full screen, Chrome/Edge) and
+  // leaving browser full screen leaves game mode. Phones stay in game mode and offer to go back.
+  useEffect(() => {
+    if (!game) return;
+    let hintTimer: ReturnType<typeof setTimeout> | undefined;
+    const sync = () => {
+      if (document.fullscreenElement) {
+        wasFs.current = true;
+        setFsHint(false);
+        if (GAME_LAYOUT === 'desk') void (navigator as KeyboardLockNavigator).keyboard?.lock?.(['Escape'])?.catch(() => undefined);
+        return;
+      }
+      if (!wasFs.current) return;
+      wasFs.current = false;
+      if (GAME_LAYOUT === 'desk') {
+        leaveGame(true);
+        setGame(false);
+        setMenu(false);
+        return;
+      }
+      setFsHint(true);
+      clearTimeout(hintTimer);
+      hintTimer = setTimeout(() => setFsHint(false), 6000);
+    };
+    wasFs.current = !!document.fullscreenElement;
+    if (wasFs.current) sync();
+    document.addEventListener('fullscreenchange', sync);
+    return () => {
+      clearTimeout(hintTimer);
+      document.removeEventListener('fullscreenchange', sync);
+    };
+  }, [game]);
+
+  const switchSession = (sid: string) => navigate(`/viewer/${encodeURIComponent(sid)}`, { replace: game });
+  const touch = GAME_LAYOUT === 'touch';
+  const sideCols = game && touch && landscape;
+  const gamePanel: Panel = game && touch && !landscape ? (panel ?? 'trackpad') : panel;
+  const menuEl = (
+    <GameMenu
+      sessions={all.length ? all : current ? [current] : []}
+      currentId={id}
+      onSession={(sid) => {
+        setMenu(false);
+        switchSession(sid);
+      }}
+      scale={scale}
+      onScale={() => setScale((v) => !v)}
+      pins={touch && !landscape ? undefined : { on: pins, toggle: () => setPins((v) => !v) }}
+      fullscreen={{ supported: FS_SUPPORTED, on: isFs, enter: requestFs }}
+      onExit={exitGame}
+    />
+  );
+  const reconnect = () => {
+    setConn('connecting');
+    setMessage(null);
+    setAttempt((a) => a + 1);
+  };
+  const lost = conn !== 'connected' && conn !== 'connecting';
+  const hotkeys = (compact: boolean) => <HotkeyBar getRfb={getRfb} sessionLabel={current?.label ?? id} disabled={conn !== 'connected'} compact={compact} />;
+
+  const stage = (
+    <div ref={stageRef} className="viewer-stage">
+      <div ref={screenRef} className="viewer-screen" data-testid="viewer-screen" />
+      <div ref={cursorRef} className="tp-cursor" hidden aria-hidden="true">
+        <svg width="18" height="24" viewBox="0 0 18 24">
+          <path d="M1 1 L1 19 L6 14.5 L9.5 22.5 L13 21 L9.5 13.5 L16 13.5 Z" fill="#fff" stroke="#000" strokeWidth="1.3" strokeLinejoin="round" />
+        </svg>
       </div>
-      {message && <div className={`alert ${conn === 'error' ? 'alert-error' : 'alert-warn'} viewer-msg`}>{message}</div>}
-      <div className="viewer-row">
-      <div className={`viewer-body${panel ? ' with-panel' : ''}`}>
-        <div ref={stageRef} className="viewer-stage">
-          <div ref={screenRef} className="viewer-screen" data-testid="viewer-screen" />
-          <div ref={cursorRef} className="tp-cursor" hidden aria-hidden="true">
-            <svg width="18" height="24" viewBox="0 0 18 24">
-              <path d="M1 1 L1 19 L6 14.5 L9.5 22.5 L13 21 L9.5 13.5 L16 13.5 Z" fill="#fff" stroke="#000" strokeWidth="1.3" strokeLinejoin="round" />
-            </svg>
-          </div>
-        </div>
-        {panel === 'trackpad' && conn === 'connected' && <TrackpadPanel key={`${id}-${attempt}`} stageRef={stageRef} cursorRef={cursorRef} />}
-        {panel === 'keyboard' && conn === 'connected' && <KeyboardPanel key={`${id}-${attempt}`} getRfb={getRfb} />}
-      </div>
-      {showRail && (
-        <aside className="viewer-rail" aria-label="Other running sessions">
-          <div className="rail-head">
-            <h2 className="muted small">Other sessions</h2>
-            <button type="button" className="btn btn-small" aria-pressed={!prefs.railLive} onClick={() => setPrefs({ railLive: !prefs.railLive })}>
-              {prefs.railLive ? '⏸ Pause previews' : '▶ Live previews'}
-            </button>
-          </div>
-          {others.map((s) => (
-            <div key={s.id} className="rail-item">
-              <button type="button" className="rail-item-head" onClick={() => navigate(`/viewer/${encodeURIComponent(s.id)}`)}>
-                <span className="tile-id-sm">{sessionInitials(s.id)}</span>
-                <span className="truncate">Switch to {s.label}</span>
-              </button>
-              {railStreams ? (
-                <LivePreview id={s.id} quality="low" />
-              ) : (
-                <div className="rail-paused">Preview paused. The browser keeps running.</div>
-              )}
-            </div>
-          ))}
-        </aside>
+      {game && sideCols && panel === 'trackpad' && conn === 'connected' && (
+        <GamePad key={`${id}-${attempt}`} stageRef={stageRef} cursorRef={cursorRef} buttonsIn={rightCol} />
       )}
+      {game && !touch && (
+        <GameHandle open={menu} onToggle={() => setMenu((v) => !v)} alert={lost}>
+          {menuEl}
+        </GameHandle>
+      )}
+      {game && (pins || (sideCols && panel === 'keyboard')) && (!touch || landscape) && (
+        <div className="game-float">
+          {sideCols && panel === 'keyboard' && conn === 'connected' && <KeyboardPanel key={`${id}-${attempt}`} getRfb={getRfb} />}
+          {pins && hotkeys(true)}
+        </div>
+      )}
+      {game && fsHint && (
+        <button type="button" className="game-toast game-toast-btn" onClick={requestFs}>
+          ⛶ Ketuk untuk layar penuh lagi
+        </button>
+      )}
+      {game && <GameConnCard conn={conn} message={message} onReconnect={reconnect} onExit={exitGame} />}
+    </div>
+  );
+
+  // One tree for both modes: the stage element (and the noVNC canvas inside it) must survive the switch.
+  return (
+    <div
+      className={game ? `viewer viewer-game game-${GAME_LAYOUT}${sideCols ? ' game-landscape' : ''}` : 'viewer'}
+      data-testid={game ? 'game-mode' : undefined}
+    >
+      {!game && (
+        <div className="viewer-bar">
+          <button type="button" className="btn btn-small" onClick={() => navigate(`/sessions/${encodeURIComponent(id)}`)}>
+            ← Back
+          </button>
+          <nav className="viewer-tabs" aria-label="Sessions">
+            {all.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                className="viewer-tab"
+                aria-current={s.id === id ? 'page' : undefined}
+                disabled={s.state !== 'RUNNING' && s.id !== id}
+                title={s.state === 'RUNNING' ? s.label : `${s.label} is ${s.state.toLowerCase()}`}
+                onClick={() => s.id !== id && switchSession(s.id)}
+              >
+                <span className="tile-id-sm">{sessionInitials(s.id)}</span>
+                <span className="hide-sm">{s.label}</span>
+              </button>
+            ))}
+          </nav>
+          {current && <StatusBadge state={current.state} />}
+          <span className={`conn conn-${conn}`}>{conn}</span>
+          <div className="viewer-tools">
+            <button
+              type="button"
+              className={`btn btn-small${panel === 'trackpad' ? ' btn-primary' : ''}`}
+              aria-pressed={panel === 'trackpad'}
+              onClick={() => togglePanel('trackpad')}
+              title="Kontrol mouse lewat trackpad (untuk HP)"
+            >
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                <rect x="2" y="2" width="12" height="9" rx="1.5" />
+                <path d="M2 13.5h12" />
+              </svg>
+              Trackpad
+            </button>
+            <button
+              type="button"
+              className={`btn btn-small${panel === 'keyboard' ? ' btn-primary' : ''}`}
+              aria-pressed={panel === 'keyboard'}
+              onClick={() => togglePanel('keyboard')}
+              title="Keyboard di layar: Spasi, tahan tombol, Ctrl/Alt/Shift"
+            >
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                <rect x="1.5" y="4" width="13" height="8" rx="1" />
+                <path d="M4 7h1M7 7h1M10 7h1M5 9.5h6" />
+              </svg>
+              Keyboard
+            </button>
+            <button
+              type="button"
+              className={`btn btn-small${prefs.hotkeys ? ' btn-primary' : ''}`}
+              aria-pressed={prefs.hotkeys}
+              title="Tombol berlabel untuk kombinasi seperti Ctrl+V atau Alt+1"
+              onClick={() => setPrefs({ hotkeys: !prefs.hotkeys })}
+            >
+              Tombol Pintas
+            </button>
+            <button type="button" className="btn btn-small" onClick={() => setScale((v) => !v)}>
+              {scale ? '1:1' : 'Fit'}
+            </button>
+            <button type="button" className="btn btn-small" onClick={enterGame} title="Hanya game di layar, tanpa menu">
+              ⛶ Layar Penuh
+            </button>
+            {wide && others.length > 0 && (
+              <button type="button" className="btn btn-small" aria-pressed={prefs.rail} onClick={() => setPrefs({ rail: !prefs.rail })}>
+                Other sessions
+              </button>
+            )}
+            {lost && (
+              <button type="button" className="btn btn-small btn-primary" onClick={reconnect}>
+                Reconnect
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+      {!game && message && <div className={`alert ${conn === 'error' ? 'alert-error' : 'alert-warn'} viewer-msg`}>{message}</div>}
+      <div className="viewer-row">
+        {sideCols && (
+          <div className="game-col game-col-left">
+            <button type="button" className="game-btn" aria-label="Menu" aria-expanded={menu} onClick={() => setMenu((v) => !v)}>
+              ⋯{lost && <span className="game-dot" aria-label="Koneksi terputus" />}
+            </button>
+            <button type="button" className="game-btn" aria-pressed={pins} onClick={() => setPins((v) => !v)}>
+              Pintas
+            </button>
+            <span className="game-col-gap" />
+            <button type="button" className="game-btn" aria-pressed={panel === 'keyboard'} aria-label="Keyboard" onClick={() => togglePanel('keyboard')}>
+              ⌨
+            </button>
+          </div>
+        )}
+        <div className={`viewer-body${!game && panel ? ' with-panel' : ''}`}>
+          {stage}
+          {!game && panel === 'trackpad' && conn === 'connected' && <TrackpadPanel key={`${id}-${attempt}`} stageRef={stageRef} cursorRef={cursorRef} />}
+          {!game && panel === 'keyboard' && conn === 'connected' && <KeyboardPanel key={`${id}-${attempt}`} getRfb={getRfb} />}
+          {game && touch && !landscape && (
+            <div className="game-dock">
+              <div className="game-dock-row">
+                <button type="button" className="game-btn game-btn-sq" aria-label="Menu" aria-expanded={menu} onClick={() => setMenu((v) => !v)}>
+                  ⋯{lost && <span className="game-dot" aria-label="Koneksi terputus" />}
+                </button>
+                {hotkeys(true)}
+              </div>
+              <div className="game-dock-panel">
+                {conn === 'connected' &&
+                  (gamePanel === 'keyboard' ? (
+                    <KeyboardPanel key={`${id}-${attempt}`} getRfb={getRfb} />
+                  ) : (
+                    <TrackpadPanel key={`${id}-${attempt}`} stageRef={stageRef} cursorRef={cursorRef} />
+                  ))}
+              </div>
+              <div className="game-dock-row">
+                <HoldKey getRfb={getRfb} keyName="Space" label="Spasi" className="game-btn game-btn-wide" />
+                <button type="button" className="game-btn" onClick={() => togglePanel(gamePanel === 'keyboard' ? 'trackpad' : 'keyboard')}>
+                  {gamePanel === 'keyboard' ? 'Trackpad' : '⌨ ABC'}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+        {sideCols && (
+          <div className="game-col game-col-right">
+            <button type="button" className="game-btn" aria-pressed={panel === 'trackpad'} title="Layar game jadi trackpad" onClick={() => togglePanel('trackpad')}>
+              ✥ Pad
+            </button>
+            <div ref={setRightCol} className="game-col-mouse" />
+            <span className="game-col-gap" />
+            <HoldKey getRfb={getRfb} keyName="Space" label="Spasi" className="game-btn game-btn-big" />
+          </div>
+        )}
+        {!game && showRail && (
+          <aside className="viewer-rail" aria-label="Other running sessions">
+            <div className="rail-head">
+              <h2 className="muted small">Other sessions</h2>
+              <button type="button" className="btn btn-small" aria-pressed={!prefs.railLive} onClick={() => setPrefs({ railLive: !prefs.railLive })}>
+                {prefs.railLive ? '⏸ Pause previews' : '▶ Live previews'}
+              </button>
+            </div>
+            {others.map((s) => (
+              <div key={s.id} className="rail-item">
+                <button type="button" className="rail-item-head" onClick={() => navigate(`/viewer/${encodeURIComponent(s.id)}`)}>
+                  <span className="tile-id-sm">{sessionInitials(s.id)}</span>
+                  <span className="truncate">Switch to {s.label}</span>
+                </button>
+                {railStreams ? <LivePreview id={s.id} quality="low" /> : <div className="rail-paused">Preview paused. The browser keeps running.</div>}
+              </div>
+            ))}
+          </aside>
+        )}
       </div>
-      {prefs.hotkeys && <HotkeyBar getRfb={getRfb} sessionLabel={current?.label ?? id} disabled={conn !== 'connected'} />}
+      {!game && prefs.hotkeys && hotkeys(false)}
+      {game && touch && menu && (
+        <div className="game-backdrop" onClick={(e) => e.target === e.currentTarget && setMenu(false)}>
+          <div className="game-pop">{menuEl}</div>
+        </div>
+      )}
     </div>
   );
 }

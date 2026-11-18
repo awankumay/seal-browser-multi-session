@@ -173,6 +173,30 @@ recording back **once** at the recorded speed; while it plays the button shows *
 - Macros are stored in this browser only. **Edit** removes them.
 - Using macros may be against the game's rules; that is the owner's decision.
 
+## Full-screen game mode (Layar Penuh)
+
+**⛶ Layar Penuh** in the viewer toolbar (also on phones) hides the toolbar, the side previews and
+the dashboard chrome so the screen shows only the game. The browser goes full screen where it can.
+
+- **Phone, portrait:** the game sits at the top. Below it: **⋯** (menu) and the Tombol Pintas row,
+  the trackpad with Klik Kiri / Klik Kanan (or the keyboard: **⌨ ABC** / **Trackpad** switches),
+  and a **Spasi** button that stays down while held.
+- **Phone, landscape:** buttons sit in the black bars left and right of the 16:9 picture. Left:
+  **⋯**, **Pintas**, **⌨**. Right: **✥ Pad** (the game picture becomes the trackpad, Klik Kiri /
+  Klik Kanan appear), **Spasi**. With ✥ Pad off, a tap on the game clicks where it lands.
+- **Desktop:** mouse and keyboard go straight to the game. One faint round button (bright on hover)
+  opens the menu; drag it to the left or right edge, the spot is remembered per browser.
+- The menu (**⋯** or the round button) has the session chips, Tombol Pintas & macro, Fit / 1:1 and
+  **Keluar layar penuh**.
+- Leaving: the menu, the phone's **Back** button, or on desktop **hold Esc** (Chrome/Edge; a short
+  Esc press still reaches the game). In Firefox Esc leaves full screen at once.
+- If the phone drops browser full screen (notification, app switch), game mode stays and offers
+  **⛶ Ketuk untuk layar penuh lagi**. iPhone Safari has no full screen for web pages; game mode
+  there still hides the dashboard but the address bar stays.
+- A lost connection shows a card over the game with **Sambungkan lagi** and **Keluar**.
+- The phone screen is kept on (Wake Lock) while in game mode. Game mode is remembered for the tab, so
+  switching sessions keeps it. Closing the Tombol Pintas row stops a macro that is playing.
+
 ## Browser modes
 Each session has a browser mode (Session settings; default from `BROWSER_MODE`):
 

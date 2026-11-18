@@ -32,7 +32,18 @@ function save(list: Hotkey[]) {
  * repeat, timer, sequence, recording or "send to all sessions" (see
  * docs/security.md, "Automation policy").
  */
-export function HotkeyBar({ getRfb, sessionLabel, disabled }: { getRfb: () => RFB | null; sessionLabel: string; disabled: boolean }) {
+export function HotkeyBar({
+  getRfb,
+  sessionLabel,
+  disabled,
+  compact = false,
+}: {
+  getRfb: () => RFB | null;
+  sessionLabel: string;
+  disabled: boolean;
+  /** Game mode: buttons only, no status line and no editing. */
+  compact?: boolean;
+}) {
   const [list, setList] = useState<Hotkey[]>(load);
   const [editing, setEditing] = useState(false);
   const [armed, setArmed] = useState<string | null>(null);
@@ -95,7 +106,7 @@ export function HotkeyBar({ getRfb, sessionLabel, disabled }: { getRfb: () => RF
   );
 
   return (
-    <div className="hotkeys" role="toolbar" aria-label="Tombol Pintas">
+    <div className={`hotkeys${compact ? ' hotkeys-compact' : ''}`} role="toolbar" aria-label="Tombol Pintas">
       <div className="hotkeys-row">
         {list.map((h) => (
           <button
@@ -132,11 +143,17 @@ export function HotkeyBar({ getRfb, sessionLabel, disabled }: { getRfb: () => RF
           </button>
         ))}
         <MacroButtons getRfb={getRfb} editing={editing} disabled={disabled} sessionLabel={sessionLabel} onStatus={setStatus} />
-        <button type="button" className="hotkey hotkey-edit" aria-pressed={editing} onClick={() => setEditing((v) => !v)}>
-          <span>{editing ? 'Done' : 'Edit'}</span>
-        </button>
+        {!compact && (
+          <button type="button" className="hotkey hotkey-edit" aria-pressed={editing} onClick={() => setEditing((v) => !v)}>
+            <span>{editing ? 'Done' : 'Edit'}</span>
+          </button>
+        )}
       </div>
-      {editing ? (
+      {compact ? (
+        <span className="sr-only" aria-live="polite">
+          {status}
+        </span>
+      ) : editing ? (
         <HotkeyForm
           full={list.length >= MAX_HOTKEYS}
           onAdd={(h) => update([...list, h])}
