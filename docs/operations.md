@@ -178,12 +178,19 @@ recording back **once** at the recorded speed; while it plays the button shows *
 **⛶ Layar Penuh** in the viewer toolbar (also on phones) hides the toolbar, the side previews and
 the dashboard chrome so the screen shows only the game. The browser goes full screen where it can.
 
+- **Phones: Sentuh langsung (default).** The finger is the mouse: touching the game presses the
+  left button right there, dragging moves with it held, lifting releases it, with no delay or dead
+  zone. Use this with the game's own mobile controls (its on-screen trackpad / joystick). VNC
+  carries one pointer, so a second finger at the same time is ignored.
 - **Phone, portrait:** the game sits at the top. Below it: **⋯** (menu) and the Tombol Pintas row,
-  the trackpad with Klik Kiri / Klik Kanan (or the keyboard: **⌨ ABC** / **Trackpad** switches),
-  and a **Spasi** button that stays down while held.
-- **Phone, landscape:** buttons sit in the black bars left and right of the 16:9 picture. Left:
-  **⋯**, **Pintas**, **⌨**. Right: **✥ Pad** (the game picture becomes the trackpad, Klik Kiri /
-  Klik Kanan appear), **Spasi**. With ✥ Pad off, a tap on the game clicks where it lands.
+  then **Spasi** (stays down while held) and **Sentuh / Trackpad / ⌨**. Trackpad shows the
+  dashboard trackpad with Klik Kiri / Klik Kanan; ⌨ shows the keyboard (touch on the game stays direct).
+- **Phone, landscape:** the game uses the full height; small translucent buttons float at the side
+  edges. Left: **⋯**, **Pintas**, **⌨**. Right: **✥ Pad** (the game picture becomes the dashboard
+  trackpad, Klik Kiri / Klik Kanan appear) and **Spasi**.
+- **iPhone:** Safari has no full screen for web pages, so its bars stay. Add the dashboard to the home
+  screen (Share → Add to Home Screen) and open it from the icon: it then runs without Safari's bars
+  (log in once more there). The game menu shows this hint on iPhone.
 - **Desktop:** mouse and keyboard go straight to the game. One faint round button (bright on hover)
   opens the menu; drag it to the left or right edge, the spot is remembered per browser.
 - The menu (**⋯** or the round button) has the session chips, Tombol Pintas & macro, Fit / 1:1 and
@@ -191,8 +198,7 @@ the dashboard chrome so the screen shows only the game. The browser goes full sc
 - Leaving: the menu, the phone's **Back** button, or on desktop **hold Esc** (Chrome/Edge; a short
   Esc press still reaches the game). In Firefox Esc leaves full screen at once.
 - If the phone drops browser full screen (notification, app switch), game mode stays and offers
-  **⛶ Ketuk untuk layar penuh lagi**. iPhone Safari has no full screen for web pages; game mode
-  there still hides the dashboard but the address bar stays.
+  **⛶ Ketuk untuk layar penuh lagi**.
 - A lost connection shows a card over the game with **Sambungkan lagi** and **Keluar**.
 - The phone screen is kept on (Wake Lock) while in game mode. Game mode is remembered for the tab, so
   switching sessions keeps it. Closing the Tombol Pintas row stops a macro that is playing.

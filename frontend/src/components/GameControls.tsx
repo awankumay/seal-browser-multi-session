@@ -187,6 +187,12 @@ export function GameMenu({ sessions, currentId, onSession, scale, onScale, pins,
           ⛶ Layar penuh browser
         </button>
       )}
+      {IOS && !STANDALONE && (
+        <p className="game-menu-tip">
+          iPhone: Safari tidak punya layar penuh untuk halaman web. Ketuk <b>Bagikan</b> → <b>Tambahkan ke Layar Utama</b>, lalu buka dashboard
+          dari ikon itu agar bar Safari hilang (login sekali lagi).
+        </p>
+      )}
       <button type="button" className="game-btn game-btn-exit" role="menuitem" onClick={onExit}>
         Keluar layar penuh
       </button>
@@ -315,3 +321,58 @@ export function GameConnCard({ conn, message, onReconnect, onExit }: { conn: str
     </div>
   );
 }
+
+/**
+ * "Sentuh langsung": the finger is the mouse. Touching the game presses the
+ * left button right there, dragging moves with the button held, lifting
+ * releases it. Unlike noVNC's own touch handling there is no 50 px dead zone
+ * before a drag starts, so the game's own on-screen trackpad / joystick
+ * follows the finger. VNC carries a single pointer: a second finger is ignored.
+ */
+export function DirectTouchLayer({ stageRef }: { stageRef: RefObject<HTMLDivElement | null> }) {
+  const active = useRef<number | null>(null);
+
+  useEffect(() => {
+    document.body.classList.add('trackpad-on');
+    return () => document.body.classList.remove('trackpad-on');
+  }, []);
+
+  const send = (type: 'mousedown' | 'mousemove' | 'mouseup', clientX: number, clientY: number, buttons: number) => {
+    const canvas = stageRef.current?.querySelector('canvas');
+    if (!canvas) return;
+    canvas.dispatchEvent(new MouseEvent(type, { clientX, clientY, button: 0, buttons, bubbles: true, cancelable: true, view: window }));
+  };
+  const end = (e: { pointerId: number; clientX: number; clientY: number }) => {
+    if (active.current !== e.pointerId) return;
+    active.current = null;
+    send('mouseup', e.clientX, e.clientY, 0);
+  };
+
+  return (
+    <div
+      className="game-direct"
+      data-testid="direct-touch"
+      aria-label="Sentuh langsung: sentuh dan geser di layar game"
+      onPointerDown={(e) => {
+        e.preventDefault();
+        if (active.current !== null) return;
+        active.current = e.pointerId;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        send('mousemove', e.clientX, e.clientY, 0);
+        send('mousedown', e.clientX, e.clientY, 1);
+      }}
+      onPointerMove={(e) => active.current === e.pointerId && send('mousemove', e.clientX, e.clientY, 1)}
+      onPointerUp={end}
+      onPointerCancel={end}
+      onLostPointerCapture={end}
+      onContextMenu={(e) => e.preventDefault()}
+    />
+  );
+}
+
+/** iPhone/iPad Safari: no full screen for web pages; "Tambahkan ke Layar Utama" opens the dashboard without Safari's bars. */
+export const IOS =
+  /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && (navigator.maxTouchPoints ?? 0) > 1);
+export const STANDALONE =
+  (navigator as Navigator & { standalone?: boolean }).standalone === true ||
+  (window.matchMedia?.('(display-mode: fullscreen), (display-mode: standalone)').matches ?? false);

@@ -587,21 +587,31 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
     await p.getByRole('button', { name: '⛶ Layar Penuh' }).click();
     await p.getByTestId('game-mode').waitFor();
 
-    // portrait: trackpad, Klik and Spasi sit under the game, nothing covers it
+    // portrait: direct touch by default, the finger on the game is the mouse
+    await p.getByTestId('direct-touch').waitFor();
+    await p.waitForTimeout(800);
+    const screenBox = await p.getByTestId('viewer-screen').boundingBox();
+    const tBefore = await title();
+    await p.touchscreen.tap(screenBox.x + screenBox.width * 0.3, screenBox.y + screenBox.height * 0.7);
+    await waitUntil(async () => (await title()).startsWith('clicked:') && (await title()) !== tBefore, 15_000, 'direct touch did not click A');
+    await p.screenshot({ path: path.join(shots, '19a-game-phone-portrait-direct.png') });
+
+    // Trackpad on request: it sits under the game, nothing covers the game
+    await p.getByRole('button', { name: 'Trackpad', exact: true }).tap();
     const pad = p.getByTestId('trackpad-surface');
     await pad.waitFor();
-    await p.waitForTimeout(800);
+    assert.equal(await p.getByTestId('direct-touch').count(), 0, 'direct touch stayed on with the trackpad');
     const padBox = await pad.boundingBox();
-    const screenBox = await p.getByTestId('viewer-screen').boundingBox();
     assert.ok(padBox.y >= screenBox.y + screenBox.height - 1, 'the trackpad overlaps the game');
     await p.touchscreen.tap(padBox.x + padBox.width / 2, padBox.y + padBox.height / 2);
     await waitUntil(async () => (await title()).startsWith('clicked:'), 15_000, 'trackpad tap in game mode did not reach A');
-    await p.getByRole('button', { name: '⌨ ABC' }).tap();
+    await p.getByRole('button', { name: 'Keyboard', exact: true }).tap();
     await p.getByTestId('keyboard').getByRole('button', { name: 'q', exact: true }).tap();
     await p.getByRole('button', { name: 'Spasi' }).tap();
     await p.getByTestId('keyboard').getByRole('button', { name: 'w', exact: true }).tap();
     await waitUntil(async () => (await title()).endsWith('q w'), 15_000, `keyboard / Spasi in game mode did not reach A (title ${await title()})`);
     await p.screenshot({ path: path.join(shots, '19-game-phone-portrait.png') });
+    await p.getByRole('button', { name: 'Sentuh', exact: true }).tap();
 
     // leaving browser full screen (notification, app switch) keeps game mode on a phone
     await p.evaluate(() => document.fullscreenElement && document.exitFullscreen());
@@ -610,16 +620,46 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
 
     // landscape: buttons move into the black bars beside the picture
     await p.setViewportSize({ width: 915, height: 412 });
-    await p.locator('.game-col-right').waitFor();
+    await p.locator('.game-rail-right').waitFor();
     await p.getByRole('button', { name: '✥ Pad' }).waitFor();
-    await p.waitForTimeout(500);
+    await p.waitForTimeout(800);
+    // the picture uses the full height; the buttons float at the edges instead of shrinking it
+    const land = await p.getByTestId('viewer-screen').locator('canvas').boundingBox();
+    assert.ok(land.height >= 412 - 2, `game picture is not full height in landscape (${land.height})`);
     await p.screenshot({ path: path.join(shots, '20-game-phone-landscape.png') });
+    await p.getByRole('button', { name: '✥ Pad' }).tap();
+    await p.getByRole('button', { name: 'Klik Kiri' }).waitFor();
+    await p.screenshot({ path: path.join(shots, '21-game-phone-landscape-pad.png') });
 
     // the phone's Back button leaves game mode and stays on the viewer
     await p.goBack();
     await p.locator('.viewer-bar').waitFor();
     assert.match(p.url(), /\/viewer\/A$/);
     await phone.close();
+  });
+
+  await t.test('game mode on iPhone 15 landscape (Safari size): game fills the height, menu explains Add to Home Screen', async () => {
+    // Chromium with the iPhone 15 landscape viewport (Safari bars included) and user agent; not real Safari.
+    const iphone = await browser.newContext({ ...devices['iPhone 15 landscape'], defaultBrowserType: undefined });
+    const p = await iphone.newPage();
+    await p.goto(BASE);
+    await p.getByLabel('Username').fill('admin');
+    await p.getByLabel('Password').fill(PASSWORD);
+    await p.getByRole('button', { name: 'Sign in' }).click();
+    await p.getByRole('heading', { name: 'Sessions', exact: true }).waitFor();
+    await p.goto(`${BASE}/viewer/A`);
+    await p.locator('.conn-connected').waitFor({ timeout: 20_000 });
+    await p.getByRole('button', { name: '⛶ Layar Penuh' }).tap();
+    await p.getByTestId('direct-touch').waitFor();
+    await p.waitForTimeout(800);
+    const vp = p.viewportSize();
+    const box = await p.getByTestId('viewer-screen').locator('canvas').boundingBox();
+    assert.ok(box.height >= vp.height - 2, `game picture is not full height (${box.height} of ${vp.height})`);
+    await p.screenshot({ path: path.join(shots, '22-game-iphone15-landscape.png') });
+    await p.locator('.game-rail-left button[aria-label="Menu"]').tap();
+    await p.getByText('Tambahkan ke Layar Utama', { exact: false }).first().waitFor();
+    await p.screenshot({ path: path.join(shots, '23-game-iphone15-menu.png') });
+    await iphone.close();
   });
 
   await ctx.close();
