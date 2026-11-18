@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { RemoteMouse } from '../remoteMouse';
 import type { MouseButtonName } from '../trackpad';
 
@@ -15,17 +15,11 @@ function loadSpeed(): number {
 }
 
 /**
- * Laptop-style touchpad for phones: the finger moves a cursor drawn over the
- * remote screen instead of clicking where it lands, with Klik Kiri / Klik
- * Kanan buttons below it.
+ * Virtual mouse for one viewer stage: the finger on a trackpad surface moves a
+ * cursor drawn over the remote screen. Used by the trackpad panel and by the
+ * full-screen game mode, which turns the game picture itself into the pad.
  */
-export function TrackpadPanel({
-  stageRef,
-  cursorRef,
-}: {
-  stageRef: RefObject<HTMLDivElement | null>;
-  cursorRef: RefObject<HTMLDivElement | null>;
-}) {
+export function useRemoteMouse(stageRef: RefObject<HTMLDivElement | null>, cursorRef: RefObject<HTMLDivElement | null>) {
   const [speed, setSpeed] = useState(loadSpeed);
   const [held, setHeld] = useState(0);
   const mouseRef = useRef<RemoteMouse | null>(null);
@@ -35,6 +29,7 @@ export function TrackpadPanel({
     const cursor = cursorRef.current;
     if (!stage || !cursor) return;
     const mouse = new RemoteMouse(stage, cursor, setHeld);
+    mouse.speed = speed;
     mouseRef.current = mouse;
     // While noVNC holds a (synthetic) button it shows a full-screen capture layer;
     // let touches through it so the trackpad keeps working during a drag.
@@ -50,6 +45,8 @@ export function TrackpadPanel({
       mouse.dispose();
       mouseRef.current = null;
     };
+    // speed is applied live below
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stageRef, cursorRef]);
 
   useEffect(() => {
@@ -66,32 +63,69 @@ export function TrackpadPanel({
     }
   };
 
+  return { mouseRef, held, speed, cycleSpeed };
+}
+
+/** The touch area: drag = move the cursor, tap = click, two fingers = right click / scroll. */
+export function TrackpadSurface({
+  mouseRef,
+  speed,
+  onSpeed,
+  className = 'trackpad-surface',
+  children,
+}: {
+  mouseRef: RefObject<RemoteMouse | null>;
+  speed: number;
+  onSpeed: () => void;
+  className?: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div
+      className={className}
+      data-testid="trackpad-surface"
+      aria-label="Trackpad: geser untuk menggerakkan kursor, ketuk untuk klik"
+      onPointerDown={(e) => {
+        e.preventDefault();
+        e.currentTarget.setPointerCapture(e.pointerId);
+        mouseRef.current?.refresh();
+        mouseRef.current?.gestures.down(e.pointerId, e.clientX, e.clientY, e.timeStamp);
+      }}
+      onPointerMove={(e) => mouseRef.current?.gestures.move(e.pointerId, e.clientX, e.clientY, e.timeStamp)}
+      onPointerUp={(e) => mouseRef.current?.gestures.up(e.pointerId, e.timeStamp)}
+      onPointerCancel={(e) => mouseRef.current?.gestures.cancel(e.pointerId)}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      {children}
+      <button type="button" className="trackpad-speed" onPointerDown={(e) => e.stopPropagation()} onClick={onSpeed} title="Kecepatan kursor">
+        {speed}×
+      </button>
+    </div>
+  );
+}
+
+/**
+ * Laptop-style touchpad for phones: the finger moves a cursor drawn over the
+ * remote screen instead of clicking where it lands, with Klik Kiri / Klik
+ * Kanan buttons below it.
+ */
+export function TrackpadPanel({
+  stageRef,
+  cursorRef,
+}: {
+  stageRef: RefObject<HTMLDivElement | null>;
+  cursorRef: RefObject<HTMLDivElement | null>;
+}) {
+  const { mouseRef, held, speed, cycleSpeed } = useRemoteMouse(stageRef, cursorRef);
   return (
     <div className="trackpad" data-testid="trackpad">
-      <div
-        className="trackpad-surface"
-        data-testid="trackpad-surface"
-        aria-label="Trackpad: geser untuk menggerakkan kursor, ketuk untuk klik"
-        onPointerDown={(e) => {
-          e.preventDefault();
-          e.currentTarget.setPointerCapture(e.pointerId);
-          mouseRef.current?.refresh();
-          mouseRef.current?.gestures.down(e.pointerId, e.clientX, e.clientY, e.timeStamp);
-        }}
-        onPointerMove={(e) => mouseRef.current?.gestures.move(e.pointerId, e.clientX, e.clientY, e.timeStamp)}
-        onPointerUp={(e) => mouseRef.current?.gestures.up(e.pointerId, e.timeStamp)}
-        onPointerCancel={(e) => mouseRef.current?.gestures.cancel(e.pointerId)}
-        onContextMenu={(e) => e.preventDefault()}
-      >
+      <TrackpadSurface mouseRef={mouseRef} speed={speed} onSpeed={cycleSpeed}>
         <span className="trackpad-hint">
           Geser = gerak kursor · Ketuk = klik
           <br />2 jari: ketuk = klik kanan, geser = scroll
           <br />Ketuk 2× lalu tahan = drag
         </span>
-        <button type="button" className="trackpad-speed" onPointerDown={(e) => e.stopPropagation()} onClick={cycleSpeed} title="Kecepatan kursor">
-          {speed}×
-        </button>
-      </div>
+      </TrackpadSurface>
       <div className="trackpad-buttons">
         <MouseButton name="left" label="Klik Kiri" held={Boolean(held & 1)} mouseRef={mouseRef} />
         <MouseButton name="right" label="Klik Kanan" held={Boolean(held & 2)} mouseRef={mouseRef} />
@@ -101,21 +135,23 @@ export function TrackpadPanel({
 }
 
 /** Press = button down, release = button up, so it can be held while dragging on the pad. */
-function MouseButton({
+export function MouseButton({
   name,
   label,
   held,
   mouseRef,
+  className = 'btn',
 }: {
   name: MouseButtonName;
   label: string;
   held: boolean;
   mouseRef: RefObject<RemoteMouse | null>;
+  className?: string;
 }) {
   return (
     <button
       type="button"
-      className={`btn${held ? ' held' : ''}`}
+      className={`${className}${held ? ' held' : ''}`}
       onPointerDown={(e) => {
         e.preventDefault();
         e.currentTarget.setPointerCapture(e.pointerId);

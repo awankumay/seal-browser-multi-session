@@ -541,5 +541,86 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
     await page.screenshot({ path: path.join(shots, '17-viewer-macro.png') });
   });
 
+  await t.test('full-screen game mode hides the viewer bar and the game keeps getting input', async () => {
+    await page.goto(`${BASE}/viewer/A`);
+    await page.locator('.conn-connected').waitFor({ timeout: 20_000 });
+    const title = async () => (await apiSession(page, 'A')).pageTitle ?? '';
+    const bTitle = (await apiSession(page, 'B')).pageTitle;
+    const canvas = page.locator('[data-testid=viewer-screen] canvas');
+    const before = await canvas.boundingBox();
+
+    await page.getByRole('button', { name: '⛶ Layar Penuh' }).click();
+    await page.getByTestId('game-mode').waitFor();
+    assert.equal(await page.locator('.viewer-bar').count(), 0, 'the viewer bar is still shown');
+    await page.waitForTimeout(800);
+    // the same noVNC canvas survives the switch and now gets more room
+    const box = await canvas.boundingBox();
+    assert.ok(box.height > before.height, `game picture did not grow (${before.height} -> ${box.height})`);
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await waitUntil(async () => (await title()).startsWith('clicked:'), 15_000, 'click in game mode did not reach A');
+    await page.keyboard.type('gm');
+    await waitUntil(async () => (await title()).endsWith('gm'), 15_000, `keys in game mode did not reach A (title ${await title()})`);
+
+    // the floating button opens the menu; Tombol Pintas float over the game
+    await page.getByRole('button', { name: 'Menu kontrol' }).click();
+    await page.getByRole('menuitemcheckbox', { name: /Tombol Pintas/ }).click();
+    await page.getByRole('toolbar', { name: 'Tombol Pintas' }).getByRole('button', { name: 'Alt+1', exact: true }).click();
+    await waitUntil(async () => (await title()) === 'key:Alt+1', 15_000, 'Tombol Pintas in game mode did not reach A');
+    await page.screenshot({ path: path.join(shots, '18-game-desktop.png') });
+
+    await page.getByRole('menuitem', { name: 'Keluar layar penuh' }).click();
+    await page.locator('.viewer-bar').waitFor();
+    assert.equal((await apiSession(page, 'B')).pageTitle, bTitle, 'game-mode input reached session B');
+  });
+
+  await t.test('game mode on a phone: controls beside the game, Back leaves it', async () => {
+    const phone = await browser.newContext({ ...devices['Pixel 7'] });
+    const p = await phone.newPage();
+    await p.goto(BASE);
+    await p.getByLabel('Username').fill('admin');
+    await p.getByLabel('Password').fill(PASSWORD);
+    await p.getByRole('button', { name: 'Sign in' }).click();
+    await p.getByRole('heading', { name: 'Sessions', exact: true }).waitFor();
+    await p.goto(`${BASE}/viewer/A`);
+    await p.locator('.conn-connected').waitFor({ timeout: 20_000 });
+    const title = async () => (await apiSession(p, 'A')).pageTitle ?? '';
+    await p.getByRole('button', { name: '⛶ Layar Penuh' }).click();
+    await p.getByTestId('game-mode').waitFor();
+
+    // portrait: trackpad, Klik and Spasi sit under the game, nothing covers it
+    const pad = p.getByTestId('trackpad-surface');
+    await pad.waitFor();
+    await p.waitForTimeout(800);
+    const padBox = await pad.boundingBox();
+    const screenBox = await p.getByTestId('viewer-screen').boundingBox();
+    assert.ok(padBox.y >= screenBox.y + screenBox.height - 1, 'the trackpad overlaps the game');
+    await p.touchscreen.tap(padBox.x + padBox.width / 2, padBox.y + padBox.height / 2);
+    await waitUntil(async () => (await title()).startsWith('clicked:'), 15_000, 'trackpad tap in game mode did not reach A');
+    await p.getByRole('button', { name: '⌨ ABC' }).tap();
+    await p.getByTestId('keyboard').getByRole('button', { name: 'q', exact: true }).tap();
+    await p.getByRole('button', { name: 'Spasi' }).tap();
+    await p.getByTestId('keyboard').getByRole('button', { name: 'w', exact: true }).tap();
+    await waitUntil(async () => (await title()).endsWith('q w'), 15_000, `keyboard / Spasi in game mode did not reach A (title ${await title()})`);
+    await p.screenshot({ path: path.join(shots, '19-game-phone-portrait.png') });
+
+    // leaving browser full screen (notification, app switch) keeps game mode on a phone
+    await p.evaluate(() => document.fullscreenElement && document.exitFullscreen());
+    await p.getByRole('button', { name: /Ketuk untuk layar penuh lagi/ }).waitFor();
+    assert.equal(await p.getByTestId('game-mode').count(), 1, 'game mode ended with browser full screen');
+
+    // landscape: buttons move into the black bars beside the picture
+    await p.setViewportSize({ width: 915, height: 412 });
+    await p.locator('.game-col-right').waitFor();
+    await p.getByRole('button', { name: '✥ Pad' }).waitFor();
+    await p.waitForTimeout(500);
+    await p.screenshot({ path: path.join(shots, '20-game-phone-landscape.png') });
+
+    // the phone's Back button leaves game mode and stays on the viewer
+    await p.goBack();
+    await p.locator('.viewer-bar').waitFor();
+    assert.match(p.url(), /\/viewer\/A$/);
+    await phone.close();
+  });
+
   await ctx.close();
 });
