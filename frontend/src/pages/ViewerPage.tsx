@@ -10,8 +10,8 @@ import { TrackpadPanel } from '../components/TrackpadPanel';
 import { HotkeyBar } from '../components/HotkeyBar';
 import { KeyboardPanel } from '../components/KeyboardPanel';
 import { LivePreview, openRfb } from '../components/LivePreview';
-import { GameConnCard, GameHandle, GameMenu, GamePad, HoldKey, useFullscreen, useMedia, useWakeLock } from '../components/GameControls';
-import { loadGameFlag, saveGameFlag, type GameLayout } from '../gameMode';
+import { DirectTouchLayer, GameConnCard, GameHandle, GameMenu, GamePad, HoldKey, IOS, STANDALONE, useFullscreen, useMedia, useWakeLock } from '../components/GameControls';
+import { loadGameControl, loadGameFlag, saveGameControl, saveGameFlag, type GameControl, type GameLayout } from '../gameMode';
 
 type ConnState = 'connecting' | 'connected' | 'disconnected' | 'error';
 
@@ -156,6 +156,9 @@ export function ViewerPage({ id }: { id: string }) {
   const [pins, setPins] = useState(false);
   const [rightCol, setRightCol] = useState<HTMLDivElement | null>(null);
   const [fsHint, setFsHint] = useState(false);
+  // phones: how a finger on the game acts (direct touch by default; trackpad / keyboard on request)
+  const [ctl, setCtl] = useState<GameControl>(loadGameControl);
+  const [iosHint, setIosHint] = useState(false);
   const isFs = useFullscreen();
   const landscape = useMedia('(orientation: landscape)');
   const wasFs = useRef(false);
@@ -166,6 +169,10 @@ export function ViewerPage({ id }: { id: string }) {
     setGame(true);
     setMenu(false);
     requestFs();
+    if (IOS && !STANDALONE) {
+      setIosHint(true);
+      setTimeout(() => setIosHint(false), 8000);
+    }
   };
   const exitGame = () => {
     leaveGame(true);
@@ -223,7 +230,11 @@ export function ViewerPage({ id }: { id: string }) {
   const switchSession = (sid: string) => navigate(`/viewer/${encodeURIComponent(sid)}`, { replace: game });
   const touch = GAME_LAYOUT === 'touch';
   const sideCols = game && touch && landscape;
-  const gamePanel: Panel = game && touch && !landscape ? (panel ?? 'trackpad') : panel;
+  const chooseCtl = (c: GameControl) => {
+    const next = ctl === c && c !== 'direct' ? 'direct' : c;
+    setCtl(next);
+    saveGameControl(next);
+  };
   const menuEl = (
     <GameMenu
       sessions={all.length ? all : current ? [current] : []}
@@ -255,19 +266,25 @@ export function ViewerPage({ id }: { id: string }) {
           <path d="M1 1 L1 19 L6 14.5 L9.5 22.5 L13 21 L9.5 13.5 L16 13.5 Z" fill="#fff" stroke="#000" strokeWidth="1.3" strokeLinejoin="round" />
         </svg>
       </div>
-      {game && sideCols && panel === 'trackpad' && conn === 'connected' && (
+      {game && sideCols && ctl === 'trackpad' && conn === 'connected' && (
         <GamePad key={`${id}-${attempt}`} stageRef={stageRef} cursorRef={cursorRef} buttonsIn={rightCol} />
       )}
+      {game && touch && ctl !== 'trackpad' && conn === 'connected' && <DirectTouchLayer stageRef={stageRef} />}
       {game && !touch && (
         <GameHandle open={menu} onToggle={() => setMenu((v) => !v)} alert={lost}>
           {menuEl}
         </GameHandle>
       )}
-      {game && (pins || (sideCols && panel === 'keyboard')) && (!touch || landscape) && (
+      {game && (pins || (sideCols && ctl === 'keyboard')) && (!touch || landscape) && (
         <div className="game-float">
-          {sideCols && panel === 'keyboard' && conn === 'connected' && <KeyboardPanel key={`${id}-${attempt}`} getRfb={getRfb} />}
+          {sideCols && ctl === 'keyboard' && conn === 'connected' && <KeyboardPanel key={`${id}-${attempt}`} getRfb={getRfb} />}
           {pins && hotkeys(true)}
         </div>
+      )}
+      {game && iosHint && !fsHint && (
+        <button type="button" className="game-toast game-toast-btn" onClick={() => setMenu(true)}>
+          iPhone: layar penuh lewat “Tambahkan ke Layar Utama” (ketuk)
+        </button>
       )}
       {game && fsHint && (
         <button type="button" className="game-toast game-toast-btn" onClick={requestFs}>
@@ -365,15 +382,14 @@ export function ViewerPage({ id }: { id: string }) {
       {!game && message && <div className={`alert ${conn === 'error' ? 'alert-error' : 'alert-warn'} viewer-msg`}>{message}</div>}
       <div className="viewer-row">
         {sideCols && (
-          <div className="game-col game-col-left">
+          <div className="game-rail game-rail-left">
             <button type="button" className="game-btn" aria-label="Menu" aria-expanded={menu} onClick={() => setMenu((v) => !v)}>
               ⋯{lost && <span className="game-dot" aria-label="Koneksi terputus" />}
             </button>
             <button type="button" className="game-btn" aria-pressed={pins} onClick={() => setPins((v) => !v)}>
               Pintas
             </button>
-            <span className="game-col-gap" />
-            <button type="button" className="game-btn" aria-pressed={panel === 'keyboard'} aria-label="Keyboard" onClick={() => togglePanel('keyboard')}>
+            <button type="button" className="game-btn" aria-pressed={ctl === 'keyboard'} aria-label="Keyboard" onClick={() => chooseCtl('keyboard')}>
               ⌨
             </button>
           </div>
@@ -391,29 +407,39 @@ export function ViewerPage({ id }: { id: string }) {
                 {hotkeys(true)}
               </div>
               <div className="game-dock-panel">
-                {conn === 'connected' &&
-                  (gamePanel === 'keyboard' ? (
-                    <KeyboardPanel key={`${id}-${attempt}`} getRfb={getRfb} />
-                  ) : (
-                    <TrackpadPanel key={`${id}-${attempt}`} stageRef={stageRef} cursorRef={cursorRef} />
-                  ))}
+                {conn === 'connected' && ctl === 'keyboard' && <KeyboardPanel key={`${id}-${attempt}`} getRfb={getRfb} />}
+                {conn === 'connected' && ctl === 'trackpad' && <TrackpadPanel key={`${id}-${attempt}`} stageRef={stageRef} cursorRef={cursorRef} />}
+                {ctl === 'direct' && (
+                  <p className="game-dock-hint">
+                    <b>Sentuh langsung:</b> sentuh dan geser di layar game, seperti main di HP. Kontrol sentuh bawaan game ikut jari Anda.
+                    <br />
+                    Putar HP ke lanskap untuk layar game yang lebih besar.
+                  </p>
+                )}
               </div>
               <div className="game-dock-row">
                 <HoldKey getRfb={getRfb} keyName="Space" label="Spasi" className="game-btn game-btn-wide" />
-                <button type="button" className="game-btn" onClick={() => togglePanel(gamePanel === 'keyboard' ? 'trackpad' : 'keyboard')}>
-                  {gamePanel === 'keyboard' ? 'Trackpad' : '⌨ ABC'}
-                </button>
+                <div className="game-seg" role="group" aria-label="Kontrol">
+                  <button type="button" className="game-btn" aria-pressed={ctl === 'direct'} onClick={() => chooseCtl('direct')}>
+                    Sentuh
+                  </button>
+                  <button type="button" className="game-btn" aria-pressed={ctl === 'trackpad'} onClick={() => chooseCtl('trackpad')}>
+                    Trackpad
+                  </button>
+                  <button type="button" className="game-btn" aria-pressed={ctl === 'keyboard'} aria-label="Keyboard" onClick={() => chooseCtl('keyboard')}>
+                    ⌨
+                  </button>
+                </div>
               </div>
             </div>
           )}
         </div>
         {sideCols && (
-          <div className="game-col game-col-right">
-            <button type="button" className="game-btn" aria-pressed={panel === 'trackpad'} title="Layar game jadi trackpad" onClick={() => togglePanel('trackpad')}>
+          <div className="game-rail game-rail-right">
+            <button type="button" className="game-btn" aria-pressed={ctl === 'trackpad'} title="Layar game jadi trackpad (kursor + Klik Kiri/Kanan)" onClick={() => chooseCtl('trackpad')}>
               ✥ Pad
             </button>
             <div ref={setRightCol} className="game-col-mouse" />
-            <span className="game-col-gap" />
             <HoldKey getRfb={getRfb} keyName="Space" label="Spasi" className="game-btn game-btn-big" />
           </div>
         )}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_HANDLE, HANDLE_SIZE, handleXY, isTap, parseHandle, snapHandle } from './gameMode';
+import { DEFAULT_HANDLE, HANDLE_SIZE, handleXY, isTap, parseGameControl, parseHandle, snapHandle } from './gameMode';
 
 describe('floating game button', () => {
   it('reads a stored position and falls back on bad data', () => {
@@ -24,5 +24,14 @@ describe('floating game button', () => {
   it('tells a tap from a drag', () => {
     expect(isTap(2, 3)).toBe(true);
     expect(isTap(10, 0)).toBe(false);
+  });
+});
+
+describe('phone control mode', () => {
+  it('defaults to direct touch', () => {
+    expect(parseGameControl(null)).toBe('direct');
+    expect(parseGameControl('bogus')).toBe('direct');
+    expect(parseGameControl('trackpad')).toBe('trackpad');
+    expect(parseGameControl('keyboard')).toBe('keyboard');
   });
 });

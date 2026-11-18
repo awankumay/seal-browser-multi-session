@@ -69,3 +69,27 @@ export function saveGameFlag(on: boolean): void {
     /* storage unavailable */
   }
 }
+
+/** Phones: how a finger on the game acts. */
+export type GameControl = 'direct' | 'trackpad' | 'keyboard';
+export const CONTROL_KEY = 'msb.viewer.gameControl';
+
+export function parseGameControl(v: unknown): GameControl {
+  return v === 'trackpad' || v === 'keyboard' ? v : 'direct';
+}
+
+export function loadGameControl(): GameControl {
+  try {
+    return parseGameControl(localStorage.getItem(CONTROL_KEY));
+  } catch {
+    return 'direct';
+  }
+}
+
+export function saveGameControl(c: GameControl): void {
+  try {
+    localStorage.setItem(CONTROL_KEY, c);
+  } catch {
+    /* storage unavailable */
+  }
+}
