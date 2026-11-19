@@ -313,7 +313,8 @@ setup_container() {
   run chmod 0600 "$MSB_REPO_DIR/.env"
   save_mode container
   info "starting containers"
-  compose up -d
+  # Only seal-msb: podman-compose 1.0.x ignores `profiles:` and would also start cloudflared.
+  compose up -d seal-msb
   health_check "http://127.0.0.1:$(env_get "$MSB_REPO_DIR/.env" MSB_HOST_PORT | grep . || echo 8080)/api/health" || die "container is not healthy: run scripts/logs.sh app"
   if (( NGINX )) && [[ -n "$DOMAIN" ]]; then
     if have nginx && have openssl; then ok "using the installed Nginx"

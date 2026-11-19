@@ -17,3 +17,5 @@ test-results/
 playwright-report/
 .msb-mode
 backend/.vitest/
+# Host-specific compose tuning (copy from compose.override.example.yaml); never commit
+compose.override.yaml

@@ -37,6 +37,21 @@ Screenshots: `test-results/e2e/*.png` (not committed).
 | `diagnose --browser`: WebGL1 + WebGL2 via SwiftShader | pass |
 | 4 sessions in parallel (idle on fixture page) | ~250 MiB PSS each; host ~0.6–0.8 GiB used for the four |
 
+## Container engines (2026-11-19)
+| Item | Docker 29.10 + Compose v5.7 | Podman 4.9.3 + podman-compose 1.0.6 |
+|---|---|---|
+| `setup.sh --mode container`: build, `.env`, start, health check | pass | pass |
+| Manual path (engine build, hash-password in the image, `compose up -d seal-msb`) | pass | pass |
+| Smoke test via `http://localhost:8080` (login, A+B running, viewer, stop B keeps A) | pass | pass |
+| `msb.sh status/stop/start/restart/logs/check-env/diagnose/backup` | pass | pass |
+| `msb.sh restart` applies `.env` changes; `msb.sh rebuild` | pass | pass |
+| Volume backup/restore with `tar` in the app image (Windows guide commands, run on Linux) | not tested | pass |
+
+Fixed while testing: podman-compose 1.0.x ignores `profiles:` (started cloudflared without a
+token), has no `logs --no-log-prefix`, and keeps the old container on `up -d`; Podman builds
+dropped `HEALTHCHECK` (OCI format). The server's `compose.override.yaml` (with `/dev/dri`)
+had been committed, which made `compose up` fail on any host without that device.
+
 ## Uninstall and coexistence with an existing Nginx
 | Item | Result |
 |---|---|
@@ -57,7 +72,8 @@ Screenshots: `test-results/e2e/*.png` (not committed).
   with a systemctl shim; the AppArmor profile could not be loaded in the test environment).
 - Let's Encrypt issuance (no public DNS in the test environment; self-signed path tested).
 - Real Cloudflare Tunnel connection (dummy token only).
-- Podman (Docker only).
+- Rootless Podman, and Podman with real systemd (`podman-restart.service` after reboot).
+- The Windows guide on a real Windows 10/11 machine (Docker Desktop / Podman Desktop).
 - 4 sessions under real game load; GPU servers (`WEBGL_MODE=gpu`).
 - Physical Android devices (Chromium phone emulation only).
 

@@ -26,9 +26,13 @@ case "$MODE" in
     ;;
   container)
     case "$ACTION" in
-      start) compose up -d; health_check ;;
+      # Name the service: podman-compose 1.0.x ignores `profiles:` and would also start
+      # cloudflared without a token. Docker starts the same set either way.
+      start) compose up -d seal-msb; health_check ;;
       stop) compose stop ;;
-      restart) compose restart; health_check ;;
+      # Recreate instead of `compose restart`, which keeps the old container config and so
+      # ignores edits to .env / compose.override.yaml (podman-compose `up -d` ignores them too).
+      restart) compose up -d --force-recreate seal-msb; health_check ;;
       status) compose ps; curl -fsS --max-time 3 http://127.0.0.1:8080/api/health && echo || warn "health endpoint not reachable" ;;
       enable|disable) info "containers use restart: unless-stopped; nothing to $ACTION" ;;
       *) die "unknown action: $ACTION (start|stop|restart|status)" ;;

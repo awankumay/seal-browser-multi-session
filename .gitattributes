@@ -1,0 +1,9 @@
+# Keep LF line endings on every platform. A Windows checkout with core.autocrlf=true would
+# otherwise write CRLF into shell scripts, the Dockerfile and .env.example, which then break
+# inside the Linux container ("bad interpreter", values ending in \r).
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.ico binary
+*.woff binary
+*.woff2 binary
