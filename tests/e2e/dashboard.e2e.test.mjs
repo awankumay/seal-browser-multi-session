@@ -61,6 +61,15 @@ async function waitUntil(fn, timeoutMs, message) {
   throw new Error(`${message}\n--- server log ---\n${serverLog.slice(-4000)}`);
 }
 
+/** The landscape button rails must sit beside the game picture, never on top of it. */
+async function assertRailsBesideGame(p) {
+  const pic = await p.getByTestId('viewer-screen').locator('canvas').boundingBox();
+  const left = await p.locator('.game-rail-left').boundingBox();
+  const right = await p.locator('.game-rail-right').boundingBox();
+  assert.ok(left.x + left.width <= pic.x + 1, `left rail covers the game (${left.x + left.width} > ${pic.x})`);
+  assert.ok(right.x >= pic.x + pic.width - 1, `right rail covers the game (${right.x} < ${pic.x + pic.width})`);
+}
+
 async function apiSession(page, id) {
   return page.evaluate(async (sid) => (await fetch(`/api/sessions/${sid}`)).json(), id);
 }
@@ -644,6 +653,7 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
     // the picture uses the full height; the buttons float at the edges instead of shrinking it
     const land = await p.getByTestId('viewer-screen').locator('canvas').boundingBox();
     assert.ok(land.height >= 412 - 2, `game picture is not full height in landscape (${land.height})`);
+    await assertRailsBesideGame(p);
     await p.screenshot({ path: path.join(shots, '20-game-phone-landscape.png') });
     await p.getByRole('button', { name: 'Pad', exact: true }).tap();
     await p.getByRole('button', { name: 'Klik Kiri' }).waitFor();
@@ -672,7 +682,9 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
     await p.waitForTimeout(800);
     const vp = p.viewportSize();
     const box = await p.getByTestId('viewer-screen').locator('canvas').boundingBox();
-    assert.ok(box.height >= vp.height - 2, `game picture is not full height (${box.height} of ${vp.height})`);
+    // the rails take their width from the picture where the black bars are too narrow, so allow a little shrink
+    assert.ok(box.height >= vp.height * 0.9, `game picture is too small (${box.height} of ${vp.height})`);
+    await assertRailsBesideGame(p);
     await p.screenshot({ path: path.join(shots, '22-game-iphone15-landscape.png') });
     await p.locator('.game-rail-left button[aria-label="Menu"]').tap();
     await p.getByText('Tambahkan ke Layar Utama', { exact: false }).first().waitFor();

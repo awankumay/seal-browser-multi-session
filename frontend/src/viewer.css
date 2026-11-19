@@ -182,9 +182,13 @@ body.trackpad-on #noVNC_mouse_capture_elem { pointer-events: none !important; }
 .hotkeys-compact .hotkey { min-height: 40px; }
 .hotkeys-compact .hotkeys-row { padding-bottom: 0; }
 
-/* phone landscape: the game fills the screen, buttons float in thin rails at the side edges */
-.game-landscape.viewer-game { padding-left: 0; padding-right: 0; }
+/* phone landscape: buttons sit in thin rails beside the game, never on it. The game keeps the
+   full height when the black bars are wide enough (most Android phones); on iPhone the notch
+   area (safe-area inset) plus the rail is wider than the bars, so the picture shrinks a little. */
+.game-landscape.viewer-game { padding-left: 0; padding-right: 0; --rail-l: calc(max(4px, env(safe-area-inset-left, 0px)) + 60px); --rail-r: calc(max(4px, env(safe-area-inset-right, 0px)) + 60px); }
 .game-landscape .viewer-row { position: relative; }
+.game-landscape .viewer-body { margin-left: var(--rail-l); margin-right: var(--rail-r); }
+.game-landscape .game-float { left: 8px; right: 8px; }
 .game-rail { position: absolute; top: 0; bottom: 0; z-index: 5; width: 56px; display: flex; flex-direction: column; justify-content: center; gap: 8px; padding: 8px 0; pointer-events: none; }
 .game-rail > * { pointer-events: auto; }
 .game-rail-left { left: max(4px, env(safe-area-inset-left, 0px)); }
