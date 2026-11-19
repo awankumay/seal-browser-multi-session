@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Viewer sesi A - Seal MSB</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0f1113;--card:#16191d;--muted:#1e2227;--border:#2b3038;--fg:#e8eaed;--mfg:#a0a8b3;--primary:#f4be6a;--pfg:#1a1206;--ok:#4cc38a;--warn:#f5a524;--bad:#f87171}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:'IBM Plex Sans',system-ui,sans-serif;font-size:14px;line-height:1.5}
+a{color:var(--primary)}
+.mono{font-family:'IBM Plex Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 10px;border-radius:6px;border:1px solid var(--border);background:var(--card);color:var(--fg);font:inherit;font-size:13px;font-weight:500;cursor:pointer;text-decoration:none;white-space:nowrap}
+.btn:hover{background:var(--muted);color:var(--fg)}
+.btn[aria-pressed="true"]{background:#2a2213;border-color:#8a6a2c;color:var(--primary)}
+.btn:focus-visible,a:focus-visible,.seg button:focus-visible,.pill:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.btn-primary{background:var(--primary);border-color:var(--primary);color:var(--pfg)}
+.btn-primary:hover{background:#e8a33d;color:var(--pfg)}
+.btn-ghost{background:transparent;border-color:transparent;color:var(--mfg)}
+.seg{display:inline-flex;padding:3px;border-radius:8px;background:var(--muted);gap:2px}
+.seg button{height:26px;padding:0 10px;border:0;border-radius:6px;background:transparent;color:var(--mfg);font:inherit;font-size:13px;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--card);color:var(--fg)}
+.muted{color:var(--mfg)}
+.badge{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border-radius:6px;border:1px solid var(--border);font-size:12px;font-weight:500;white-space:nowrap}
+.dot{width:7px;height:7px;border-radius:50%;flex:none}
+.pill{display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 10px 0 4px;border-radius:7px;border:1px solid transparent;background:transparent;color:var(--mfg);font:inherit;font-size:13px;cursor:pointer}
+.pill[aria-current="page"]{border-color:var(--border);background:var(--card);color:var(--fg)}
+.pill:disabled{opacity:.45;cursor:not-allowed}
+.sid{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:5px;border:1px solid var(--primary);color:var(--primary);font-family:'IBM Plex Mono',monospace;font-weight:500;font-size:12px;flex:none}
+.key{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 12px;border-radius:6px;border:1px solid var(--border);background:var(--card);color:var(--fg);font:inherit;font-size:13px;cursor:pointer}
+.key:hover{background:var(--muted)}
+.lbl{font-size:12px;color:var(--mfg)}
+.sep{width:1px;align-self:stretch;background:var(--border)}
+</style>
+</helmet>
+<div style="width: 1440px; height: 900px; display: flex; flex-direction: column; background: var(--bg); overflow: hidden;">
+  <header style="display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--border); flex-wrap: wrap;">
+    <a class="btn btn-ghost" href="Session.dc.html">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M10 3 5 8l5 5"></path></svg>
+      Detail sesi
+    </a>
+    <span class="sep"></span>
+    <nav aria-label="Pindah sesi" style="display: flex; gap: 2px;">
+      <button type="button" class="pill" aria-current="page"><span class="sid">A</span>Akun utama</button>
+      <a class="pill" href="Viewer.dc.html" style="text-decoration: none;"><span class="sid">B</span>Alt farming</a>
+      <button type="button" class="pill" disabled="{{ true }}" title="Akun event sedang memulai"><span class="sid">C</span>Akun event</button>
+    </nav>
+    <span class="badge"><span class="dot" style="background: var(--ok);"></span>Terhubung</span>
+    <span style="flex: 1;"></span>
+
+    <span class="lbl">Skala</span>
+    <div class="seg" role="group" aria-label="Skala layar">
+      <button type="button" aria-pressed="{{fitOn}}" onClick="{{setFit}}">Pas layar</button>
+      <button type="button" aria-pressed="{{oneOn}}" onClick="{{setOne}}">1:1</button>
+    </div>
+    <span class="lbl">Input</span>
+    <div class="seg" role="group" aria-label="Panel input">
+      <button type="button" aria-pressed="{{pNone}}" onClick="{{panelNone}}">Mouse</button>
+      <button type="button" aria-pressed="{{pPad}}" onClick="{{panelPad}}">Trackpad</button>
+      <button type="button" aria-pressed="{{pKey}}" onClick="{{panelKey}}">Keyboard</button>
+    </div>
+    <button type="button" class="btn" aria-pressed="{{hotOn}}" onClick="{{toggleHot}}">Tombol pintas</button>
+    <button type="button" class="btn" aria-pressed="{{railOn}}" onClick="{{toggleRail}}">Sesi lain</button>
+    <button type="button" class="btn btn-primary" title="Hanya game di layar, kontrol kecil di tepi">
+      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 6V2h4M14 6V2h-4M2 10v4h4M14 10v4h-4"></path></svg>
+      Mode game
+    </button>
+  </header>
+
+  <div style="flex: 1; min-height: 0; display: flex;">
+    <div style="flex: 1; min-width: 0; display: flex; flex-direction: column;">
+      <div style="flex: 1; min-height: 0; position: relative; background: #0a0b0d; display: flex; align-items: center; justify-content: center;">
+        <div style="{{screenStyle}}">
+          <span style="color: #8f97a2; font-size: 13px;">[Layar VNC sesi A, {{scaleText}}]</span>
+        </div>
+      </div>
+
+      <sc-if value="{{pPad}}" hint-placeholder-val="{{ false }}">
+        <section aria-label="Trackpad" style="display: flex; gap: 12px; padding: 12px; border-top: 1px solid var(--border); background: var(--card);">
+          <div style="flex: 1; height: 120px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg); display: flex; align-items: center; justify-content: center; color: var(--mfg); font-size: 13px;">Geser untuk menggerakkan kursor, ketuk untuk klik</div>
+          <div style="display: flex; flex-direction: column; gap: 8px; width: 220px;">
+            <div style="display: flex; gap: 8px;"><button type="button" class="key" style="flex: 1; justify-content: center; height: 44px;">Klik kiri</button><button type="button" class="key" style="flex: 1; justify-content: center; height: 44px;">Klik kanan</button></div>
+            <label class="lbl" style="display: flex; flex-direction: column; gap: 4px;">Kecepatan kursor<input type="range" min="1" max="5" value="3" style="accent-color: #f4be6a;"></label>
+          </div>
+        </section>
+      </sc-if>
+      <sc-if value="{{pKey}}" hint-placeholder-val="{{ false }}">
+        <section aria-label="Keyboard di layar" style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center; padding: 12px; border-top: 1px solid var(--border); background: var(--card);">
+          <button type="button" class="key">Esc</button><button type="button" class="key">Tab</button><button type="button" class="key" aria-pressed="false">Ctrl</button><button type="button" class="key">Alt</button><button type="button" class="key">Shift</button>
+          <button type="button" class="key" style="min-width: 160px; justify-content: center;">Spasi</button>
+          <button type="button" class="key">Enter</button><button type="button" class="key">F1 sampai F12</button>
+          <span class="lbl" style="margin-left: auto;">Tekan lama = tombol ditahan</span>
+        </section>
+      </sc-if>
+      <sc-if value="{{hotOn}}" hint-placeholder-val="{{ true }}">
+        <section aria-label="Tombol pintas dan macro" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 12px; border-top: 1px solid var(--border);">
+          <span class="lbl">Pintas</span>
+          <button type="button" class="key"><span class="mono">Ctrl+V</span></button>
+          <button type="button" class="key" title="Perlu ketuk dua kali agar tidak terkirim tak sengaja"><span class="mono">F5</span><span class="lbl">ketuk 2x</span></button>
+          <button type="button" class="key" title="Tetap ditekan selama jari menahan tombol"><span class="mono">Alt+1</span><span class="lbl">tahan</span></button>
+          <button type="button" class="btn btn-ghost">+ Tambah pintas</button>
+          <span class="sep"></span>
+          <span class="lbl">Macro</span>
+          <button type="button" class="key">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M4.5 2.5v11l9-5.5z"></path></svg>
+            Ambil loot <span class="mono lbl">0:42</span>
+          </button>
+          <button type="button" class="btn btn-ghost">
+            <span class="dot" style="background: var(--bad);"></span>
+            Rekam macro
+          </button>
+        </section>
+      </sc-if>
+    </div>
+
+    <sc-if value="{{railCollapsed}}" hint-placeholder-val="{{ false }}">
+      <aside aria-label="Sesi lain yang berjalan, dilipat" style="width: 52px; flex: none; border-left: 1px solid var(--border); padding: 10px 0; display: flex; flex-direction: column; align-items: center; gap: 10px;">
+        <button type="button" class="btn btn-ghost" style="width: 36px; padding: 0;" aria-expanded="false" aria-controls="rail-body" aria-label="Buka panel sesi lain" title="Buka panel sesi lain" onClick="{{toggleRailOpen}}">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M10 3 5 8l5 5"></path></svg>
+        </button>
+        <a href="Viewer.dc.html" title="Pindah ke Alt farming (berjalan)" aria-label="Pindah ke Alt farming" style="position: relative; text-decoration: none;">
+          <span class="sid" style="width: 32px; height: 32px; font-size: 13px;">B</span>
+          <span class="dot" style="position: absolute; right: -2px; top: -2px; background: var(--ok); box-shadow: 0 0 0 2px var(--bg);"></span>
+        </a>
+      </aside>
+    </sc-if>
+    <sc-if value="{{railExpanded}}" hint-placeholder-val="{{ true }}">
+      <aside id="rail-body" aria-label="Sesi lain yang berjalan" style="width: 280px; flex: none; border-left: 1px solid var(--border); padding: 12px; display: flex; flex-direction: column; gap: 12px; overflow: auto;">
+        <div style="display: flex; align-items: center; gap: 8px;">
+          <h2 style="margin: 0; font-size: 13px; font-weight: 600; flex: 1;">Sesi lain</h2>
+          <button type="button" class="btn" aria-pressed="{{railLive}}" onClick="{{toggleLive}}">{{railLiveText}}</button>
+          <button type="button" class="btn btn-ghost" style="width: 32px; padding: 0;" aria-expanded="true" aria-controls="rail-body" aria-label="Lipat panel sesi lain" title="Lipat panel sesi lain" onClick="{{toggleRailOpen}}">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m6 3 5 5-5 5"></path></svg>
+          </button>
+        </div>
+        <a href="Viewer.dc.html" style="display: flex; flex-direction: column; gap: 8px; padding: 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); color: var(--fg); text-decoration: none;">
+          <span style="display: flex; align-items: center; gap: 8px;"><span class="sid">B</span><span style="flex: 1; font-weight: 500;">Alt farming</span><span class="dot" style="background: var(--ok);"></span></span>
+          <span style="aspect-ratio: 16 / 9; border-radius: 6px; background: #0a0b0d; display: flex; align-items: center; justify-content: center; text-align: center; padding: 8px; font-size: 12px; color: var(--mfg);">{{railMsg}}</span>
+        </a>
+        <p class="lbl" style="margin: 0;">Klik untuk pindah. Sesi yang tidak berjalan tidak tampil di sini.</p>
+      </aside>
+    </sc-if>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { fit: true, panel: 'none', hot: true, rail: true, railOpen: true, railLive: false };
+  }
+  renderVals() {
+    const st = this.state;
+    return {
+      fitOn: st.fit,
+      oneOn: !st.fit,
+      setFit: () => this.setState({ fit: true }),
+      setOne: () => this.setState({ fit: false }),
+      scaleText: st.fit ? 'diskalakan pas' : 'ukuran asli, bisa digeser',
+      screenStyle: st.fit
+        ? 'width:min(100%, 1100px);aspect-ratio:16 / 9;border:1px solid #1f242b;display:flex;align-items:center;justify-content:center;'
+        : 'position:absolute;inset:0;display:flex;align-items:center;justify-content:center;border:1px solid #1f242b;',
+      pNone: st.panel === 'none',
+      pPad: st.panel === 'pad',
+      pKey: st.panel === 'key',
+      panelNone: () => this.setState({ panel: 'none' }),
+      panelPad: () => this.setState({ panel: 'pad' }),
+      panelKey: () => this.setState({ panel: 'key' }),
+      hotOn: st.hot,
+      toggleHot: () => this.setState({ hot: !st.hot }),
+      railOn: st.rail,
+      toggleRail: () => this.setState({ rail: !st.rail }),
+      railExpanded: st.rail && st.railOpen,
+      railCollapsed: st.rail && !st.railOpen,
+      toggleRailOpen: () => this.setState({ railOpen: !st.railOpen }),
+      railLive: st.railLive,
+      railLiveText: st.railLive ? 'Jeda pratinjau' : 'Pratinjau langsung',
+      railMsg: st.railLive ? '[Pratinjau langsung kualitas rendah]' : 'Pratinjau dijeda. Browser tetap berjalan.',
+      toggleLive: () => this.setState({ railLive: !st.railLive })
+    };
+  }
+}
+</script>
+</body>
+</html>

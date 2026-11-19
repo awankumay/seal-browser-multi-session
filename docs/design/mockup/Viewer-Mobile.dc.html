@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Mode game di HP - Seal MSB</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0f1113;--card:#16191d;--muted:#1e2227;--border:#2b3038;--fg:#e8eaed;--mfg:#a0a8b3;--primary:#f4be6a;--pfg:#1a1206;--ok:#4cc38a;--bad:#f87171}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:'IBM Plex Sans',system-ui,sans-serif;font-size:15px;line-height:1.45}
+a{color:var(--primary)}
+.mono{font-family:'IBM Plex Mono',ui-monospace,monospace}
+.gb{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-width:44px;height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--border);background:var(--card);color:var(--fg);font:inherit;font-size:14px;font-weight:500;cursor:pointer;text-decoration:none;white-space:nowrap}
+.gb:active{background:var(--muted)}
+.gb:focus-visible,.seg button:focus-visible,a:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.seg{display:flex;padding:3px;border-radius:10px;background:var(--muted);gap:2px;flex:1}
+.seg button{flex:1;height:38px;border:0;border-radius:8px;background:transparent;color:var(--mfg);font:inherit;font-size:14px;font-weight:500;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--card);color:var(--fg)}
+.muted{color:var(--mfg)}
+.sid{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:6px;border:1px solid var(--primary);color:var(--primary);font-family:'IBM Plex Mono',monospace;font-weight:500;flex:none}
+.k{position:relative;flex:1 1 0;min-width:0;height:44px;padding:0;border-radius:7px;border:1px solid var(--border);background:#22262c;color:var(--fg);font:inherit;font-size:16px;font-weight:500;cursor:pointer;display:flex;align-items:center;justify-content:center}
+.k:active{background:#2c3138}
+.k:focus-visible{outline:2px solid var(--primary);outline-offset:1px}
+.k[aria-pressed="true"]{background:#2a2213;border-color:#8a6a2c;color:var(--primary)}
+.ks{position:absolute;top:2px;right:4px;font-size:10px;color:var(--mfg);font-weight:400}
+.row{display:flex;align-items:center;gap:10px;min-height:48px;padding:0 4px;border-radius:8px;color:var(--fg);text-decoration:none}
+</style>
+</helmet>
+<div style="position: relative; width: 390px; height: 844px; display: flex; flex-direction: column; background: #000; overflow: hidden;">
+  <div style="position: relative; aspect-ratio: 16 / 9; background: #0a0b0d; display: flex; align-items: center; justify-content: center; border-bottom: 1px solid #1f242b;">
+    <span style="color: #8f97a2; font-size: 13px;">[Layar game sesi A]</span>
+  </div>
+
+  <div style="flex: 1; display: flex; flex-direction: column; gap: 10px; padding: 10px 12px 16px; background: var(--bg);">
+    <div style="display: flex; gap: 8px; align-items: center;">
+      <button type="button" class="gb" aria-label="Menu" aria-expanded="{{menuOpen}}" onClick="{{toggleMenu}}">
+        <svg width="18" height="18" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3" cy="8" r="1.5"></circle><circle cx="8" cy="8" r="1.5"></circle><circle cx="13" cy="8" r="1.5"></circle></svg>
+      </button>
+      <div style="flex: 1; display: flex; gap: 8px; overflow-x: auto;">
+        <button type="button" class="gb mono">Ctrl+V</button>
+        <button type="button" class="gb mono">F5</button>
+        <button type="button" class="gb mono">Alt+1</button>
+      </div>
+    </div>
+
+    <div style="flex: 1; min-height: 0; border-radius: 12px; border: 1px solid var(--border); background: var(--card); display: flex; flex-direction: column;">
+      <sc-if value="{{isDirect}}" hint-placeholder-val="{{ true }}">
+        <div style="flex: 1; padding: 16px; display: flex; flex-direction: column; gap: 8px; justify-content: center;">
+          <strong>Sentuh langsung</strong>
+          <p class="muted" style="margin: 0; font-size: 14px;">Sentuh dan geser di layar game, seperti main di HP. Kontrol sentuh bawaan game mengikuti jari Anda.</p>
+          <p class="muted" style="margin: 0; font-size: 14px;">Putar HP ke lanskap untuk layar game yang lebih besar.</p>
+        </div>
+      </sc-if>
+      <sc-if value="{{isPad}}" hint-placeholder-val="{{ false }}">
+        <div style="flex: 1; padding: 10px; display: flex; flex-direction: column; gap: 8px;">
+          <div aria-label="Trackpad: geser untuk menggerakkan kursor, ketuk untuk klik" style="flex: 1; border-radius: 10px; background: var(--bg); border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; color: var(--mfg); font-size: 13px; text-align: center; padding: 12px;">Geser untuk menggerakkan kursor<br>Ketuk untuk klik</div>
+          <div style="display: flex; gap: 8px;"><button type="button" class="gb" style="flex: 1;">Klik kiri</button><button type="button" class="gb" style="flex: 1;">Klik kanan</button></div>
+        </div>
+      </sc-if>
+      <sc-if value="{{isKey}}" hint-placeholder-val="{{ false }}">
+        <div style="flex: 1; padding: 8px 6px; display: flex; flex-direction: column; gap: 6px;">
+          <div style="display: flex; align-items: center; gap: 6px; padding: 0 2px;">
+            <div class="seg" role="tablist" aria-label="Halaman keyboard" style="flex: none;">
+              <sc-for list="{{kbPages}}" as="p" hint-placeholder-count="3">
+                <button type="button" role="tab" aria-selected="{{p.on}}" aria-pressed="{{p.on}}" onClick="{{p.pick}}" style="height: 32px; padding: 0 10px; font-size: 13px;">{{p.label}}</button>
+              </sc-for>
+            </div>
+            <span class="muted" style="flex: 1; text-align: right; font-size: 12px;">US QWERTY</span>
+          </div>
+          <sc-for list="{{kbRows}}" as="row" hint-placeholder-count="4">
+            <div style="display: flex; gap: 4px;">
+              <sc-for list="{{row.cells}}" as="c" hint-placeholder-count="10">
+                <button type="button" class="k" style="{{c.style}}" aria-label="{{c.aria}}" aria-pressed="{{c.pressed}}" onClick="{{c.tap}}">
+                  <span>{{c.main}}</span>
+                  <span class="ks" aria-hidden="true">{{c.sub}}</span>
+                </button>
+              </sc-for>
+            </div>
+          </sc-for>
+          <p class="muted" style="margin: 2px 4px 0; font-size: 12px;">Label kecil = karakter dengan Shift. Shift, Ctrl, Alt: ketuk sekali untuk tombol berikutnya, dua kali untuk mengunci. Tekan lama = tombol ditahan.</p>
+        </div>
+      </sc-if>
+    </div>
+
+    <div style="display: flex; gap: 8px; align-items: center;">
+      <button type="button" class="gb" style="width: 104px;">Spasi</button>
+      <div class="seg" role="group" aria-label="Cara kontrol">
+        <button type="button" aria-pressed="{{isDirect}}" onClick="{{setDirect}}">Sentuh</button>
+        <button type="button" aria-pressed="{{isPad}}" onClick="{{setPad}}">Trackpad</button>
+        <button type="button" aria-pressed="{{isKey}}" onClick="{{setKey}}">Keyboard</button>
+      </div>
+    </div>
+  </div>
+
+  <sc-if value="{{menuOpen}}" hint-placeholder-val="{{ false }}">
+    <div style="position: absolute; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: flex-end;">
+      <div role="dialog" aria-modal="true" aria-labelledby="gm-t" style="width: 100%; box-sizing: border-box; padding: 16px; border-radius: 16px 16px 0 0; background: var(--card); border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 12px;">
+        <div style="display: flex; align-items: center;">
+          <h2 id="gm-t" style="margin: 0; font-size: 16px; font-weight: 600; flex: 1;">Menu mode game</h2>
+          <button type="button" class="gb" aria-label="Tutup menu" onClick="{{toggleMenu}}">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"></path></svg>
+          </button>
+        </div>
+        <div class="muted" style="font-size: 12px; font-weight: 500;">Pindah sesi</div>
+        <div style="display: flex; flex-direction: column;">
+          <span class="row" aria-current="true" style="background: var(--muted);"><span class="sid">A</span><span style="flex: 1;">Akun utama</span><span class="muted" style="font-size: 13px;">sekarang</span></span>
+          <a class="row" href="Viewer-Mobile.dc.html"><span class="sid">B</span><span style="flex: 1;">Alt farming</span></a>
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;">
+          <button type="button" class="gb">Pas layar</button>
+          <button type="button" class="gb">Layar penuh</button>
+        </div>
+        <a class="gb" href="Dashboard-Mobile.dc.html" style="color: var(--bad);">Keluar dari mode game</a>
+      </div>
+    </div>
+  </sc-if>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { ctl: 'key', menuOpen: false, kbPage: 'abc', shift: false };
+  }
+  keyRows() {
+    const st = this.state;
+    const ch = (main, sub) => ({ main, sub });
+    const pairs = (a, b) => [...a].map((c, i) => ch(c, b[i]));
+    const letters = (s) => [...s].map((c) => ch(c.toLowerCase(), c));
+    const shiftKey = { main: 'Shift', sub: '', mod: 'shift', grow: 1.5 };
+    const back = { main: 'Hapus', sub: '', grow: 1.5, aria: 'Backspace' };
+    const bottom = [
+      { main: 'Ctrl', sub: '', grow: 1.2 },
+      { main: 'Alt', sub: '', grow: 1.2 },
+      { main: 'Esc', sub: '', grow: 1.2 },
+      { main: 'spasi', sub: '', grow: 4, aria: 'Spasi' },
+      { main: 'Enter', sub: '', grow: 1.6 }
+    ];
+    const pages = {
+      abc: [
+        letters('QWERTYUIOP'),
+        letters('ASDFGHJKL').concat([ch(';', ':')]),
+        [shiftKey].concat(letters('ZXCVBNM'), [back]),
+        [{ main: 'Ctrl', sub: '', grow: 1.2 }, { main: 'Alt', sub: '', grow: 1.2 }, ch(',', '<'), { main: 'spasi', sub: '', grow: 4, aria: 'Spasi' }, ch('.', '>'), { main: 'Enter', sub: '', grow: 1.6 }]
+      ],
+      sym: [
+        pairs('1234567890', '!@#$%^&*()'),
+        pairs('`-=[]\\;\'/', '~_+{}|:"?'),
+        [shiftKey, { main: 'Tab', sub: '', grow: 1.3 }].concat(pairs(',.', '<>'), [back]),
+        bottom
+      ],
+      nav: [
+        ['Esc', 'Tab', 'Home', 'End', 'PgUp', 'PgDn'].map((k) => ch(k, '')),
+        ['F1', 'F2', 'F3', 'F4', 'F5', 'F6'].map((k) => ch(k, '')),
+        ['F7', 'F8', 'F9', 'F10', 'F11', 'F12'].map((k) => ch(k, '')),
+        [ch('Del', ''), ch('←', ''), ch('↑', ''), ch('↓', ''), ch('→', ''), { main: 'Enter', sub: '', grow: 1.6 }]
+      ]
+    };
+    const arrows = { '←': 'Panah kiri', '↑': 'Panah atas', '↓': 'Panah bawah', '→': 'Panah kanan' };
+    return pages[st.kbPage].map((cells) => ({
+      cells: cells.map((c) => {
+        const isShift = c.mod === 'shift';
+        const flip = st.shift && !isShift && c.sub !== '';
+        const main = flip ? c.sub : c.main;
+        const sub = flip ? c.main : c.sub;
+        return {
+          main,
+          sub,
+          aria: c.aria || arrows[c.main] || main,
+          pressed: isShift ? st.shift : false,
+          style: 'flex-grow:' + (c.grow || 1) + ';' + (c.main.length > 2 ? 'font-size:13px;' : ''),
+          tap: isShift ? () => this.setState({ shift: !st.shift }) : () => this.setState({ shift: false })
+        };
+      })
+    }));
+  }
+  renderVals() {
+    const st = this.state;
+    const defs = [['abc', 'ABC'], ['sym', '123 #+='], ['nav', 'Navigasi · F']];
+    return {
+      kbPages: defs.map((d) => ({ label: d[1], on: st.kbPage === d[0], pick: () => this.setState({ kbPage: d[0], shift: false }) })),
+      kbRows: this.keyRows(),
+      isDirect: st.ctl === 'direct',
+      isPad: st.ctl === 'pad',
+      isKey: st.ctl === 'key',
+      setDirect: () => this.setState({ ctl: 'direct' }),
+      setPad: () => this.setState({ ctl: 'pad' }),
+      setKey: () => this.setState({ ctl: 'key' }),
+      menuOpen: st.menuOpen,
+      toggleMenu: () => this.setState({ menuOpen: !st.menuOpen })
+    };
+  }
+}
+</script>
+</body>
+</html>

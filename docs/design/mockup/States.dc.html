@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>State UI - Seal MSB</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0f1113;--card:#16191d;--muted:#1e2227;--border:#2b3038;--fg:#e8eaed;--mfg:#a0a8b3;--primary:#f4be6a;--pfg:#1a1206;--ok:#4cc38a;--warn:#f5a524;--bad:#f87171}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:'IBM Plex Sans',system-ui,sans-serif;font-size:14px;line-height:1.5}
+a{color:var(--primary)}
+.mono{font-family:'IBM Plex Mono',ui-monospace,monospace}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 14px;border-radius:6px;border:1px solid var(--border);background:var(--card);color:var(--fg);font:inherit;font-weight:500;cursor:pointer;text-decoration:none;white-space:nowrap}
+.btn:hover{background:var(--muted)}
+.btn:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.btn-primary{background:var(--primary);border-color:var(--primary);color:var(--pfg)}
+.btn-destructive{background:#b91c1c;border-color:#b91c1c;color:#fff}
+.btn-destructive:hover{background:#991b1b}
+.muted{color:var(--mfg)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px}
+.cap{font-size:12px;font-weight:500;color:var(--mfg);margin:0 0 8px}
+.panel{display:flex;flex-direction:column;min-height:0}
+.stage{flex:1;border-radius:10px;border:1px dashed #333a43;padding:20px;display:flex;flex-direction:column;justify-content:center;position:relative;overflow:hidden}
+.sk{background:var(--muted);border-radius:6px;animation:pulse 1.6s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.55}}
+@media (prefers-reduced-motion:reduce){.sk{animation:none}}
+</style>
+</helmet>
+<div style="width: 1440px; height: 900px; box-sizing: border-box; padding: 32px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 24px;">
+
+  <section class="panel">
+    <p class="cap">Kosong: belum ada sesi</p>
+    <div class="stage" style="align-items: center; text-align: center; gap: 10px;">
+      <svg width="40" height="40" viewBox="0 0 22 22" aria-hidden="true"><rect x="1" y="1" width="9" height="9" rx="2" fill="none" stroke="#a0a8b3" stroke-width="1.2"></rect><rect x="12" y="1" width="9" height="9" rx="2" fill="none" stroke="#a0a8b3" stroke-width="1.2"></rect><rect x="1" y="12" width="9" height="9" rx="2" fill="none" stroke="#a0a8b3" stroke-width="1.2"></rect><rect x="12" y="12" width="9" height="9" rx="2" fill="none" stroke="#f4be6a" stroke-width="1.2" stroke-dasharray="2 2"></rect></svg>
+      <h2 style="margin: 0; font-size: 17px; font-weight: 600;">Belum ada sesi</h2>
+      <p class="muted" style="margin: 0; max-width: 320px;">Satu sesi menjalankan satu browser dengan profil sendiri. Buat sesi, lalu login ke game lewat viewer.</p>
+      <a class="btn btn-primary" href="Create-Sheet.dc.html" style="margin-top: 6px;">Buat sesi pertama</a>
+    </div>
+  </section>
+
+  <section class="panel">
+    <p class="cap">Memuat: skeleton seukuran tile</p>
+    <div class="stage" role="status" aria-label="Memuat daftar sesi" style="justify-content: flex-start; gap: 12px;">
+      <div style="display: flex; align-items: center; gap: 10px;"><div class="sk" style="width: 28px; height: 28px;"></div><div class="sk" style="flex: 1; height: 14px;"></div><div class="sk" style="width: 64px; height: 20px;"></div></div>
+      <div class="sk" style="aspect-ratio: 16 / 9; width: 100%;"></div>
+      <div style="display: flex; gap: 10px;"><div class="sk" style="width: 60px; height: 12px;"></div><div class="sk" style="width: 70px; height: 12px;"></div><span style="flex: 1;"></span><div class="sk" style="width: 96px; height: 32px;"></div></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <p class="cap">Error: API tidak bisa dihubungi</p>
+    <div class="stage">
+      <div role="alert" style="display: flex; gap: 12px; padding: 14px 16px; border-radius: 8px; border: 1px solid #5b2a2e; background: #1d1214;">
+        <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="#f87171" stroke-width="1.5" aria-hidden="true" style="flex: none; margin-top: 2px;"><circle cx="8" cy="8" r="6.5"></circle><path d="M8 4.5v4M8 11v.01"></path></svg>
+        <div style="flex: 1; display: flex; flex-direction: column; gap: 4px;">
+          <strong>Daftar sesi tidak bisa dimuat</strong>
+          <span class="muted" style="font-size: 13px;">Server tidak menjawab dalam 10 detik. Sesi yang sedang berjalan tidak terpengaruh.</span>
+          <span class="mono muted" style="font-size: 12px;">GET /api/sessions · 502</span>
+          <div style="margin-top: 8px;"><button type="button" class="btn">Coba lagi</button></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <p class="cap">Konfirmasi aksi yang mengganggu sesi</p>
+    <div class="stage" style="align-items: center; background: rgba(0,0,0,.35);">
+      <div class="card" role="alertdialog" aria-modal="true" aria-labelledby="cf-t" aria-describedby="cf-d" style="width: 100%; max-width: 380px; padding: 20px; display: flex; flex-direction: column; gap: 10px; box-shadow: 0 12px 32px rgba(0,0,0,.5);">
+        <h2 id="cf-t" style="margin: 0; font-size: 16px; font-weight: 600;">Stop sesi Akun utama?</h2>
+        <p id="cf-d" class="muted" style="margin: 0; font-size: 13px;">Jendela browser ditutup. Progres game yang belum tersimpan bisa hilang. Sesi lain tidak terpengaruh.</p>
+        <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px;">
+          <button type="button" class="btn">Batal</button>
+          <button type="button" class="btn btn-destructive">Stop sesi</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <p class="cap">Viewer: koneksi terputus</p>
+    <div class="stage" style="align-items: center; background: #0a0b0d;">
+      <div class="card" role="alert" style="max-width: 340px; padding: 20px; text-align: center; display: flex; flex-direction: column; gap: 8px; align-items: center;">
+        <strong>Koneksi ke viewer terputus</strong>
+        <span class="muted" style="font-size: 13px;">Sesi mungkin berhenti, atau login dashboard sudah kedaluwarsa.</span>
+        <div style="display: flex; gap: 8px; margin-top: 6px;">
+          <button type="button" class="btn btn-primary">Sambung ulang</button>
+          <a class="btn" href="Session.dc.html">Ke detail sesi</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <p class="cap">Toast hasil aksi (pojok kanan bawah)</p>
+    <div class="stage" style="justify-content: flex-end; align-items: flex-end; gap: 8px;">
+      <div class="card" role="status" style="display: flex; align-items: center; gap: 10px; padding: 12px 14px; width: 320px; box-shadow: 0 8px 24px rgba(0,0,0,.45);">
+        <span style="width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none;"></span>
+        <span style="font-size: 13px;">Akun utama: restart selesai</span>
+      </div>
+      <div class="card" role="alert" style="display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; width: 320px; border-color: #5b2a2e; box-shadow: 0 8px 24px rgba(0,0,0,.45);">
+        <span style="width: 8px; height: 8px; border-radius: 50%; background: var(--bad); flex: none; margin-top: 6px;"></span>
+        <span style="font-size: 13px;">Stop 2 sesi: 1 berhasil, 1 gagal (Alt farming: timeout 15 s)</span>
+      </div>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Sesi baru - Seal MSB</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0f1113;--card:#16191d;--muted:#1e2227;--border:#2b3038;--fg:#e8eaed;--mfg:#a0a8b3;--primary:#f4be6a;--pfg:#1a1206;--ok:#4cc38a;--warn:#f5a524;--bad:#f87171}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:'IBM Plex Sans',system-ui,sans-serif;font-size:14px;line-height:1.5}
+a{color:var(--primary)}
+.mono{font-family:'IBM Plex Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 14px;border-radius:6px;border:1px solid var(--border);background:var(--card);color:var(--fg);font:inherit;font-weight:500;cursor:pointer;text-decoration:none;white-space:nowrap}
+.btn:hover{background:var(--muted)}
+.btn:focus-visible,input:focus-visible,.opt:focus-within,.seg button:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.btn-primary{background:var(--primary);border-color:var(--primary);color:var(--pfg)}
+.btn-primary:hover{background:#e8a33d}
+.btn-ghost{background:transparent;border-color:transparent;color:var(--mfg)}
+.muted{color:var(--mfg)}
+.field{display:flex;flex-direction:column;gap:6px}
+.field label,.legend{font-weight:500;font-size:13px}
+.input{height:36px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--fg);font:inherit;padding:0 10px}
+.input[aria-invalid="true"]{border-color:var(--bad)}
+.help{font-size:12px;color:var(--mfg);margin:0}
+.err{font-size:12px;color:var(--bad);margin:0}
+.opt{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:8px;border:1px solid var(--border);cursor:pointer;background:var(--bg)}
+.opt input{accent-color:#f4be6a;margin:0;width:16px;height:16px;cursor:pointer}
+.seg{display:flex;padding:3px;border-radius:8px;background:var(--muted);gap:2px}
+.seg button{flex:1;height:32px;border:0;border-radius:6px;background:transparent;color:var(--mfg);font:inherit;font-size:13px;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--card);color:var(--fg)}
+.seg button:disabled{opacity:.45;cursor:not-allowed}
+.switch{position:relative;width:36px;height:20px;border-radius:10px;border:0;background:var(--muted);cursor:pointer;flex:none;padding:0}
+.switch[aria-checked="true"]{background:var(--primary)}
+.switch span{position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:left .15s}
+.switch[aria-checked="true"] span{left:18px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</helmet>
+<div style="position: relative; width: 1440px; height: 900px; overflow: hidden; background: var(--bg);">
+  <div aria-hidden="true" style="position: absolute; inset: 0; padding: 24px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-content: start; opacity: .35;">
+    <div style="grid-column: 1 / -1; height: 44px; border-bottom: 1px solid var(--border);"></div>
+    <div style="grid-column: 1 / -1; height: 70px; border-radius: 10px; background: var(--card);"></div>
+    <div style="height: 300px; border-radius: 10px; background: var(--card);"></div>
+    <div style="height: 300px; border-radius: 10px; background: var(--card);"></div>
+    <div style="height: 300px; border-radius: 10px; background: var(--card);"></div>
+  </div>
+  <div aria-hidden="true" style="position: absolute; inset: 0; background: rgba(0,0,0,.6);"></div>
+
+  <aside role="dialog" aria-modal="true" aria-labelledby="sheet-title" style="position: absolute; top: 0; right: 0; bottom: 0; width: 480px; box-sizing: border-box; background: var(--card); border-left: 1px solid var(--border); display: flex; flex-direction: column;">
+    <header style="display: flex; align-items: flex-start; gap: 12px; padding: 20px 24px 16px; border-bottom: 1px solid var(--border);">
+      <div style="flex: 1;">
+        <h2 id="sheet-title" style="margin: 0; font-size: 18px; font-weight: 600;">Sesi baru</h2>
+        <p class="muted" style="margin: 4px 0 0; font-size: 13px;">Setiap sesi punya profil browser sendiri, jadi login dan cookie tidak tercampur.</p>
+      </div>
+      <a class="btn btn-ghost" href="Main.dc.html" aria-label="Tutup" style="width: 36px; padding: 0;">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8"></path></svg>
+      </a>
+    </header>
+
+    <form style="flex: 1; overflow: auto; padding: 20px 24px; display: flex; flex-direction: column; gap: 20px;">
+      <div style="display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px;">
+        <div class="field">
+          <label for="sid">ID</label>
+          <input id="sid" class="input mono" value="{{idValue}}" onInput="{{onId}}" maxlength="32" aria-invalid="{{idInvalid}}" aria-describedby="sid-msg">
+        </div>
+        <div class="field">
+          <label for="slabel">Label <span class="muted" style="font-weight: 400;">(opsional)</span></label>
+          <input id="slabel" class="input" placeholder="mis. Akun utama" maxlength="64">
+        </div>
+        <div id="sid-msg" style="grid-column: 1 / -1;">
+          <sc-if value="{{idInvalid}}" hint-placeholder-val="{{ false }}"><p class="err" role="alert">{{idError}}</p></sc-if>
+          <sc-if value="{{idOk}}" hint-placeholder-val="{{ true }}"><p class="help">Huruf, angka, "-" atau "_", maksimal 32 karakter. ID tidak bisa diubah setelah dibuat.</p></sc-if>
+        </div>
+      </div>
+
+      <fieldset style="border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px;">
+        <legend class="legend" style="margin-bottom: 8px;">Browser</legend>
+        <sc-for list="{{browsers}}" as="b" hint-placeholder-count="4">
+          <label class="opt" style="{{b.optStyle}}">
+            <input type="radio" name="browser" checked="{{b.checked}}" onChange="{{b.pick}}">
+            <span style="flex: 1; display: flex; flex-direction: column;">
+              <span style="font-weight: 500;">{{b.name}}</span>
+              <span class="muted" style="font-size: 12px;">{{b.note}}</span>
+            </span>
+            <span class="mono muted" style="font-size: 12px;">{{b.version}}</span>
+          </label>
+        </sc-for>
+        <sc-if value="{{hint}}" hint-placeholder-val="{{ false }}"><p class="help">{{hint}}</p></sc-if>
+      </fieldset>
+
+      <div class="field">
+        <span class="legend" id="mode-l">Mode browser</span>
+        <div class="seg" role="group" aria-labelledby="mode-l">
+          <button type="button" aria-pressed="{{pwOn}}" disabled="{{pwDisabled}}" onClick="{{setPw}}">Playwright</button>
+          <button type="button" aria-pressed="{{manOn}}" onClick="{{setMan}}">Manual</button>
+        </div>
+        <p class="help">{{modeHelp}}</p>
+      </div>
+
+      <div style="display: flex; align-items: flex-start; gap: 12px;">
+        <button type="button" class="switch" role="switch" aria-checked="{{auto}}" aria-labelledby="auto-l" onClick="{{toggleAuto}}"><span></span></button>
+        <div>
+          <div id="auto-l" style="font-weight: 500; font-size: 13px;">Mulai otomatis saat server menyala</div>
+          <p class="help">Berguna untuk akun yang harus selalu online.</p>
+        </div>
+      </div>
+    </form>
+
+    <footer style="display: flex; justify-content: flex-end; gap: 8px; padding: 16px 24px; border-top: 1px solid var(--border);">
+      <a class="btn" href="Main.dc.html">Batal</a>
+      <a class="btn btn-primary" href="Main.dc.html" style="{{submitStyle}}" aria-disabled="{{idInvalid}}">Buat sesi</a>
+    </footer>
+  </aside>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { id: 'F', browser: 'chromium', mode: 'playwright', auto: false };
+  }
+  renderVals() {
+    const st = this.state;
+    const used = ['A', 'B', 'C', 'D', 'E'];
+    let idError = '';
+    if (!/^[A-Za-z0-9_-]{1,32}$/.test(st.id)) idError = 'Gunakan 1 sampai 32 huruf, angka, "-" atau "_".';
+    else if (used.indexOf(st.id) >= 0) idError = 'ID ' + st.id + ' sudah dipakai sesi lain.';
+    const list = [
+      { kind: 'chromium', name: 'Chromium', note: 'Bawaan server', version: '148.0', manualOnly: false },
+      { kind: 'chrome', name: 'Google Chrome', note: 'Dengan codec media proprietary', version: '148.0', manualOnly: false },
+      { kind: 'brave', name: 'Brave', note: 'Shields bisa memblokir game', version: '1.86', manualOnly: false },
+      { kind: 'opera', name: 'Opera', note: 'Hanya mode Manual', version: '124.0', manualOnly: true }
+    ];
+    const hints = {
+      brave: 'Jika game tidak termuat, matikan Shields untuk situs game lewat viewer (ikon singa di address bar).',
+      opera: 'Login dengan verifikasi manusia dan WebGL belum diverifikasi di server.'
+    };
+    const cur = list.find((b) => b.kind === st.browser);
+    const browsers = list.map((b) => Object.assign({}, b, {
+      checked: b.kind === st.browser,
+      optStyle: b.kind === st.browser ? 'border-color:#8a6a2c;background:#1f1a10;' : '',
+      pick: () => this.setState({ browser: b.kind, mode: b.manualOnly ? 'manual' : st.mode })
+    }));
+    return {
+      idValue: st.id,
+      onId: (e) => this.setState({ id: e.target.value }),
+      idInvalid: idError !== '',
+      idOk: idError === '',
+      idError,
+      browsers,
+      hint: hints[st.browser] || '',
+      pwOn: st.mode === 'playwright',
+      manOn: st.mode === 'manual',
+      pwDisabled: cur.manualOnly,
+      setPw: () => this.setState({ mode: 'playwright' }),
+      setMan: () => this.setState({ mode: 'manual' }),
+      modeHelp: st.mode === 'manual'
+        ? 'Browser biasa tanpa kanal otomasi. Pakai ini untuk login dengan verifikasi manusia. Dioperasikan hanya lewat viewer.'
+        : 'Bisa membuka halaman awal dan menjalankan rutin diagnostik dari dashboard.',
+      auto: st.auto,
+      toggleAuto: () => this.setState({ auto: !st.auto }),
+      submitStyle: idError ? 'opacity:.5;pointer-events:none;' : ''
+    };
+  }
+}
+</script>
+</body>
+</html>

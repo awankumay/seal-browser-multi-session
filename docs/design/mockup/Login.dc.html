@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Masuk - Seal MSB</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0f1113;--card:#16191d;--muted:#1e2227;--border:#2b3038;--fg:#e8eaed;--mfg:#a0a8b3;--primary:#f4be6a;--pfg:#1a1206;--bad:#f87171}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:'IBM Plex Sans',system-ui,sans-serif;font-size:14px;line-height:1.5}
+.btn{display:inline-flex;align-items:center;justify-content:center;height:40px;padding:0 14px;border-radius:6px;border:1px solid var(--primary);background:var(--primary);color:var(--pfg);font:inherit;font-weight:600;cursor:pointer;text-decoration:none}
+.btn:hover{background:#e8a33d}
+.btn:focus-visible,.input:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.field{display:flex;flex-direction:column;gap:6px}
+.field label{font-weight:500;font-size:13px}
+.input{height:40px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--fg);font:inherit;padding:0 10px}
+.muted{color:var(--mfg)}
+</style>
+</helmet>
+<div style="width: 720px; height: 720px; display: flex; align-items: center; justify-content: center; background: var(--bg);">
+  <main style="width: 360px; display: flex; flex-direction: column; gap: 20px;">
+    <div style="display: flex; flex-direction: column; align-items: flex-start; gap: 12px;">
+      <svg width="36" height="36" viewBox="0 0 22 22" aria-hidden="true"><rect x="1" y="1" width="9" height="9" rx="2" fill="#f4be6a"></rect><rect x="12" y="1" width="9" height="9" rx="2" fill="none" stroke="#f4be6a" stroke-width="1.5"></rect><rect x="1" y="12" width="9" height="9" rx="2" fill="none" stroke="#f4be6a" stroke-width="1.5"></rect><rect x="12" y="12" width="9" height="9" rx="2" fill="#f4be6a"></rect></svg>
+      <div>
+        <h1 style="margin: 0; font-size: 22px; font-weight: 600;">Masuk ke Seal Miriel Sessions</h1>
+        <p class="muted" style="margin: 4px 0 0;">Khusus administrator server ini.</p>
+      </div>
+    </div>
+    <form style="display: flex; flex-direction: column; gap: 14px;">
+      <div role="alert" style="padding: 10px 12px; border-radius: 6px; border: 1px solid #5b2a2e; background: #1d1214; font-size: 13px;">Terlalu banyak percobaan login. Tunggu beberapa menit lalu coba lagi.</div>
+      <div class="field"><label for="u">Username</label><input id="u" class="input" autocomplete="username" value="admin"></div>
+      <div class="field"><label for="p">Password</label><input id="p" class="input" type="password" autocomplete="current-password"></div>
+      <a class="btn" href="Main.dc.html">Masuk</a>
+    </form>
+    <p class="muted" style="margin: 0; font-size: 12px;">Sesi browser tetap berjalan saat Anda keluar. Yang terputus hanya viewer yang sedang dibuka.</p>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":720,"height":720}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

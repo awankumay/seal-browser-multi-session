@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Detail sesi - Seal MSB</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0f1113;--card:#16191d;--muted:#1e2227;--border:#2b3038;--fg:#e8eaed;--mfg:#a0a8b3;--primary:#f4be6a;--pfg:#1a1206;--ok:#4cc38a;--warn:#f5a524;--bad:#f87171}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:'IBM Plex Sans',system-ui,sans-serif;font-size:14px;line-height:1.5}
+a{color:var(--primary)}a:hover{color:#ffd796}
+.mono{font-family:'IBM Plex Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 14px;border-radius:6px;border:1px solid var(--border);background:var(--card);color:var(--fg);font:inherit;font-weight:500;cursor:pointer;text-decoration:none;white-space:nowrap}
+.btn:hover{background:var(--muted);color:var(--fg)}
+.btn:focus-visible,a:focus-visible,input:focus-visible,.tabs button:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.btn-primary{background:var(--primary);border-color:var(--primary);color:var(--pfg)}
+.btn-primary:hover{background:#e8a33d;color:var(--pfg)}
+.btn-danger{color:var(--bad)}
+.btn-destructive{background:#b91c1c;border-color:#b91c1c;color:#fff}
+.btn-sm{height:32px;padding:0 10px;font-size:13px}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px}
+.badge{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border-radius:6px;border:1px solid var(--border);font-size:12px;font-weight:500;white-space:nowrap}
+.dot{width:7px;height:7px;border-radius:50%;flex:none}
+.muted{color:var(--mfg)}
+.sid{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:8px;border:1px solid var(--primary);color:var(--primary);font-family:'IBM Plex Mono',monospace;font-weight:500;font-size:16px;flex:none}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--border);overflow-x:auto}
+.tabs button{height:40px;padding:0 14px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--mfg);font:inherit;font-weight:500;cursor:pointer;white-space:nowrap}
+.tabs button[aria-selected="true"]{color:var(--fg);border-bottom-color:var(--primary)}
+.ct{margin:0 0 12px;font-size:14px;font-weight:600}
+dl.kv{margin:0;display:grid;grid-template-columns:auto 1fr;gap:8px 16px;font-size:13px}
+dl.kv dt{color:var(--mfg)}
+dl.kv dd{margin:0;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.field{display:flex;flex-direction:column;gap:6px}
+.field label{font-weight:500;font-size:13px}
+.input{height:36px;border-radius:6px;border:1px solid var(--border);background:var(--bg);color:var(--fg);font:inherit;padding:0 10px}
+.help{font-size:12px;color:var(--mfg);margin:0}
+.log{display:grid;grid-template-columns:auto auto 1fr;gap:2px 12px;font-family:'IBM Plex Mono',monospace;font-size:12px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</helmet>
+<div style="min-height: 100vh; display: flex; flex-direction: column;">
+  <header style="display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 10px 24px; border-bottom: 1px solid var(--border);">
+    <a href="Main.dc.html" style="display: flex; align-items: center; gap: 10px; color: var(--fg); text-decoration: none; font-weight: 600;">
+      <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><rect x="1" y="1" width="9" height="9" rx="2" fill="#f4be6a"></rect><rect x="12" y="1" width="9" height="9" rx="2" fill="none" stroke="#f4be6a" stroke-width="1.5"></rect><rect x="1" y="12" width="9" height="9" rx="2" fill="none" stroke="#f4be6a" stroke-width="1.5"></rect><rect x="12" y="12" width="9" height="9" rx="2" fill="#f4be6a"></rect></svg>
+      Seal Miriel Sessions
+    </a>
+    <nav aria-label="Utama" style="display: flex; gap: 4px; flex: 1;">
+      <a href="Main.dc.html" style="display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border-radius: 6px; background: var(--muted); color: var(--fg); text-decoration: none; font-weight: 500;" aria-current="page">Sesi</a>
+      <a href="System.dc.html" style="display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border-radius: 6px; color: var(--mfg); text-decoration: none; font-weight: 500;">Sistem</a>
+    </nav>
+    <span class="muted" style="font-size: 13px;">admin</span>
+    <a class="btn btn-sm" href="Login.dc.html">Keluar</a>
+  </header>
+
+  <main style="flex: 1; width: 100%; max-width: 1200px; margin: 0 auto; box-sizing: border-box; padding: 20px 24px 40px; display: flex; flex-direction: column; gap: 16px;">
+    <nav aria-label="Breadcrumb" style="font-size: 13px;" class="muted"><a href="Main.dc.html">Sesi</a> <span aria-hidden="true">/</span> <span class="mono">A</span></nav>
+
+    <div style="display: flex; align-items: center; gap: 14px; flex-wrap: wrap;">
+      <span class="sid">A</span>
+      <div style="flex: 1; min-width: 220px;">
+        <div style="display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+          <h1 style="margin: 0; font-size: 24px; font-weight: 600;">Akun utama</h1>
+          <span class="badge"><span class="dot" style="background: var(--ok);"></span>Berjalan</span>
+        </div>
+        <p class="muted" style="margin: 2px 0 0; font-size: 13px;">Chromium 148.0 · Playwright · display <span class="mono">:101</span> · aktif <span class="mono">3j 12m</span></p>
+      </div>
+      <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+        <button type="button" class="btn">Restart</button>
+        <button type="button" class="btn btn-danger">Stop</button>
+        <a class="btn btn-primary" href="Viewer.dc.html">Buka viewer</a>
+      </div>
+    </div>
+
+    <div class="tabs" role="tablist" aria-label="Bagian sesi">
+      <sc-for list="{{tabs}}" as="t" hint-placeholder-count="4">
+        <button type="button" role="tab" aria-selected="{{t.on}}" onClick="{{t.pick}}">{{t.label}}</button>
+      </sc-for>
+    </div>
+
+    <sc-if value="{{isOverview}}" hint-placeholder-val="{{ true }}">
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px;">
+        <section class="card" style="padding: 16px;">
+          <h2 class="ct">Halaman saat ini</h2>
+          <dl class="kv">
+            <dt>URL</dt><dd class="mono" title="https://game.example/play">https://game.example/play</dd>
+            <dt>Judul</dt><dd>[judul halaman game]</dd>
+            <dt>Aktivitas</dt><dd>12 detik lalu</dd>
+          </dl>
+          <div style="margin-top: 14px;"><button type="button" class="btn btn-sm">Buka lagi halaman awal</button></div>
+        </section>
+
+        <section class="card" style="padding: 16px;">
+          <h2 class="ct">Sumber daya</h2>
+          <dl class="kv">
+            <dt>CPU</dt><dd><span class="mono">38,2%</span> <span class="muted">dari satu core</span></dd>
+            <dt>Memori</dt><dd><span class="mono">812 MB</span> <span class="muted">· 9 proses</span></dd>
+            <dt>GPU</dt><dd><span class="mono">14%</span> <span class="muted">· 96 MB VRAM</span></dd>
+          </dl>
+        </section>
+
+        <section class="card" style="padding: 16px;">
+          <h2 class="ct">Riwayat</h2>
+          <dl class="kv">
+            <dt>Dibuat</dt><dd class="mono">02 Nov 2026 09:14</dd>
+            <dt>Dimulai</dt><dd class="mono">19 Nov 2026 12:51</dd>
+            <dt>Berhenti terakhir</dt><dd class="mono">19 Nov 2026 12:50</dd>
+            <dt>Crash / restart</dt><dd><span class="mono">0</span> / <span class="mono">3</span></dd>
+            <dt>Recovery otomatis</dt><dd><span class="mono">0</span> percobaan</dd>
+          </dl>
+        </section>
+
+        <section class="card" style="padding: 16px; grid-column: 1 / -1;">
+          <div style="display: flex; align-items: center; gap: 12px; margin-bottom: 12px;">
+            <h2 class="ct" style="margin: 0; flex: 1;">Log terbaru</h2>
+            <button type="button" class="btn btn-sm" onClick="{{goLog}}">Lihat semua log</button>
+          </div>
+          <div class="log" role="log">
+            <span class="muted">14:02:11</span><span style="color: var(--ok);">info</span><span>Navigasi selesai: /play</span>
+            <span class="muted">14:01:58</span><span style="color: var(--warn);">warn</span><span>WebGL context lost, dipulihkan dalam 1,2 s</span>
+            <span class="muted">12:51:03</span><span style="color: var(--ok);">info</span><span>Browser dimulai (pid 48211)</span>
+          </div>
+        </section>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{isLog}}" hint-placeholder-val="{{ false }}">
+      <section class="card" style="padding: 16px; display: flex; flex-direction: column; gap: 12px;">
+        <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
+          <input class="input" type="search" placeholder="Cari di log" aria-label="Cari di log" style="flex: 1; min-width: 200px;">
+          <label class="muted" style="display: inline-flex; align-items: center; gap: 6px; font-size: 13px;"><input type="checkbox" style="accent-color: #f4be6a;"> Hanya warn dan error</label>
+          <span class="badge"><span class="dot" style="background: var(--ok);"></span>Diperbarui tiap 4 s</span>
+        </div>
+        <div class="log" role="log" style="max-height: 520px; overflow: auto; padding: 12px; border-radius: 8px; background: var(--bg); border: 1px solid var(--border);">
+          <span class="muted">14:02:11</span><span style="color: var(--ok);">info</span><span>Navigasi selesai: /play</span>
+          <span class="muted">14:01:58</span><span style="color: var(--warn);">warn</span><span>WebGL context lost, dipulihkan dalam 1,2 s</span>
+          <span class="muted">13:40:22</span><span style="color: var(--ok);">info</span><span>Viewer tersambung (tiket sekali pakai)</span>
+          <span class="muted">12:51:03</span><span style="color: var(--ok);">info</span><span>Browser dimulai (pid 48211)</span>
+          <span class="muted">12:50:57</span><span style="color: var(--ok);">info</span><span>Restart diminta oleh admin</span>
+          <span class="muted">09:12:40</span><span style="color: var(--bad);">error</span><span>Navigasi timeout setelah 30 s: /play</span>
+        </div>
+      </section>
+    </sc-if>
+
+    <sc-if value="{{isSettings}}" hint-placeholder-val="{{ false }}">
+      <div style="display: flex; flex-direction: column; gap: 16px;">
+        <form class="card" style="padding: 16px; display: flex; flex-direction: column; gap: 16px;">
+          <h2 class="ct" style="margin: 0;">Pengaturan sesi</h2>
+          <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 16px;">
+            <div class="field"><label for="lb">Label</label><input id="lb" class="input" value="Akun utama"></div>
+            <div class="field"><label for="su">URL awal</label><input id="su" class="input mono" type="url" value="https://game.example/play"><p class="help">Hanya origin di ALLOWED_START_ORIGINS yang diterima.</p></div>
+          </div>
+          <div class="field">
+            <label for="br">Browser</label>
+            <select id="br" class="input" style="max-width: 320px; cursor: pointer;"><option>Chromium 148.0</option><option>Google Chrome 148.0</option><option>Brave 1.86</option><option>Opera 124.0 (hanya Manual)</option></select>
+            <div role="note" style="display: flex; gap: 8px; padding: 10px 12px; border-radius: 6px; border: 1px solid #5a4313; background: #241c0d; font-size: 13px; max-width: 720px;">Ganti browser berarti profil baru: login game tidak ikut pindah. Profil Chromium tetap tersimpan dan kembali dipakai jika Anda beralih lagi.</div>
+          </div>
+          <label style="display: flex; align-items: center; gap: 10px; font-size: 13px; cursor: pointer;"><input type="checkbox" checked="{{ true }}" style="accent-color: #f4be6a; width: 16px; height: 16px;"> Mulai otomatis saat server menyala</label>
+          <p class="help">URL awal, browser, dan mode dipakai pada start berikutnya.</p>
+          <div><button type="button" class="btn btn-primary">Simpan perubahan</button></div>
+        </form>
+
+        <section class="card" style="padding: 16px; border-color: #5b2a2e; display: flex; flex-direction: column; gap: 12px;">
+          <h2 class="ct" style="margin: 0; color: var(--bad);">Hapus sesi</h2>
+          <p class="muted" style="margin: 0; font-size: 13px;">Stop sesi dulu sebelum menghapus. Pilih apakah profil browser (login, cookie, storage) ikut dibuang.</p>
+          <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button type="button" class="btn btn-danger" disabled="{{ true }}">Hapus, simpan profil</button>
+            <button type="button" class="btn btn-destructive" disabled="{{ true }}">Hapus dan pindahkan profil ke trash</button>
+          </div>
+        </section>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{isDiag}}" hint-placeholder-val="{{ false }}">
+      <section class="card" style="padding: 16px; display: flex; flex-direction: column; gap: 12px;">
+        <h2 class="ct" style="margin: 0;">Rutin diagnostik</h2>
+        <p class="muted" style="margin: 0; font-size: 13px;">Hanya rutin yang disetujui. Gameplay tidak pernah diotomasi. Tidak tersedia di mode Manual.</p>
+        <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column;">
+          <li style="display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--border);">
+            <div style="flex: 1;"><div class="mono" style="font-weight: 500;">webgl-check</div><div class="muted" style="font-size: 13px;">Cek apakah WebGL berjalan di GPU atau di CPU.</div></div>
+            <button type="button" class="btn btn-sm">Jalankan</button>
+          </li>
+          <li style="display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--border);">
+            <div style="flex: 1;"><div class="mono" style="font-weight: 500;">screenshot</div><div class="muted" style="font-size: 13px;">Ambil satu tangkapan layar halaman saat ini.</div></div>
+            <button type="button" class="btn btn-sm">Jalankan</button>
+          </li>
+        </ul>
+        <pre class="mono" style="margin: 0; padding: 12px; border-radius: 8px; background: var(--bg); border: 1px solid var(--border); font-size: 12px; overflow: auto;">{ "routine": "webgl-check", "renderer": "hardware", "ok": true }</pre>
+      </section>
+    </sc-if>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1200}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { tab: 'overview' };
+  }
+  renderVals() {
+    const tab = this.state.tab;
+    const defs = [['overview', 'Ringkasan'], ['log', 'Log'], ['settings', 'Pengaturan'], ['diag', 'Diagnostik']];
+    return {
+      tabs: defs.map((d) => ({ label: d[1], on: tab === d[0], pick: () => this.setState({ tab: d[0] }) })),
+      isOverview: tab === 'overview',
+      isLog: tab === 'log',
+      isSettings: tab === 'settings',
+      isDiag: tab === 'diag',
+      goLog: () => this.setState({ tab: 'log' })
+    };
+  }
+}
+</script>
+</body>
+</html>
