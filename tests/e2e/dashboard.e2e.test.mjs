@@ -621,6 +621,8 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
     const tBefore = await title();
     await p.touchscreen.tap(screenBox.x + screenBox.width * 0.3, screenBox.y + screenBox.height * 0.7);
     await waitUntil(async () => (await title()).startsWith('clicked:') && (await title()) !== tBefore, 15_000, 'direct touch did not click A');
+    // noVNC's own arrow (a canvas on <body> on touch screens) must not sit on the game
+    assert.equal(await p.locator('body > canvas').evaluateAll((cs) => cs.filter((c) => getComputedStyle(c).display !== 'none' && getComputedStyle(c).visibility !== 'hidden').length), 0, 'a mouse arrow is drawn over the game');
     await p.screenshot({ path: path.join(shots, '19a-game-phone-portrait-direct.png') });
 
     // Trackpad on request: it sits under the game, nothing covers the game

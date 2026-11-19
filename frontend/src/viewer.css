@@ -87,6 +87,10 @@
 .trackpad-buttons .btn { min-height: 52px; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .trackpad-buttons .btn.held { background: var(--x-primary-2); border-color: var(--x-primary); color: var(--x-on-primary); }
 body.trackpad-on #noVNC_mouse_capture_elem { pointer-events: none !important; }
+/* On touch screens noVNC draws the remote mouse arrow itself (a fixed canvas on <body>) where the
+   finger last was. With direct touch the finger is the pointer, and Pad draws its own cursor,
+   so that arrow only covers the game. */
+body.trackpad-on > canvas { display: none !important; }
 .conn { font-size: 0.8rem; color: var(--x-muted); }
 .conn-connected { color: #86efac; }
 .conn-error { color: #fca5a5; }
