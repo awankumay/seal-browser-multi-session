@@ -34,6 +34,10 @@ sudo scripts/setup.sh --mode container
 # (hanya jika server belum punya Docker: tambahkan --install-engine docker)
 ```
 
+Panduan instalasi lengkap (container, Docker atau Podman):
+- **Ubuntu Server 24.04**: [docs/install-ubuntu.md](docs/install-ubuntu.md)
+- **Windows 10/11** (Docker Desktop atau Podman Desktop di WSL2): [docs/install-windows.md](docs/install-windows.md)
+
 Setelah selesai, buka `https://msb.domainanda.com/`, login sebagai `admin`, buat session
 (misalnya A dan B), lalu tekan **Start** dan **Open viewer**.
 
@@ -50,10 +54,12 @@ Perintah harian (semua lewat `scripts/msb.sh`):
 | Uninstall (data tetap disimpan) | `sudo scripts/msb.sh uninstall` · `--dry-run` · `--purge` (hapus semua data) |
 | Ganti password admin | `scripts/msb.sh hash-password` lalu ubah `ADMIN_PASSWORD_HASH` |
 
-Untuk 4 session: ubah `MAX_SESSIONS=4` di file env lalu `scripts/msb.sh restart`
+Untuk 4 session: ubah `MAX_SESSIONS=4` di file env lalu `sudo scripts/msb.sh restart`
 (disarankan minimal 4 vCPU / 8 GB RAM).
 
 ## Documentation
+- [How To Install: Ubuntu Server](docs/install-ubuntu.md) (container, Docker/Podman, Bahasa Indonesia)
+- [How To Install: Windows 10/11](docs/install-windows.md) (Docker Desktop/Podman Desktop, Bahasa Indonesia)
 - [Installation](docs/installation.md): standalone, container, Podman, HTTPS, VPN
 - [Operations](docs/operations.md): start/stop, logs, update, backup, scaling, sizing
 - [Cloudflare Tunnel](docs/deployment-cloudflare.md)

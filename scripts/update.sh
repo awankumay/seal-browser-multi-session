@@ -61,13 +61,16 @@ else
   info "rebuilding container image"
   build_image --pull
   tunnel=()
+  services=(seal-msb)  # named: podman-compose 1.0.x ignores `profiles:`
   if [[ -n "$(env_get "$MSB_REPO_DIR/.env" CLOUDFLARE_TUNNEL_TOKEN 2>/dev/null)" ]]; then
     tunnel=(--profile tunnel)
+    services+=(cloudflared)
     info "pulling the cloudflared image"
     compose "${tunnel[@]}" pull cloudflared
   fi
   if (( RESTART )); then
-    compose "${tunnel[@]}" up -d
+    # --force-recreate: podman-compose 1.0.x keeps the old container on `up -d` after a rebuild.
+    compose "${tunnel[@]}" up -d --force-recreate "${services[@]}"
     health_check || die "container is unhealthy after update: scripts/logs.sh app"
   fi
 fi

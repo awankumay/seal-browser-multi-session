@@ -154,6 +154,8 @@ build_image() {
     info "including extra browsers in the image: $browsers"
     extra+=(--build-arg "EXTRA_BROWSERS=$browsers")
   fi
+  # Podman defaults to the OCI image format, which drops HEALTHCHECK; keep Docker's format.
+  [[ "$engine" == podman ]] && extra+=(--format docker)
   (( $# )) && extra+=("$@")
   (cd "$MSB_REPO_DIR" && run "$engine" build "${extra[@]}" -f deploy/docker/Dockerfile -t localhost/seal-msb:latest .)
 }
