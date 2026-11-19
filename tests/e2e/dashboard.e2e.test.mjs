@@ -112,82 +112,88 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
     await page.goto(BASE);
     await page.getByLabel('Username').fill('admin');
     await page.getByLabel('Password').fill('not-the-password');
-    await page.getByRole('button', { name: 'Sign in' }).click();
-    await page.getByText('Invalid username or password').waitFor();
+    await page.getByRole('button', { name: 'Masuk', exact: true }).click();
+    await page.getByText('Username atau password salah').waitFor();
     await page.getByLabel('Password').fill(PASSWORD);
-    await page.getByRole('button', { name: 'Sign in' }).click();
-    await page.getByRole('heading', { name: 'Sessions', exact: true }).waitFor();
-    await page.getByText('No sessions yet').waitFor();
+    await page.getByRole('button', { name: 'Masuk', exact: true }).click();
+    await page.getByRole('heading', { name: 'Sesi', exact: true }).waitFor();
+    await page.getByText('Belum ada sesi').waitFor();
   });
 
   await t.test('create and start sessions A and B from the dashboard', async () => {
     for (const id of ['A', 'B']) {
+      await page.getByRole('button', { name: id === 'A' ? 'Buat sesi pertama' : 'Sesi baru' }).click();
       await page.getByLabel('ID', { exact: true }).fill(id);
-      await page.getByRole('button', { name: 'Create session' }).click();
-      await page.getByRole('link', { name: `Session ${id}` }).waitFor();
+      await page.getByRole('button', { name: 'Buat sesi', exact: true }).click();
+      await page.locator(`article[data-session="${id}"]`).getByRole('link', { name: `Session ${id}`, exact: true }).waitFor();
     }
-    await page.getByText('Session limit reached').waitFor();
+    await page.getByText('Batas sesi tercapai').waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Sesi baru' }).isDisabled(), true);
     for (const id of ['A', 'B']) {
-      await page.locator('article', { hasText: `ID ${id}` }).getByRole('button', { name: 'Start' }).click();
+      await page.locator(`article[data-session="${id}"]`).getByRole('button', { name: 'Mulai' }).click();
       await waitUntil(async () => (await apiSession(page, id)).state === 'RUNNING', 60_000, `session ${id} did not start`);
     }
-    await page.locator('article', { hasText: 'ID B' }).getByRole('button', { name: 'Open viewer' }).waitFor();
+    await page.locator('article[data-session="B"]').getByRole('button', { name: 'Buka viewer' }).waitFor();
     await page.screenshot({ path: path.join(shots, '01-dashboard-two-running.png'), fullPage: true });
   });
 
   await t.test('pause view closes preview streams without touching the browsers', async () => {
-    const tileA = page.locator('article', { hasText: 'ID A' });
-    const tileB = page.locator('article', { hasText: 'ID B' });
+    const tileA = page.locator('article[data-session="A"]');
+    const tileB = page.locator('article[data-session="B"]');
     const streams = page.locator('.stream-count');
-    await tileA.locator('.preview-tag', { hasText: 'LIVE' }).waitFor({ timeout: 20_000 });
-    await tileB.locator('.preview-tag', { hasText: 'LIVE' }).waitFor({ timeout: 20_000 });
-    await streams.filter({ hasText: 'Streams 2/2' }).waitFor();
+    await tileA.locator('.preview-tag[data-live]').waitFor({ timeout: 20_000 });
+    await tileB.locator('.preview-tag[data-live]').waitFor({ timeout: 20_000 });
+    await streams.filter({ hasText: 'Stream 2/2' }).waitFor();
     await page.waitForTimeout(800);
 
-    await tileA.getByRole('button', { name: 'Pause preview of Session A' }).click();
-    await tileA.getByText('PAUSED · manual').waitFor();
-    await streams.filter({ hasText: 'Streams 1/2' }).waitFor();
+    await tileA.getByRole('button', { name: 'Jeda pratinjau Session A' }).click();
+    await tileA.locator('strong[data-reason=manual]').waitFor();
+    await streams.filter({ hasText: 'Stream 1/2' }).waitFor();
     assert.equal(await tileA.locator('.preview-screen canvas').count(), 0, 'paused tile still has a VNC canvas');
     assert.equal(await tileA.locator('img.preview-snapshot').count(), 1, 'paused tile shows no last frame');
     assert.equal((await apiSession(page, 'A')).state, 'RUNNING');
-    await tileB.locator('.preview-tag', { hasText: 'LIVE' }).waitFor();
+    await tileB.locator('.preview-tag[data-live]').waitFor();
     await page.screenshot({ path: path.join(shots, '13-pause-one-tile.png'), fullPage: true });
 
     await page.reload();
-    await tileA.getByText('PAUSED · manual').waitFor({ timeout: 10_000 });
-    await tileB.locator('.preview-tag', { hasText: 'LIVE' }).waitFor({ timeout: 20_000 });
+    await tileA.locator('strong[data-reason=manual]').waitFor({ timeout: 10_000 });
+    await tileB.locator('.preview-tag[data-live]').waitFor({ timeout: 20_000 });
 
-    await page.getByRole('button', { name: '⏸ Pause all previews' }).click();
-    await tileB.getByText('PAUSED · all').waitFor();
-    await streams.filter({ hasText: 'Streams 0/2' }).waitFor();
-    await tileB.getByRole('button', { name: '▶ Resume' }).click();
-    await tileB.locator('.preview-tag', { hasText: 'LIVE' }).waitFor({ timeout: 20_000 });
-    await tileA.getByText('PAUSED · all').waitFor();
+    await page.getByRole('button', { name: 'Pratinjau', exact: true }).click();
+    await page.getByRole('button', { name: 'Jeda semua pratinjau' }).click();
+    await page.keyboard.press('Escape');
+    await tileB.locator('strong[data-reason=all]').waitFor();
+    await streams.filter({ hasText: 'Stream 0/2' }).waitFor();
+    await tileB.getByRole('button', { name: 'Lanjutkan pratinjau' }).click();
+    await tileB.locator('.preview-tag[data-live]').waitFor({ timeout: 20_000 });
+    await tileA.locator('strong[data-reason=all]').waitFor();
 
-    await page.getByRole('button', { name: '▶ Resume all previews' }).click();
-    await streams.filter({ hasText: 'Streams 2/2' }).waitFor({ timeout: 20_000 });
+    await page.getByRole('button', { name: 'Pratinjau', exact: true }).click();
+    await page.getByRole('button', { name: 'Lanjutkan semua pratinjau' }).click();
+    await page.keyboard.press('Escape');
+    await streams.filter({ hasText: 'Stream 2/2' }).waitFor({ timeout: 20_000 });
     for (const id of ['A', 'B']) assert.equal((await apiSession(page, id)).state, 'RUNNING');
   });
 
   await t.test('previews scrolled off screen pause automatically and resume when visible', async () => {
-    const small = await browser.newContext({ viewport: { width: 600, height: 520 } });
+    const small = await browser.newContext({ viewport: { width: 700, height: 520 } });
     const p = await small.newPage();
     await p.goto(BASE);
     await p.getByLabel('Username').fill('admin');
     await p.getByLabel('Password').fill(PASSWORD);
-    await p.getByRole('button', { name: 'Sign in' }).click();
-    const tileA = p.locator('article', { hasText: 'ID A' });
-    const tileB = p.locator('article', { hasText: 'ID B' });
-    await tileA.locator('.preview-tag', { hasText: 'LIVE' }).waitFor({ timeout: 20_000 });
-    await tileB.getByText('PAUSED · auto').waitFor({ timeout: 10_000 });
-    await tileB.locator('.tile-foot').scrollIntoViewIfNeeded();
-    await tileB.locator('.preview-tag', { hasText: 'LIVE' }).waitFor({ timeout: 20_000 });
-    await tileA.getByText('PAUSED · auto').waitFor({ timeout: 10_000 });
+    await p.getByRole('button', { name: 'Masuk', exact: true }).click();
+    const tileA = p.locator('article[data-session="A"]');
+    const tileB = p.locator('article[data-session="B"]');
+    await tileA.locator('.preview-tag[data-live]').waitFor({ timeout: 20_000 });
+    await tileB.locator('strong[data-reason=auto]').waitFor({ timeout: 10_000 });
+    await tileB.locator('footer').scrollIntoViewIfNeeded();
+    await tileB.locator('.preview-tag[data-live]').waitFor({ timeout: 20_000 });
+    await tileA.locator('strong[data-reason=auto]').waitFor({ timeout: 10_000 });
     await small.close();
   });
 
   await t.test('remote viewer delivers mouse and keyboard to session A only', async () => {
-    await page.locator('article', { hasText: 'ID A' }).getByRole('button', { name: 'Open viewer' }).click();
+    await page.locator('article[data-session="A"]').getByRole('button', { name: 'Buka viewer' }).click();
     await page.locator('.conn-connected').waitFor({ timeout: 20_000 });
     const canvas = page.locator('[data-testid=viewer-screen] canvas');
     await canvas.waitFor();
@@ -200,7 +206,7 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
     assert.match((await apiSession(page, 'B')).pageTitle, /^fixture visits=1$/);
     await page.waitForTimeout(800);
     await page.screenshot({ path: path.join(shots, '02-viewer-session-a.png') });
-    await page.getByRole('button', { name: '← Back' }).click();
+    await page.getByRole('button', { name: 'Detail sesi' }).click();
   });
 
   await t.test('profiles are isolated and persist across browser restarts', async () => {
@@ -209,8 +215,8 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
     // The call above has no CSRF token, so it must be rejected; use the UI instead.
     assert.equal((await apiSession(page, 'A')).restartCount, 0);
     await page.goto(`${BASE}/sessions/A`);
-    await page.getByRole('button', { name: 'Restart' }).first().click();
-    await page.getByRole('button', { name: 'Restart session' }).click();
+    await page.getByRole('button', { name: 'Restart', exact: true }).click();
+    await page.getByRole('button', { name: 'Restart sesi' }).click();
     await waitUntil(async () => {
       const s = await apiSession(page, 'A');
       return s.state === 'RUNNING' && s.restartCount === 1 && s.pageTitle === 'fixture visits=2';
@@ -220,8 +226,8 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
 
   await t.test('stopping B does not affect A', async () => {
     await page.goto(`${BASE}/sessions/B`);
-    await page.getByRole('button', { name: 'Stop' }).first().click();
-    await page.getByRole('button', { name: 'Stop session' }).click();
+    await page.getByRole('button', { name: 'Stop', exact: true }).click();
+    await page.getByRole('button', { name: 'Stop sesi' }).click();
     await waitUntil(async () => (await apiSession(page, 'B')).state === 'STOPPED', 30_000, 'B did not stop');
     assert.equal((await apiSession(page, 'A')).state, 'RUNNING');
   });
@@ -256,8 +262,8 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
     await page.goto(BASE);
     await page.getByLabel('Password').fill(PASSWORD);
     await page.getByLabel('Username').fill('admin');
-    await page.getByRole('button', { name: 'Sign in' }).click();
-    await page.getByRole('heading', { name: 'Sessions', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Masuk', exact: true }).click();
+    await page.getByRole('heading', { name: 'Sesi', exact: true }).waitFor();
     await waitUntil(async () => (await apiSession(page, 'A')).state === 'RUNNING', 60_000, 'A not restored after restart');
     assert.equal((await apiSession(page, 'B')).state, 'STOPPED');
     await waitUntil(async () => (await apiSession(page, 'A')).pageTitle === `fixture visits=${visitsBefore + 1}`, 15_000, 'A profile not persisted across service restart');
@@ -269,10 +275,13 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
     await p.goto(BASE);
     await p.getByLabel('Username').fill('admin');
     await p.getByLabel('Password').fill(PASSWORD);
-    await p.getByRole('button', { name: 'Sign in' }).click();
-    await p.getByRole('heading', { name: 'Sessions', exact: true }).waitFor();
+    await p.getByRole('button', { name: 'Masuk', exact: true }).click();
+    await p.getByRole('heading', { name: 'Sesi', exact: true }).waitFor();
     await p.screenshot({ path: path.join(shots, '04-mobile-dashboard.png'), fullPage: true });
-    await p.locator('article', { hasText: 'ID A' }).getByRole('button', { name: 'Open viewer' }).click();
+    // the phone list offers Main (game mode); the plain viewer opens from the session detail
+    await p.getByRole('button', { name: 'Main' }).first().waitFor();
+    await p.goto(`${BASE}/sessions/A`);
+    await p.getByRole('button', { name: 'Buka viewer' }).click();
     await p.locator('.conn-connected').waitFor({ timeout: 20_000 });
     const canvas = p.locator('[data-testid=viewer-screen] canvas');
     const box = await canvas.boundingBox();
@@ -289,14 +298,14 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
     await p.goto(BASE);
     await p.getByLabel('Username').fill('admin');
     await p.getByLabel('Password').fill(PASSWORD);
-    await p.getByRole('button', { name: 'Sign in' }).click();
-    await p.getByRole('heading', { name: 'Sessions', exact: true }).waitFor();
+    await p.getByRole('button', { name: 'Masuk', exact: true }).click();
+    await p.getByRole('heading', { name: 'Sesi', exact: true }).waitFor();
     await p.goto(`${BASE}/viewer/A`);
     await p.locator('.conn-connected').waitFor({ timeout: 20_000 });
     // Touch devices start in trackpad mode.
     const pad = p.getByTestId('trackpad-surface');
     await pad.waitFor();
-    assert.equal(await p.getByRole('button', { name: /Trackpad/ }).getAttribute('aria-pressed'), 'true');
+    assert.equal(await p.getByRole('radio', { name: 'Trackpad' }).getAttribute('aria-checked'), 'true');
     await p.waitForTimeout(800);
     const title = async () => (await apiSession(p, 'A')).pageTitle ?? '';
     const coords = (s) => s.split(':')[1].split(',').map(Number);
@@ -355,16 +364,18 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
 
   await t.test('a session switched to manual browser mode runs without automation controls', async () => {
     await page.goto(`${BASE}/sessions/B`);
-    await page.getByLabel('Browser mode').selectOption('manual');
-    await page.getByRole('button', { name: 'Save' }).click();
+    await page.getByRole('tab', { name: 'Pengaturan' }).click();
+    await page.getByRole('radio', { name: 'Manual', exact: true }).click();
+    await page.getByRole('button', { name: 'Simpan perubahan' }).click();
     await waitUntil(async () => (await apiSession(page, 'B')).browserMode === 'manual', 10_000, 'browser mode not saved');
-    await page.getByRole('button', { name: 'Start', exact: true }).click();
+    await page.getByRole('button', { name: 'Mulai', exact: true }).click();
     await waitUntil(async () => (await apiSession(page, 'B')).state === 'RUNNING', 60_000, 'manual session B did not start');
     const b = await apiSession(page, 'B');
     assert.equal(b.controllable, false);
     assert.equal(b.viewerAvailable, true);
-    await page.getByText('Manual (plain browser, no automation)').waitFor();
-    assert.equal(await page.getByRole('button', { name: 'Go to start page' }).count(), 0);
+    await page.getByRole('tab', { name: 'Ringkasan' }).click();
+    await page.getByText('Mode Manual: halaman tidak bisa dibuka dari dashboard').waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Buka lagi halaman awal' }).count(), 0);
     await page.screenshot({ path: path.join(shots, '06-session-manual-mode.png'), fullPage: true });
     await page.goto(`${BASE}/viewer/B`);
     await page.locator('.conn-connected').waitFor({ timeout: 20_000 });
@@ -377,12 +388,13 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
     const list = await page.evaluate(async () => (await fetch('/api/system/browsers')).json());
     const byKind = Object.fromEntries(list.browsers.map((b) => [b.kind, b]));
     await page.goto(`${BASE}/system`);
-    await page.getByRole('heading', { name: 'Browsers' }).waitFor();
-    await page.getByRole('button', { name: 'Re-scan' }).click();
-    await page.getByText('Browser list updated').waitFor();
+    await page.getByRole('tab', { name: 'Browser' }).click();
+    await page.getByRole('button', { name: 'Pindai ulang' }).click();
+    await page.getByText('Daftar browser diperbarui').waitFor();
     await page.screenshot({ path: path.join(shots, '09-system-browsers.png'), fullPage: true });
 
     await page.goto(`${BASE}/sessions/B`);
+    await page.getByRole('tab', { name: 'Pengaturan' }).click();
     const radio = (name) => page.getByRole('radio', { name });
     await radio(/^Chromium/).waitFor();
     // Browsers that are not installed are listed but cannot be picked.
@@ -393,52 +405,55 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
 
     // Switch the running manual session B to Google Chrome: warned about the separate profile, applied on restart.
     await radio(/^Google Chrome/).check({ force: true });
-    await page.getByText('uses its own profile').waitFor();
-    await page.getByRole('button', { name: 'Save' }).click();
+    await page.getByText('Ganti browser berarti profil baru').waitFor();
+    await page.getByRole('button', { name: 'Simpan perubahan' }).click();
     await waitUntil(async () => (await apiSession(page, 'B')).browser === 'chrome', 10_000, 'browser not saved');
-    await page.getByRole('button', { name: 'Restart' }).first().click();
-    await page.getByRole('button', { name: 'Restart session' }).click();
+    await page.getByRole('button', { name: 'Restart', exact: true }).click();
+    await page.getByRole('button', { name: 'Restart sesi' }).click();
     await waitUntil(async () => {
       const s = await apiSession(page, 'B');
       return s.state === 'RUNNING' && s.browser === 'chrome' && s.restartCount >= 1;
     }, 60_000, 'B did not restart with Google Chrome');
     await page.screenshot({ path: path.join(shots, '10-session-browser-chrome.png'), fullPage: true });
     await page.goto(BASE);
-    await page.locator('.tile', { hasText: 'ID B' }).getByText('Google Chrome').waitFor();
+    await page.locator('article[data-session="B"]').getByText('Google Chrome').waitFor();
     await page.screenshot({ path: path.join(shots, '11-dashboard-browser-chips.png') });
 
     // Back to Chromium for the remaining tests (its profile still holds B's login).
     await page.goto(`${BASE}/sessions/B`);
+    await page.getByRole('tab', { name: 'Pengaturan' }).click();
     await radio(/^Chromium/).check({ force: true });
-    await page.getByRole('button', { name: 'Save' }).click();
+    await page.getByRole('button', { name: 'Simpan perubahan' }).click();
     await waitUntil(async () => (await apiSession(page, 'B')).browser === 'chromium', 10_000, 'browser not reset');
-    await page.getByRole('button', { name: 'Restart' }).first().click();
-    await page.getByRole('button', { name: 'Restart session' }).click();
+    await page.getByRole('button', { name: 'Restart', exact: true }).click();
+    await page.getByRole('button', { name: 'Restart sesi' }).click();
     await waitUntil(async () => (await apiSession(page, 'B')).state === 'RUNNING', 60_000, 'B did not restart with Chromium');
   });
 
   await t.test('bulk actions reload and restart selected sessions one at a time', async () => {
     await page.goto(BASE);
-    await page.getByRole('heading', { name: 'Sessions', exact: true }).waitFor();
-    const bar = page.getByRole('region', { name: 'Actions for selected sessions' });
-    await bar.getByText('0 selected').waitFor();
-    assert.equal(await bar.getByRole('button', { name: /^Restart/ }).isDisabled(), true);
-    await bar.getByRole('button', { name: 'Select all' }).click();
-    await bar.getByText('2 selected').waitFor();
+    await page.getByRole('heading', { name: 'Sesi', exact: true }).waitFor();
+    const bar = page.getByRole('region', { name: 'Aksi untuk sesi terpilih' });
+    // the bar only shows up once a session is picked
+    assert.equal(await bar.count(), 0);
+    await page.getByRole('checkbox', { name: 'Pilih Session A' }).click();
+    await bar.getByText('1 sesi dipilih').waitFor();
+    await bar.getByRole('button', { name: 'Pilih semua' }).click();
+    await bar.getByText('2 sesi dipilih').waitFor();
 
     // Reload only applies to A: B runs in manual mode and has no automation channel.
     // The trackpad test left A's title at 'wheel:down'; a reload brings back the fixture title.
     assert.equal((await apiSession(page, 'A')).pageTitle, 'wheel:down');
     const bTitle = (await apiSession(page, 'B')).pageTitle;
-    await bar.getByRole('button', { name: 'Reload game' }).click();
-    await page.getByText('Reload game: 1 done, 1 skipped').waitFor({ timeout: 20_000 });
+    await bar.getByRole('button', { name: /^Muat ulang/ }).click();
+    await page.getByText('Muat ulang: 1 berhasil, 1 dilewati').waitFor({ timeout: 20_000 });
     await waitUntil(async () => /^fixture visits=\d+$/.test((await apiSession(page, 'A')).pageTitle ?? ''), 15_000, 'A was not reloaded');
     assert.equal((await apiSession(page, 'B')).pageTitle, bTitle);
 
     const before = { A: (await apiSession(page, 'A')).restartCount, B: (await apiSession(page, 'B')).restartCount };
     await bar.getByRole('button', { name: 'Restart (2)' }).click();
-    await page.getByRole('button', { name: 'Restart 2 sessions' }).click();
-    await page.getByText('Restart: 2 done').waitFor({ timeout: 120_000 });
+    await page.getByRole('button', { name: 'Restart 2 sesi' }).click();
+    await page.getByText('Restart: 2 berhasil').waitFor({ timeout: 120_000 });
     const a = await apiSession(page, 'A');
     const b = await apiSession(page, 'B');
     assert.equal(a.restartCount, before.A + 1);
@@ -448,14 +463,14 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
     // one at a time with a pause in between, never both at once
     assert.ok(Date.parse(b.startedAt) - Date.parse(a.startedAt) >= 2500, `restarts overlapped: ${a.startedAt} / ${b.startedAt}`);
     // previews reconnect to the new browser runs on their own
-    for (const id of ['A', 'B']) await page.locator('article', { hasText: `ID ${id}` }).locator('.preview-tag', { hasText: 'LIVE' }).waitFor({ timeout: 20_000 });
+    for (const id of ['A', 'B']) await page.locator(`article[data-session="${id}"]`).locator('.preview-tag[data-live]').waitFor({ timeout: 20_000 });
     await page.screenshot({ path: path.join(shots, '14-bulk-actions.png'), fullPage: true });
   });
 
   await t.test('viewer keyboard and shortcut buttons send keys to the open session only', async () => {
     await page.goto(`${BASE}/viewer/A`);
     await page.locator('.conn-connected').waitFor({ timeout: 20_000 });
-    const toggle = page.getByRole('button', { name: 'Tombol Pintas' });
+    const toggle = page.getByRole('button', { name: 'Tombol pintas', exact: true });
     if ((await toggle.getAttribute('aria-pressed')) !== 'true') await toggle.click();
     const bar = page.getByRole('toolbar', { name: 'Tombol Pintas' });
     const title = async () => (await apiSession(page, 'A')).pageTitle ?? '';
@@ -467,13 +482,16 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
     await waitUntil(async () => (await title()).startsWith('clicked:'), 15_000, 'click did not reach A');
 
     // The on-screen keyboard sends real key presses, Space included (the phone keyboard lost it).
-    await page.getByRole('button', { name: 'Keyboard', exact: true }).click();
+    await page.getByRole('radio', { name: 'Keyboard', exact: true }).click();
     const kb = page.getByTestId('keyboard');
+    // Esc lives on the navigation page; the letters on the ABC page
+    await kb.getByRole('tab', { name: 'Navigasi · F' }).click();
     await kb.getByRole('button', { name: 'Esc', exact: true }).click();
     await waitUntil(async () => (await title()) === 'key:Escape', 15_000, `Esc key did not reach A (title ${await title()})`);
+    await kb.getByRole('tab', { name: 'ABC' }).click();
     await kb.getByRole('button', { name: 'Shift' }).click();
     // Shift shows capitals until the next key, then the letters go back to lower case
-    for (const name of ['H', 'i', 'Space', 'y', 'o']) await kb.getByRole('button', { name, exact: true }).click();
+    for (const name of ['H', 'i', 'Spasi', 'y', 'o']) await kb.getByRole('button', { name, exact: true }).click();
     await waitUntil(async () => (await title()) === 'typed:Hi yo', 15_000, `keyboard text did not arrive (title ${await title()})`);
     await page.screenshot({ path: path.join(shots, '16-viewer-keyboard.png') });
     await bar.getByRole('button', { name: 'Ctrl+V', exact: true }).click();
@@ -484,19 +502,19 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
     // F5 is guarded: the first press only arms it, the second one reloads the page.
     await page.waitForTimeout(300);
     await bar.getByRole('button', { name: 'F5', exact: true }).click();
-    await bar.getByText('Press F5 again').waitFor();
+    await bar.getByText('tekan lagi').waitFor();
     await page.waitForTimeout(1000);
     assert.equal(await title(), afterPaste, 'the first F5 press was sent');
     await bar.getByRole('button', { name: 'F5', exact: true }).click();
     await waitUntil(async () => /^fixture visits=\d+$/.test(await title()), 15_000, 'second F5 press did not reload A');
 
     // A button added in edit mode is kept per device and sends its combination.
-    await bar.getByRole('button', { name: 'Edit' }).click();
-    await bar.getByLabel('Hotkey label').fill('Alt+1');
+    await bar.getByRole('button', { name: 'Ubah', exact: true }).click();
+    await bar.getByLabel('Label tombol pintas').fill('Alt+1');
     await bar.getByLabel('Alt', { exact: true }).check();
-    await bar.getByLabel('Key', { exact: true }).selectOption('1');
-    await bar.getByRole('button', { name: 'Add Alt+1' }).click();
-    await bar.getByRole('button', { name: 'Done' }).click();
+    await bar.getByLabel('Tombol', { exact: true }).selectOption('1');
+    await bar.getByRole('button', { name: 'Tambah Alt+1' }).click();
+    await bar.getByRole('button', { name: 'Selesai', exact: true }).click();
     await page.reload();
     await page.locator('.conn-connected').waitFor({ timeout: 20_000 });
     await page.waitForTimeout(800);
@@ -549,7 +567,7 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
     const canvas = page.locator('[data-testid=viewer-screen] canvas');
     const before = await canvas.boundingBox();
 
-    await page.getByRole('button', { name: '⛶ Layar Penuh' }).click();
+    await page.getByRole('button', { name: 'Mode game' }).click();
     await page.getByTestId('game-mode').waitFor();
     assert.equal(await page.locator('.viewer-bar').count(), 0, 'the viewer bar is still shown');
     await page.waitForTimeout(800);
@@ -563,12 +581,12 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
 
     // the floating button opens the menu; Tombol Pintas float over the game
     await page.getByRole('button', { name: 'Menu kontrol' }).click();
-    await page.getByRole('menuitemcheckbox', { name: /Tombol Pintas/ }).click();
+    await page.getByRole('menuitemcheckbox', { name: /Tombol pintas/ }).click();
     await page.getByRole('toolbar', { name: 'Tombol Pintas' }).getByRole('button', { name: 'Alt+1', exact: true }).click();
     await waitUntil(async () => (await title()) === 'key:Alt+1', 15_000, 'Tombol Pintas in game mode did not reach A');
     await page.screenshot({ path: path.join(shots, '18-game-desktop.png') });
 
-    await page.getByRole('menuitem', { name: 'Keluar layar penuh' }).click();
+    await page.getByRole('menuitem', { name: 'Keluar dari mode game' }).click();
     await page.locator('.viewer-bar').waitFor();
     assert.equal((await apiSession(page, 'B')).pageTitle, bTitle, 'game-mode input reached session B');
   });
@@ -579,12 +597,12 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
     await p.goto(BASE);
     await p.getByLabel('Username').fill('admin');
     await p.getByLabel('Password').fill(PASSWORD);
-    await p.getByRole('button', { name: 'Sign in' }).click();
-    await p.getByRole('heading', { name: 'Sessions', exact: true }).waitFor();
+    await p.getByRole('button', { name: 'Masuk', exact: true }).click();
+    await p.getByRole('heading', { name: 'Sesi', exact: true }).waitFor();
     await p.goto(`${BASE}/viewer/A`);
     await p.locator('.conn-connected').waitFor({ timeout: 20_000 });
     const title = async () => (await apiSession(p, 'A')).pageTitle ?? '';
-    await p.getByRole('button', { name: '⛶ Layar Penuh' }).click();
+    await p.getByRole('button', { name: 'Mode game' }).click();
     await p.getByTestId('game-mode').waitFor();
 
     // portrait: direct touch by default, the finger on the game is the mouse
@@ -607,7 +625,7 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
     await waitUntil(async () => (await title()).startsWith('clicked:'), 15_000, 'trackpad tap in game mode did not reach A');
     await p.getByRole('button', { name: 'Keyboard', exact: true }).tap();
     await p.getByTestId('keyboard').getByRole('button', { name: 'q', exact: true }).tap();
-    await p.getByRole('button', { name: 'Spasi' }).tap();
+    await p.locator('button.game-btn', { hasText: 'Spasi' }).tap();
     await p.getByTestId('keyboard').getByRole('button', { name: 'w', exact: true }).tap();
     await waitUntil(async () => (await title()).endsWith('q w'), 15_000, `keyboard / Spasi in game mode did not reach A (title ${await title()})`);
     await p.screenshot({ path: path.join(shots, '19-game-phone-portrait.png') });
@@ -621,13 +639,13 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
     // landscape: buttons move into the black bars beside the picture
     await p.setViewportSize({ width: 915, height: 412 });
     await p.locator('.game-rail-right').waitFor();
-    await p.getByRole('button', { name: '✥ Pad' }).waitFor();
+    await p.getByRole('button', { name: 'Pad', exact: true }).waitFor();
     await p.waitForTimeout(800);
     // the picture uses the full height; the buttons float at the edges instead of shrinking it
     const land = await p.getByTestId('viewer-screen').locator('canvas').boundingBox();
     assert.ok(land.height >= 412 - 2, `game picture is not full height in landscape (${land.height})`);
     await p.screenshot({ path: path.join(shots, '20-game-phone-landscape.png') });
-    await p.getByRole('button', { name: '✥ Pad' }).tap();
+    await p.getByRole('button', { name: 'Pad', exact: true }).tap();
     await p.getByRole('button', { name: 'Klik Kiri' }).waitFor();
     await p.screenshot({ path: path.join(shots, '21-game-phone-landscape-pad.png') });
 
@@ -645,11 +663,11 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
     await p.goto(BASE);
     await p.getByLabel('Username').fill('admin');
     await p.getByLabel('Password').fill(PASSWORD);
-    await p.getByRole('button', { name: 'Sign in' }).click();
-    await p.getByRole('heading', { name: 'Sessions', exact: true }).waitFor();
+    await p.getByRole('button', { name: 'Masuk', exact: true }).click();
+    await p.getByRole('heading', { name: 'Sesi', exact: true }).waitFor();
     await p.goto(`${BASE}/viewer/A`);
     await p.locator('.conn-connected').waitFor({ timeout: 20_000 });
-    await p.getByRole('button', { name: '⛶ Layar Penuh' }).tap();
+    await p.getByRole('button', { name: 'Mode game' }).tap();
     await p.getByTestId('direct-touch').waitFor();
     await p.waitForTimeout(800);
     const vp = p.viewportSize();

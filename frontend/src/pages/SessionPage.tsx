@@ -1,98 +1,237 @@
-import { useState, type FormEvent } from 'react';
-import { BROWSER_NAMES, type BrowserKind, type SessionInfo } from '@seal-msb/shared';
-import { api, ApiRequestError } from '../api';
-import { formatBytes, formatDuration, formatRelative, formatTime } from '../format';
-import { usePolling } from '../hooks';
-import { useRouter } from '../router';
-import { SessionActions } from '../components/SessionActions';
-import { BrowserChip, BrowserModeField, BrowserPicker, ErrorBox, Spinner, StatusBadge, useConfirm, useToast } from '../components/ui';
+import { useState, type FormEvent, type ReactNode } from 'react';
+import { TriangleAlertIcon } from 'lucide-react';
+import { BROWSER_NAMES, type BrowserKind, type SessionInfo, type SessionLogEntry } from '@seal-msb/shared';
+import { api, ApiRequestError } from '@/api';
+import { cn } from '@/lib/utils';
+import { formatBytes, formatClock, formatDuration, formatPercent, formatRelative, formatTime } from '@/format';
+import { usePolling } from '@/hooks';
+import { Link, useRouter } from '@/router';
+import { canStop, useSessionAction } from '@/components/SessionActions';
+import { BrowserModeField, BrowserPicker, Dot, ErrorAlert, Loading, SessionId, StatusBadge, browserName, browserVersion, useConfirm, useToast } from '@/components/common';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+
+type Tab = 'overview' | 'log' | 'settings' | 'diag';
 
 export function SessionPage({ id }: { id: string }) {
   const session = usePolling(() => api.session(id), 3000, [id]);
   const logs = usePolling(() => api.logs(id, 200), 4000, [id]);
+  const browsers = usePolling(() => api.browsers(), 60000);
+  const [tab, setTab] = useState<Tab>('overview');
   const s = session.data;
+  const refresh = () => void session.refresh();
 
-  if (session.error && (session.error as ApiRequestError).status === 404) return <ErrorBox error={`Session ${id} does not exist.`} />;
-  if (!s) return session.error ? <ErrorBox error={session.error} onRetry={() => void session.refresh()} /> : <Spinner />;
+  if (session.error && (session.error as ApiRequestError).status === 404) return <ErrorAlert error={`Sesi ${id} tidak ada.`} />;
+  if (!s) return session.error ? <ErrorAlert title="Detail sesi tidak bisa dimuat" error={session.error} onRetry={refresh} /> : <Loading />;
+  const version = browsers.data?.browsers.find((b) => b.kind === s.browser);
 
   return (
-    <>
-      <div className="page-head">
-        <h1>{s.label}</h1>
-        <StatusBadge state={s.state} />
-      </div>
-      <div className="two-col">
-        <section className="card">
-          <h2>Status</h2>
-          <dl className="kv">
-            <dt>Session ID</dt>
-            <dd>{s.id}</dd>
-            <dt>Health</dt>
-            <dd>{s.health}</dd>
-            <dt>Display</dt>
-            <dd>:{s.display}</dd>
-            <dt>Browser</dt>
-            <dd>
-              <BrowserChip kind={s.browser} />
-            </dd>
-            <dt>Browser mode</dt>
-            <dd>{s.browserMode === 'manual' ? 'Manual (plain browser, no automation)' : 'Playwright'}</dd>
-            <dt>Created</dt>
-            <dd>{formatTime(s.createdAt)}</dd>
-            <dt>Started</dt>
-            <dd>{formatTime(s.startedAt)}</dd>
-            <dt>Uptime</dt>
-            <dd>{formatDuration(s.uptimeSeconds)}</dd>
-            <dt>Last activity</dt>
-            <dd>{formatRelative(s.lastActivityAt)}</dd>
-            <dt>Last stopped</dt>
-            <dd>{formatTime(s.stoppedAt)}</dd>
-            <dt>Current page</dt>
-            <dd className="truncate" title={s.currentUrl ?? ''}>
-              {s.currentUrl ?? '–'}
-            </dd>
-            <dt>Title</dt>
-            <dd className="truncate">{s.pageTitle ?? '–'}</dd>
-            <dt>Memory</dt>
-            <dd>{s.resources ? `${formatBytes(s.resources.memoryBytes)} (${s.resources.processCount} processes)` : '–'}</dd>
-            <dt>CPU</dt>
-            <dd>{s.resources ? `${s.resources.cpuPercent.toFixed(1)}% of one core` : '–'}</dd>
-            <dt>GPU</dt>
-            <dd>
-              {!s.resources
-                ? '–'
-                : s.resources.gpu
-                  ? `${s.resources.gpu.percent.toFixed(1)}% busy, ${formatBytes(s.resources.gpu.memoryBytes)} GPU memory`
-                  : 'Not used (WebGL in software on the CPU)'}
-            </dd>
-            <dt>Crashes</dt>
-            <dd>{s.crashCount}</dd>
-            <dt>Restarts</dt>
-            <dd>{s.restartCount}</dd>
-            <dt>Recovery attempts</dt>
-            <dd>{s.recoveryAttempts}</dd>
-          </dl>
-          {s.lastError && <div className="alert alert-error">{s.lastError}</div>}
-          <SessionActions session={s} onChanged={() => void session.refresh()} />
-          {s.state === 'RUNNING' && s.controllable && <NavigateHome session={s} />}
-        </section>
-        <section className="card">
-          <h2>Logs</h2>
-          {logs.error && <ErrorBox error={logs.error} />}
-          <div className="logbox" role="log">
-            {(logs.data?.entries ?? []).length === 0 && <div className="muted">No log entries.</div>}
-            {[...(logs.data?.entries ?? [])].reverse().map((e, i) => (
-              <div key={`${e.time}-${i}`} className={`log log-${e.level}`}>
-                <time>{new Date(e.time).toLocaleTimeString()}</time> <span className="log-level">{e.level}</span> {e.message}
-              </div>
-            ))}
+    <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-4">
+      <nav aria-label="Breadcrumb" className="text-[13px] text-muted-foreground">
+        <Link to="/" className="text-primary">
+          Sesi
+        </Link>{' '}
+        <span aria-hidden="true">/</span> <span className="font-mono">{s.id}</span>
+      </nav>
+
+      <div className="flex flex-wrap items-center gap-3.5">
+        <SessionId id={s.id} />
+        <div className="min-w-[220px] flex-1">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h1 className="m-0 text-2xl font-semibold">{s.label}</h1>
+            <StatusBadge state={s.state} />
           </div>
-        </section>
+          <p className="m-0 mt-0.5 text-[13px] text-muted-foreground">
+            {browserName(s.browser)}
+            {version ? ` ${browserVersion(version) ?? ''}` : ''} · {s.browserMode === 'manual' ? 'Manual' : 'Playwright'} · display <span className="font-mono">:{s.display}</span> · aktif{' '}
+            <span className="font-mono">{formatDuration(s.uptimeSeconds)}</span>
+          </p>
+        </div>
+        <HeaderActions s={s} onChanged={refresh} />
       </div>
-      <SessionSettings key={s.id} session={s} onSaved={() => void session.refresh()} />
-      <Automation session={s} />
-      <DangerZone session={s} />
-    </>
+
+      {s.lastError && (s.state === 'CRASHED' || s.state === 'ERROR') && <ErrorAlert title={s.state === 'CRASHED' ? 'Browser crash' : 'Browser error'} error={s.lastError} />}
+
+      <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
+        <TabsList aria-label="Bagian sesi">
+          <TabsTrigger value="overview">Ringkasan</TabsTrigger>
+          <TabsTrigger value="log">Log</TabsTrigger>
+          <TabsTrigger value="settings">Pengaturan</TabsTrigger>
+          <TabsTrigger value="diag">Diagnostik</TabsTrigger>
+        </TabsList>
+        <TabsContent value="overview">
+          <Overview s={s} logs={logs.data?.entries ?? []} onAllLogs={() => setTab('log')} />
+        </TabsContent>
+        <TabsContent value="log">
+          <LogTab entries={logs.data?.entries ?? []} error={logs.error} />
+        </TabsContent>
+        <TabsContent value="settings">
+          <SessionSettings key={s.id} session={s} onSaved={refresh} />
+          <DangerZone session={s} />
+        </TabsContent>
+        <TabsContent value="diag">
+          <Diagnostics session={s} />
+        </TabsContent>
+      </Tabs>
+    </div>
+  );
+}
+
+function HeaderActions({ s, onChanged }: { s: SessionInfo; onChanged: () => void }) {
+  const { navigate } = useRouter();
+  const { busy, run } = useSessionAction(s, onChanged);
+  const transitional = s.state === 'STARTING' || s.state === 'STOPPING';
+  return (
+    <div className="flex flex-wrap gap-2">
+      {canStop(s) && (
+        <Button variant="outline" disabled={!!busy || transitional} onClick={() => void run('restart')}>
+          {busy === 'restart' ? 'Restart…' : 'Restart'}
+        </Button>
+      )}
+      {canStop(s) && (
+        <Button variant="danger" disabled={!!busy || transitional} onClick={() => void run('stop')}>
+          {busy === 'stop' ? 'Menghentikan…' : 'Stop'}
+        </Button>
+      )}
+      {s.state === 'RUNNING' ? (
+        <Button disabled={!s.viewerAvailable} onClick={() => navigate(`/viewer/${encodeURIComponent(s.id)}`)}>
+          Buka viewer
+        </Button>
+      ) : (
+        !canStop(s) && (
+          <Button disabled={!!busy || transitional} onClick={() => void run('start')}>
+            {busy === 'start' ? 'Memulai…' : 'Mulai'}
+          </Button>
+        )
+      )}
+    </div>
+  );
+}
+
+/** Two-column key/value list used by every card. */
+function KV({ rows }: { rows: [ReactNode, ReactNode, string?][] }) {
+  return (
+    <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-[13px]">
+      {rows.map(([k, v, title], i) => (
+        <div key={i} className="contents">
+          <dt className="text-muted-foreground">{k}</dt>
+          <dd className="m-0 min-w-0 truncate" title={title}>
+            {v}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+const Mono = ({ children }: { children: ReactNode }) => <span className="font-mono">{children}</span>;
+const Dim = ({ children }: { children: ReactNode }) => <span className="text-muted-foreground">{children}</span>;
+
+function Overview({ s, logs, onAllLogs }: { s: SessionInfo; logs: SessionLogEntry[]; onAllLogs: () => void }) {
+  const r = s.resources;
+  return (
+    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,340px),1fr))] gap-4">
+      <Card>
+        <CardTitle>Halaman saat ini</CardTitle>
+        <KV
+          rows={[
+            ['URL', <Mono key="u">{s.currentUrl ?? '–'}</Mono>, s.currentUrl ?? undefined],
+            ['Judul', s.pageTitle ?? '–'],
+            ['Aktivitas', formatRelative(s.lastActivityAt)],
+          ]}
+        />
+        {s.state === 'RUNNING' && s.controllable && <NavigateHome session={s} />}
+        {s.state === 'RUNNING' && !s.controllable && <p className="m-0 text-xs text-muted-foreground">Mode Manual: halaman tidak bisa dibuka dari dashboard. Tekan F5 di viewer untuk memuat ulang.</p>}
+      </Card>
+
+      <Card>
+        <CardTitle>Sumber daya</CardTitle>
+        <KV
+          rows={[
+            ['CPU', r ? <><Mono>{formatPercent(r.cpuPercent, 1)}</Mono> <Dim>dari satu core</Dim></> : '–'],
+            ['Memori', r ? <><Mono>{formatBytes(r.memoryBytes)}</Mono> <Dim>· {r.processCount} proses</Dim></> : '–'],
+            [
+              'GPU',
+              !r ? '–' : r.gpu ? <><Mono>{formatPercent(r.gpu.percent)}</Mono> <Dim>· {formatBytes(r.gpu.memoryBytes)} VRAM</Dim></> : <Dim>Tidak dipakai (WebGL software di CPU)</Dim>,
+            ],
+          ]}
+        />
+      </Card>
+
+      <Card>
+        <CardTitle>Riwayat</CardTitle>
+        <KV
+          rows={[
+            ['Dibuat', <Mono key="c">{formatTime(s.createdAt)}</Mono>],
+            ['Dimulai', <Mono key="s">{formatTime(s.startedAt)}</Mono>],
+            ['Berhenti terakhir', <Mono key="t">{formatTime(s.stoppedAt)}</Mono>],
+            ['Crash / restart', <><Mono>{s.crashCount}</Mono> / <Mono>{s.restartCount}</Mono></>],
+            ['Recovery otomatis', <><Mono>{s.recoveryAttempts}</Mono> percobaan</>],
+            ['Kesehatan', s.health],
+          ]}
+        />
+      </Card>
+
+      <Card className="col-span-full">
+        <CardHeader>
+          <CardTitle>Log terbaru</CardTitle>
+          <Button variant="outline" size="sm" onClick={onAllLogs}>
+            Lihat semua log
+          </Button>
+        </CardHeader>
+        <LogLines entries={logs.slice(-5)} />
+      </Card>
+    </div>
+  );
+}
+
+const LEVEL_COLOR: Record<SessionLogEntry['level'], string> = { debug: 'text-muted-foreground', info: 'text-ok', warn: 'text-warn', error: 'text-bad' };
+
+function LogLines({ entries, className }: { entries: SessionLogEntry[]; className?: string }) {
+  if (entries.length === 0) return <p className="m-0 text-[13px] text-muted-foreground">Belum ada entri log.</p>;
+  return (
+    <div role="log" className={cn('grid grid-cols-[auto_auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 font-mono text-xs', className)}>
+      {[...entries].reverse().map((e, i) => (
+        <div key={`${e.time}-${i}`} className="contents" data-level={e.level}>
+          <span className="text-muted-foreground">{formatClock(e.time)}</span>
+          <span className={LEVEL_COLOR[e.level]}>{e.level}</span>
+          <span className="break-words">{e.message}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function LogTab({ entries, error }: { entries: SessionLogEntry[]; error: Error | null }) {
+  const [q, setQ] = useState('');
+  const [onlyProblems, setOnlyProblems] = useState(false);
+  const needle = q.trim().toLowerCase();
+  const shown = entries.filter((e) => (!onlyProblems || e.level === 'warn' || e.level === 'error') && (!needle || e.message.toLowerCase().includes(needle)));
+  return (
+    <Card>
+      <div className="flex flex-wrap items-center gap-2">
+        <Input type="search" placeholder="Cari di log" aria-label="Cari di log" value={q} onChange={(e) => setQ(e.target.value)} className="min-w-[200px] flex-1" />
+        <Label className="font-normal text-muted-foreground">
+          <Checkbox checked={onlyProblems} onCheckedChange={(v) => setOnlyProblems(v === true)} />
+          Hanya warn dan error
+        </Label>
+        <Badge>
+          <Dot className={error ? 'bg-bad' : 'bg-ok'} />
+          {error ? 'Gagal memuat' : 'Diperbarui tiap 4 s'}
+        </Badge>
+      </div>
+      {error && <ErrorAlert error={error} />}
+      <div className="max-h-[520px] overflow-auto rounded-lg border bg-background p-3">
+        <LogLines entries={shown} />
+      </div>
+    </Card>
   );
 }
 
@@ -100,23 +239,23 @@ function NavigateHome({ session }: { session: SessionInfo }) {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
   return (
-    <p>
-      <button
-        type="button"
-        className="btn btn-small"
+    <div>
+      <Button
+        variant="outline"
+        size="sm"
         disabled={busy}
         onClick={() => {
           setBusy(true);
           api
             .navigate(session.id)
-            .then(() => toast('success', 'Opened the start page'))
+            .then(() => toast('success', 'Halaman awal dibuka lagi'))
             .catch((e: Error) => toast('error', e.message))
             .finally(() => setBusy(false));
         }}
       >
-        Go to start page
-      </button>
-    </p>
+        Buka lagi halaman awal
+      </Button>
+    </div>
   );
 }
 
@@ -143,7 +282,7 @@ function SessionSettings({ session, onSaved }: { session: SessionInfo; onSaved: 
     setError(null);
     try {
       await api.updateSession(session.id, { label, startUrl, autoStart, browserMode, ...(browser !== session.browser ? { browser } : {}) });
-      toast('success', 'Settings saved');
+      toast('success', 'Pengaturan disimpan');
       onSaved();
     } catch (err) {
       setError((err as Error).message);
@@ -152,59 +291,76 @@ function SessionSettings({ session, onSaved }: { session: SessionInfo; onSaved: 
     }
   };
   return (
-    <form className="card" onSubmit={(e) => void submit(e)}>
-      <h2>Session settings</h2>
-      {error && <div className="alert alert-error">{error}</div>}
-      <div className="form-row">
-        <label>
-          Label
-          <input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={64} required />
-        </label>
-        <label>
-          Start URL
-          <input value={startUrl} onChange={(e) => setStartUrl(e.target.value)} type="url" required />
-        </label>
-      </div>
-      {browsers.data && <BrowserPicker browsers={browsers.data.browsers} value={browser} onChange={pickBrowser} />}
-      {browser !== session.browser && (
-        <div className="alert alert-warn">
-          {BROWSER_NAMES[browser]} uses its own profile: cookies and the game login do not move over, so log in again in the viewer after the next start. The{' '}
-          {BROWSER_NAMES[session.browser]} profile stays on disk; switching back restores it.
+    <form onSubmit={(e) => void submit(e)}>
+      <Card className="gap-4">
+        <CardTitle>Pengaturan sesi</CardTitle>
+        {error && (
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,280px),1fr))] gap-4">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="set-label">Label</Label>
+            <Input id="set-label" value={label} onChange={(e) => setLabel(e.target.value)} maxLength={64} required />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="set-url">URL awal</Label>
+            <Input id="set-url" className="font-mono" value={startUrl} onChange={(e) => setStartUrl(e.target.value)} type="url" required />
+            <p className="m-0 text-xs text-muted-foreground">Hanya origin di ALLOWED_START_ORIGINS yang diterima.</p>
+          </div>
         </div>
-      )}
-      <BrowserModeField value={browserMode} onChange={(m) => m && setBrowserMode(m)} allowed={modes} />
-      <label className="checkbox">
-        <input type="checkbox" checked={autoStart} onChange={(e) => setAutoStart(e.target.checked)} />
-        Start automatically when the server boots
-      </label>
-      <p className="muted small">The start URL, browser and browser mode are used on the next start. Only origins listed in ALLOWED_START_ORIGINS are accepted.</p>
-      <button type="submit" className="btn" disabled={busy}>
-        Save
-      </button>
+        <div className="max-w-[560px]">{browsers.data ? <BrowserPicker browsers={browsers.data.browsers} value={browser} onChange={pickBrowser} /> : <Loading label="Memuat daftar browser…" />}</div>
+        {browser !== session.browser && (
+          <Alert variant="warning" className="max-w-[720px]">
+            <TriangleAlertIcon />
+            <AlertDescription>
+              Ganti browser berarti profil baru: login game tidak ikut pindah, jadi login lagi lewat viewer setelah start berikutnya. Profil {BROWSER_NAMES[session.browser]} tetap
+              tersimpan dan kembali dipakai jika Anda beralih lagi.
+            </AlertDescription>
+          </Alert>
+        )}
+        <BrowserModeField id="set-mode" value={browserMode} onChange={setBrowserMode} allowed={modes} />
+        <div className="flex items-center gap-3">
+          <Switch id="set-auto" checked={autoStart} onCheckedChange={setAutoStart} />
+          <Label htmlFor="set-auto">Mulai otomatis saat server menyala</Label>
+        </div>
+        <p className="m-0 text-xs text-muted-foreground">URL awal, browser, dan mode dipakai pada start berikutnya.</p>
+        <div>
+          <Button type="submit" disabled={busy}>
+            {busy ? 'Menyimpan…' : 'Simpan perubahan'}
+          </Button>
+        </div>
+      </Card>
     </form>
   );
 }
 
-function Automation({ session }: { session: SessionInfo }) {
+function Diagnostics({ session }: { session: SessionInfo }) {
   const routines = usePolling(() => api.routines(), 60000);
   const [result, setResult] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  if (!routines.data) return null;
   return (
-    <section className="card">
-      <h2>Diagnostics (approved test routines)</h2>
-      {!session.controllable && <p className="muted">Not available in manual browser mode.</p>}
-      {!routines.data.enabled && <p className="muted">Automation is disabled (AUTOMATION_ENABLED=false). Only diagnostic routines exist; gameplay is never automated.</p>}
-      <ul className="routine-list">
-        {routines.data.routines.map((r) => (
-          <li key={r.name}>
-            <div>
-              <strong>{r.name}</strong>
-              <div className="muted small">{r.description}</div>
+    <Card>
+      <CardTitle>Rutin diagnostik</CardTitle>
+      <CardDescription>Hanya rutin yang disetujui. Gameplay tidak pernah diotomasi. Tidak tersedia di mode Manual.</CardDescription>
+      {!session.controllable && <Alert><AlertDescription>Sesi ini memakai mode Manual, jadi rutin diagnostik tidak bisa dijalankan.</AlertDescription></Alert>}
+      {routines.data && !routines.data.enabled && (
+        <Alert>
+          <AlertDescription>Otomasi dimatikan (AUTOMATION_ENABLED=false).</AlertDescription>
+        </Alert>
+      )}
+      {!routines.data && (routines.error ? <ErrorAlert error={routines.error} /> : <Loading />)}
+      <ul className="m-0 flex list-none flex-col p-0">
+        {(routines.data?.routines ?? []).map((r) => (
+          <li key={r.name} className="flex items-center gap-3 border-t py-3">
+            <div className="flex-1">
+              <div className="font-mono font-medium">{r.name}</div>
+              <div className="text-[13px] text-muted-foreground">{r.description}</div>
             </div>
-            <button
-              type="button"
-              className="btn btn-small"
+            <Button
+              variant="outline"
+              size="sm"
               disabled={!r.enabled || !session.controllable || session.state !== 'RUNNING' || !!busy}
               onClick={() => {
                 setBusy(r.name);
@@ -215,13 +371,13 @@ function Automation({ session }: { session: SessionInfo }) {
                   .finally(() => setBusy(null));
               }}
             >
-              {busy === r.name ? 'Running…' : 'Run'}
-            </button>
+              {busy === r.name ? 'Berjalan…' : 'Jalankan'}
+            </Button>
           </li>
         ))}
       </ul>
-      {result && <pre className="result">{result}</pre>}
-    </section>
+      {result && <pre className="m-0 max-h-[300px] overflow-auto rounded-lg border bg-background p-3 font-mono text-xs">{result}</pre>}
+    </Card>
   );
 }
 
@@ -232,34 +388,36 @@ function DangerZone({ session }: { session: SessionInfo }) {
   const stopped = ['STOPPED', 'ERROR', 'CRASHED'].includes(session.state);
   const remove = async (deleteProfile: boolean) => {
     const ok = await confirm({
-      title: `Delete session ${session.id}?`,
+      title: `Hapus sesi ${session.label}?`,
       message: deleteProfile
-        ? 'The session is removed and its browser profile (logins, cookies, storage) is moved to data/trash on the server. You will need to log in to the game again.'
-        : 'The session is removed from the dashboard. Its browser profile stays on disk and is reused if you create a session with the same ID.',
-      confirmLabel: 'Delete',
+        ? 'Sesi dihapus dan profil browsernya (login, cookie, storage) dipindahkan ke data/trash di server. Anda perlu login ke game lagi.'
+        : 'Sesi dihapus dari dashboard. Profil browsernya tetap di disk dan dipakai lagi jika Anda membuat sesi dengan ID yang sama.',
+      confirmLabel: 'Hapus sesi',
       danger: true,
     });
     if (!ok) return;
     try {
       await api.deleteSession(session.id, deleteProfile);
-      toast('success', `Session ${session.id} deleted`);
+      toast('success', `Sesi ${session.id} dihapus`);
       navigate('/');
     } catch (e) {
       toast('error', (e as Error).message);
     }
   };
   return (
-    <section className="card danger-zone">
-      <h2>Delete</h2>
-      {!stopped && <p className="muted">Stop the session before deleting it.</p>}
-      <div className="actions">
-        <button type="button" className="btn btn-danger-outline" disabled={!stopped} onClick={() => void remove(false)}>
-          Delete, keep profile
-        </button>
-        <button type="button" className="btn btn-danger" disabled={!stopped} onClick={() => void remove(true)}>
-          Delete and move profile to trash
-        </button>
-      </div>
-    </section>
+    <Card className="border-bad-border">
+      <CardTitle className="text-bad">Hapus sesi</CardTitle>
+      <CardDescription>
+        {stopped ? 'Pilih apakah profil browser (login, cookie, storage) ikut dibuang.' : 'Stop sesi dulu sebelum menghapus. Pilih apakah profil browser (login, cookie, storage) ikut dibuang.'}
+      </CardDescription>
+      <CardContent className="flex-row flex-wrap gap-2">
+        <Button variant="danger" disabled={!stopped} onClick={() => void remove(false)}>
+          Hapus, simpan profil
+        </Button>
+        <Button variant="destructive" disabled={!stopped} onClick={() => void remove(true)}>
+          Hapus dan pindahkan profil ke trash
+        </Button>
+      </CardContent>
+    </Card>
   );
 }

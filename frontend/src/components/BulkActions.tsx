@@ -1,14 +1,19 @@
 import { useState } from 'react';
 import type { SessionInfo } from '@seal-msb/shared';
-import { api } from '../api';
-import { BULK_ACTIONS, BULK_LABEL, BULK_STEP_DELAY_MS, canRun, needsConfirm, runBulk, summarize, type BulkAction } from '../sessionBulk';
-import { useConfirm, useToast } from './ui';
+import { api } from '@/api';
+import { BULK_ACTIONS, BULK_LABEL, BULK_STEP_DELAY_MS, canRun, needsConfirm, runBulk, summarize, type BulkAction } from '@/sessionBulk';
+import { Button } from '@/components/ui/button';
+import { useConfirm, useToast } from './common';
 
 function exec(action: BulkAction, s: SessionInfo): Promise<unknown> {
   return action === 'reload' ? api.navigate(s.id) : api.action(s.id, action);
 }
 
-/** Selection bar for running one session action over several sessions in turn. */
+const TITLE: Partial<Record<BulkAction, string>> = {
+  reload: 'Buka lagi URL awal',
+};
+
+/** Shown only while sessions are selected: runs one action over them, one at a time. */
 export function BulkActions({
   sessions,
   selected,
@@ -30,14 +35,14 @@ export function BulkActions({
     const targets = chosen.filter((s) => canRun(action, s));
     if (targets.length === 0) return;
     if (needsConfirm(action)) {
-      const names = targets.length === 1 ? (targets[0]?.label ?? '1 session') : `${targets.length} sessions`;
+      const names = targets.length === 1 ? `sesi ${targets[0]?.label ?? ''}` : `${targets.length} sesi`;
       const ok = await confirm({
         title: `${BULK_LABEL[action]} ${names}?`,
         message:
-          `The browser window will close${action === 'restart' ? ' and reopen' : ''}. Unsaved game progress in ${targets.length === 1 ? 'this session' : 'these sessions'} may be lost. ` +
-          (targets.length > 1 ? `Sessions are handled one at a time, ${BULK_STEP_DELAY_MS / 1000} s apart. ` : '') +
-          'Sessions that are not selected are not affected.',
-        confirmLabel: `${BULK_LABEL[action]} ${targets.length === 1 ? 'session' : `${targets.length} sessions`}`,
+          `Jendela browser ditutup${action === 'restart' ? ' lalu dibuka lagi' : ''}. Progres game yang belum tersimpan bisa hilang. ` +
+          (targets.length > 1 ? `Sesi diproses satu per satu, berjarak ${BULK_STEP_DELAY_MS / 1000} detik. ` : '') +
+          'Sesi yang tidak dipilih tidak terpengaruh.',
+        confirmLabel: `${BULK_LABEL[action]} ${targets.length === 1 ? 'sesi' : `${targets.length} sesi`}`,
         danger: true,
       });
       if (!ok) return;
@@ -61,34 +66,38 @@ export function BulkActions({
   };
 
   return (
-    <div className="bulk-bar" role="region" aria-label="Actions for selected sessions">
-      <button type="button" className="btn btn-small" disabled={!!busy} onClick={() => onSelect(allSelected ? [] : sessions.map((s) => s.id))}>
-        {allSelected ? 'Clear selection' : 'Select all'}
-      </button>
-      <span className="bulk-count" aria-live="polite">
-        {busy ? `${BULK_LABEL[busy.action]} ${Math.max(busy.step, 1)}/${busy.total}…` : `${chosen.length} selected`}
+    <div role="region" aria-label="Aksi untuk sesi terpilih" className="flex flex-wrap items-center gap-2 rounded-xl border border-warn-border bg-pick-bg py-2 pl-3.5 pr-2">
+      <span className="font-medium tnum" aria-live="polite">
+        {busy ? (
+          `${BULK_LABEL[busy.action]} ${Math.max(busy.step, 1)}/${busy.total}…`
+        ) : (
+          <>
+            <span className="font-mono">{chosen.length}</span> sesi dipilih
+          </>
+        )}
       </span>
-      <span className="bulk-spacer" />
+      <Button variant="ghost" size="sm" disabled={!!busy} onClick={() => onSelect(allSelected ? [] : sessions.map((s) => s.id))}>
+        {allSelected ? 'Batal pilih' : 'Pilih semua'}
+      </Button>
+      {!allSelected && (
+        <Button variant="ghost" size="sm" disabled={!!busy} onClick={() => onSelect([])}>
+          Batal pilih
+        </Button>
+      )}
+      <span className="flex-1" />
       {BULK_ACTIONS.map((a) => {
         const n = chosen.filter((s) => canRun(a, s)).length;
         const hint =
           a === 'reload' && chosen.some((s) => s.state === 'RUNNING' && !s.controllable)
-            ? 'Reload opens the start URL again. Not available in manual browser mode; press F5 in the viewer instead.'
-            : a === 'reload'
-              ? 'Open the start URL again'
-              : undefined;
+            ? 'Muat ulang membuka lagi URL awal. Tidak tersedia di mode Manual; tekan F5 di viewer.'
+            : n === 0
+              ? `Tidak ada sesi terpilih yang bisa di-${BULK_LABEL[a].toLowerCase()}`
+              : TITLE[a];
         return (
-          <button
-            key={a}
-            type="button"
-            className={`btn btn-small${a === 'stop' ? ' btn-danger-outline' : ''}`}
-            disabled={!!busy || n === 0}
-            title={hint}
-            onClick={() => void run(a)}
-          >
+          <Button key={a} variant={a === 'stop' ? 'danger' : 'outline'} size="sm" disabled={!!busy || n === 0} title={hint} onClick={() => void run(a)}>
             {BULK_LABEL[a]}
             {n > 0 && chosen.length > 1 ? ` (${n})` : ''}
-          </button>
+          </Button>
         );
       })}
     </div>

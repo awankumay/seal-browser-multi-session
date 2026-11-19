@@ -64,6 +64,6 @@ describe('runBulk', () => {
       { id: 'A', status: 'failed', error: 'boom' },
       { id: 'B', status: 'done' },
     ]);
-    expect(summarize('stop', out)).toBe('Stop: 1 done, 1 failed');
+    expect(summarize('stop', out)).toBe('Stop: 1 berhasil, 1 gagal');
   });
 });

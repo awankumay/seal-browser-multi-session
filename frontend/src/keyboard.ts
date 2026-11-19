@@ -30,40 +30,44 @@ export function afterKey(s: Sticky): Sticky {
 /** A key on the layout: a key name from hotkeys.ts, a sticky modifier, or a gap. */
 export type KeyCell = { key: string; label?: string; grow?: number } | { mod: Modifier; label: string; grow?: number } | { gap: number };
 
-export type PageId = 'abc' | 'num' | 'nav';
+export type PageId = 'abc' | 'sym' | 'nav';
 export const PAGES: { id: PageId; label: string }[] = [
   { id: 'abc', label: 'ABC' },
-  { id: 'num', label: '123 · F' },
-  { id: 'nav', label: 'Navigasi' },
+  { id: 'sym', label: '123 #+=' },
+  { id: 'nav', label: 'Navigasi · F' },
 ];
 
-const letters = (s: string): KeyCell[] => [...s].map((c) => ({ key: c }));
-const BOTTOM: KeyCell[] = [
-  { mod: 'Control', label: 'Ctrl' },
-  { mod: 'Alt', label: 'Alt' },
-  { key: 'Escape', label: 'Esc' },
-  { key: 'Space', label: 'spasi', grow: 4 },
-  { key: 'Period', label: '.' },
-  { key: 'Enter', label: '⏎', grow: 1.5 },
-];
+/** Accepts page ids stored by older versions ("num" became "sym"). */
+export function parsePage(v: unknown): PageId {
+  if (v === 'num') return 'sym';
+  return PAGES.some((p) => p.id === v) ? (v as PageId) : 'abc';
+}
 
+const keys = (...names: string[]): KeyCell[] => names.map((key) => ({ key }));
+const letters = (s: string): KeyCell[] => keys(...s);
+const SHIFT: KeyCell = { mod: 'Shift', label: 'Shift', grow: 1.5 };
+const BACK: KeyCell = { key: 'Backspace', label: 'Hapus', grow: 1.5 };
+const SPACE: KeyCell = { key: 'Space', label: 'spasi', grow: 4 };
+const ENTER: KeyCell = { key: 'Enter', grow: 1.6 };
+
+/** US QWERTY. A key's Shift character comes from hotkeys.ts (shiftedChar) and is drawn small in its corner. */
 export const LAYOUTS: Record<PageId, KeyCell[][]> = {
   abc: [
     letters('QWERTYUIOP'),
-    [{ gap: 0.5 }, ...letters('ASDFGHJKL'), { gap: 0.5 }],
-    [{ mod: 'Shift', label: '⇧', grow: 1.5 }, ...letters('ZXCVBNM'), { key: 'Backspace', label: '⌫', grow: 1.5 }],
-    BOTTOM,
+    [...letters('ASDFGHJKL'), { key: 'Semicolon' }],
+    [SHIFT, ...letters('ZXCVBNM'), BACK],
+    [{ mod: 'Control', label: 'Ctrl', grow: 1.2 }, { mod: 'Alt', label: 'Alt', grow: 1.2 }, { key: 'Comma' }, SPACE, { key: 'Period' }, ENTER],
   ],
-  num: [
+  sym: [
     letters('1234567890'),
-    ['F1', 'F2', 'F3', 'F4', 'F5', 'F6'].map((k) => ({ key: k })),
-    ['F7', 'F8', 'F9', 'F10', 'F11', 'F12'].map((k) => ({ key: k })),
-    [{ key: 'Minus', label: '-' }, { key: 'Slash', label: '/' }, { key: 'Comma', label: ',' }, { key: 'Space', label: 'spasi', grow: 4 }, { key: 'Backspace', label: '⌫', grow: 1.5 }],
+    keys('Backquote', 'Minus', 'Equal', 'BracketLeft', 'BracketRight', 'Backslash', 'Semicolon', 'Quote', 'Slash'),
+    [SHIFT, { key: 'Tab', grow: 1.3 }, { key: 'Comma' }, { key: 'Period' }, BACK],
+    [{ mod: 'Control', label: 'Ctrl', grow: 1.2 }, { mod: 'Alt', label: 'Alt', grow: 1.2 }, { key: 'Escape', label: 'Esc', grow: 1.2 }, SPACE, ENTER],
   ],
   nav: [
-    [{ key: 'Escape', label: 'Esc' }, { key: 'Tab' }, { key: 'Home' }, { key: 'End' }, { key: 'PageUp', label: 'PgUp' }, { key: 'Delete', label: 'Del' }],
-    [{ gap: 2 }, { key: 'ArrowUp', label: '↑' }, { gap: 2 }, { key: 'PageDown', label: 'PgDn' }],
-    [{ gap: 1 }, { key: 'ArrowLeft', label: '←' }, { key: 'ArrowDown', label: '↓' }, { key: 'ArrowRight', label: '→' }, { gap: 1 }, { key: 'Enter', label: '⏎' }],
-    [{ mod: 'Control', label: 'Ctrl' }, { mod: 'Alt', label: 'Alt' }, { mod: 'Shift', label: '⇧' }, { key: 'Space', label: 'spasi', grow: 3 }],
+    [{ key: 'Escape', label: 'Esc' }, { key: 'Tab' }, { key: 'Home' }, { key: 'End' }, { key: 'PageUp', label: 'PgUp' }, { key: 'PageDown', label: 'PgDn' }],
+    keys('F1', 'F2', 'F3', 'F4', 'F5', 'F6'),
+    keys('F7', 'F8', 'F9', 'F10', 'F11', 'F12'),
+    [{ key: 'Delete', label: 'Del' }, { key: 'ArrowLeft', label: '←' }, { key: 'ArrowUp', label: '↑' }, { key: 'ArrowDown', label: '↓' }, { key: 'ArrowRight', label: '→' }, ENTER],
   ],
 };

@@ -1,17 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
-import { HeldKeys, type KeySink, type Modifier } from '../hotkeys';
-import { LAYOUTS, NO_STICKY, PAGES, activeModifiers, afterKey, tapModifier, type KeyCell, type PageId, type Sticky } from '../keyboard';
+import { HeldKeys, comboText, shiftedChar, type KeySink, type Modifier } from '../hotkeys';
+import { LAYOUTS, NO_STICKY, PAGES, activeModifiers, afterKey, parsePage, tapModifier, type KeyCell, type PageId, type Sticky } from '../keyboard';
 
 const PAGE_KEY = 'msb.viewer.keyboardPage';
 
 function loadPage(): PageId {
   try {
-    const v = localStorage.getItem(PAGE_KEY);
-    if (PAGES.some((p) => p.id === v)) return v as PageId;
+    return parsePage(localStorage.getItem(PAGE_KEY));
   } catch {
-    /* storage unavailable */
+    return 'abc';
   }
-  return 'abc';
 }
 
 /**
@@ -87,14 +85,19 @@ export function KeyboardPanel({ getRfb }: { getRfb: () => KeySink | null }) {
         </button>
       );
     }
-    const label = c.label ?? (c.key.length === 1 && /[A-Z]/.test(c.key) && !shifted ? c.key.toLowerCase() : c.key);
+    const up = shiftedChar(c.key);
+    const isLetter = /^[A-Z]$/.test(c.key);
+    const base = c.label ?? (isLetter ? c.key.toLowerCase() : comboText([c.key]));
+    // Shift on: the key shows what it will type; its plain character moves to the corner
+    const label = shifted && up ? up : base;
+    const sub = isLetter || !up ? null : shifted ? base : up;
     return (
       <button
         key={i}
         type="button"
-        className={`kb-key${c.key === 'Space' ? ' kb-space' : ''}${pressedKeys.has(c.key) ? ' kb-down' : ''}`}
+        className={`kb-key${c.key === 'Space' ? ' kb-space' : label.length > 2 ? ' kb-word' : ''}${pressedKeys.has(c.key) ? ' kb-down' : ''}`}
         style={c.grow ? { flexGrow: c.grow } : undefined}
-        aria-label={c.key === 'Space' ? 'Space' : undefined}
+        aria-label={c.key === 'Space' ? 'Spasi' : label}
         data-key={c.key}
         onPointerDown={(e) => {
           e.preventDefault();
@@ -119,6 +122,11 @@ export function KeyboardPanel({ getRfb }: { getRfb: () => KeySink | null }) {
         onContextMenu={(e) => e.preventDefault()}
       >
         {label}
+        {sub && (
+          <span className="kb-sub" aria-hidden="true">
+            {sub}
+          </span>
+        )}
       </button>
     );
   };
@@ -133,13 +141,14 @@ export function KeyboardPanel({ getRfb }: { getRfb: () => KeySink | null }) {
             </button>
           ))}
         </div>
-        <span className="kb-hint">tahan = tombol ditahan</span>
+        <span className="kb-hint">US QWERTY</span>
       </div>
       {LAYOUTS[page].map((row, r) => (
         <div key={`${page}-${r}`} className="kb-row">
           {row.map(cell)}
         </div>
       ))}
+      <p className="kb-help">Label kecil = karakter dengan Shift. Shift, Ctrl, Alt: ketuk sekali untuk tombol berikutnya, dua kali untuk mengunci. Tekan lama = tombol ditahan.</p>
     </div>
   );
 }

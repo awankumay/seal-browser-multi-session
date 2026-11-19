@@ -1,116 +1,280 @@
-import { useState } from 'react';
-import { api } from '../api';
-import { BROWSER_NAMES, type BrowsersResponse, type GpuDevice, type GpuStatus } from '@seal-msb/shared';
-import { formatBytes, formatDuration, gpuRenderingLabel } from '../format';
-import { usePolling } from '../hooks';
-import { BrowserMark, ErrorBox, Meter, Spinner, StatusBadge, useToast } from '../components/ui';
+import { useState, type ReactNode } from 'react';
+import { TriangleAlertIcon } from 'lucide-react';
+import { BROWSER_NAMES, type BrowsersResponse, type GpuDevice, type GpuStatus, type PublicSettings, type SessionInfo, type SystemResources } from '@seal-msb/shared';
+import { api } from '@/api';
+import { formatBytes, formatBytesPair, formatClock, formatDuration, gpuRenderingLabel } from '@/format';
+import { usePolling } from '@/hooks';
+import { Link } from '@/router';
+import { Dot, ErrorAlert, Loading, Meter, SessionId, StatusBadge, browserVersion, useToast } from '@/components/common';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
-export function SystemPage() {
+type Tab = 'status' | 'browsers' | 'config';
+
+export function SystemPage({ initialTab = 'status' }: { initialTab?: Tab }) {
+  const health = usePolling(() => api.health(), 10000);
+  const [tab, setTab] = useState<Tab>(initialTab);
+  const ok = health.data?.status === 'ok';
+  return (
+    <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-4">
+      <div className="flex flex-wrap items-center gap-3">
+        <h1 className="m-0 flex-1 text-2xl font-semibold">Sistem</h1>
+        {health.data && (
+          <Badge>
+            <Dot className={ok ? 'bg-ok' : 'bg-warn'} />
+            {ok ? 'Layanan sehat' : 'Layanan terganggu'}
+          </Badge>
+        )}
+        {health.data && <span className="font-mono text-[13px] text-muted-foreground">v{health.data.version}</span>}
+      </div>
+      <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
+        <TabsList aria-label="Bagian sistem">
+          <TabsTrigger value="status">Status</TabsTrigger>
+          <TabsTrigger value="browsers">Browser</TabsTrigger>
+          <TabsTrigger value="config">Konfigurasi</TabsTrigger>
+        </TabsList>
+        <TabsContent value="status">
+          <StatusTab />
+        </TabsContent>
+        <TabsContent value="browsers">
+          <BrowsersTab />
+        </TabsContent>
+        <TabsContent value="config">
+          <ConfigTab />
+        </TabsContent>
+      </Tabs>
+    </div>
+  );
+}
+
+function KV({ rows }: { rows: [ReactNode, ReactNode][] }) {
+  return (
+    <dl className="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-[13px]">
+      {rows.map(([k, v], i) => (
+        <div key={i} className="contents">
+          <dt className="text-muted-foreground">{k}</dt>
+          <dd className="m-0 min-w-0 break-words">{v}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+const Mono = ({ children, className }: { children: ReactNode; className?: string }) => <span className={`font-mono ${className ?? ''}`}>{children}</span>;
+
+// ------------------------------------------------------------------ status
+
+function StatusTab() {
   const res = usePolling(() => api.resources(), 5000);
   const sessions = usePolling(() => api.sessions(), 5000);
-  const health = usePolling(() => api.health(), 10000);
   const r = res.data;
-  if (!r) return res.error ? <ErrorBox error={res.error} onRetry={() => void res.refresh()} /> : <Spinner />;
-  const running = (sessions.data?.sessions ?? []).filter((s) => s.state === 'RUNNING');
+  if (!r) return res.error ? <ErrorAlert title="Status host tidak bisa dimuat" error={res.error} onRetry={() => void res.refresh()} /> : <Loading />;
+  const list = sessions.data?.sessions ?? [];
+  const running = list.filter((s) => s.state === 'RUNNING');
   const perSession = running.length ? running.reduce((a, s) => a + (s.resources?.memoryBytes ?? 0), 0) / running.length : null;
-
   return (
     <>
-      <div className="page-head">
-        <h1>System status</h1>
-        <span className={`badge ${health.data?.status === 'ok' ? 'badge-running' : 'badge-error'}`}>{health.data?.status ?? '…'}</span>
-      </div>
       {r.warnings.length > 0 && (
-        <div className="alert alert-warn">
-          {r.warnings.map((w) => (
-            <div key={w}>{w}</div>
-          ))}
-        </div>
+        <Alert variant="warning">
+          <TriangleAlertIcon />
+          <AlertDescription>
+            {r.warnings.map((w) => (
+              <p key={w}>{w}</p>
+            ))}
+            {perSession !== null && <p>Rata-rata satu sesi berjalan memakai {formatBytes(perSession)}.</p>}
+          </AlertDescription>
+        </Alert>
       )}
-      <div className="two-col">
-        <section className="card">
-          <h2>Host</h2>
-          <Meter label="CPU" percent={r.cpuPercent} />
-          <Meter label="Memory" percent={r.memory.usedPercent} />
-          {r.disk && <Meter label="Disk (data)" percent={((r.disk.totalBytes - r.disk.availableBytes) / r.disk.totalBytes) * 100} />}
-          <dl className="kv">
-            <dt>Hostname</dt>
-            <dd>{r.hostname}</dd>
-            <dt>Platform</dt>
-            <dd>{r.platform}</dd>
-            <dt>CPU cores</dt>
-            <dd>{r.cpuCount}</dd>
-            <dt>Load average</dt>
-            <dd>{r.loadAverage.map((l) => l.toFixed(2)).join(' / ')}</dd>
-            <dt>Memory</dt>
-            <dd>
-              {formatBytes(r.memory.totalBytes - r.memory.availableBytes)} used of {formatBytes(r.memory.totalBytes)}
-            </dd>
-            <dt>Disk free</dt>
-            <dd>{r.disk ? formatBytes(r.disk.availableBytes) : '–'}</dd>
-            <dt>Host uptime</dt>
-            <dd>{formatDuration(r.uptimeSeconds)}</dd>
-            <dt>Service uptime</dt>
-            <dd>{formatDuration(r.process.uptimeSeconds)}</dd>
-            <dt>Service memory</dt>
-            <dd>{formatBytes(r.process.rssBytes)}</dd>
-            <dt>Version</dt>
-            <dd>{health.data?.version ?? '–'}</dd>
-          </dl>
-        </section>
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,360px),1fr))] gap-4">
+        <HostCard r={r} />
         <GpuCard gpu={r.gpu} />
-        <BrowsersCard />
-        <section className="card span-all">
-          <h2>Sessions</h2>
-          <p className="muted">
-            {r.sessions.running} running, {r.sessions.configured} configured, limit {r.sessions.max}.
-            {perSession !== null && ` Average ${formatBytes(perSession)} per running session.`}
-          </p>
-          <div className="table-scroll">
-            <table className="table">
-              <thead>
-                <tr>
-                  <th>ID</th>
-                  <th>Browser</th>
-                  <th>State</th>
-                  <th>Memory</th>
-                  <th>CPU</th>
-                  <th>GPU</th>
-                  <th>Uptime</th>
-                  <th>Crashes</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(sessions.data?.sessions ?? []).map((s) => (
-                  <tr key={s.id}>
-                    <td>{s.id}</td>
-                    <td>{BROWSER_NAMES[s.browser]}</td>
-                    <td>
-                      <StatusBadge state={s.state} />
-                    </td>
-                    <td>{formatBytes(s.resources?.memoryBytes)}</td>
-                    <td>{s.resources ? `${s.resources.cpuPercent.toFixed(0)}%` : '–'}</td>
-                    <td title={s.resources?.gpu ? `${formatBytes(s.resources.gpu.memoryBytes)} GPU memory` : 'No GPU device open: WebGL on CPU'}>
-                      {!s.resources ? '–' : s.resources.gpu ? `${s.resources.gpu.percent.toFixed(0)}%` : 'CPU'}
-                    </td>
-                    <td>{formatDuration(s.uptimeSeconds)}</td>
-                    <td>{s.crashCount}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <p className="muted small">
-            CPU is a percentage of one core. GPU is the render engine busy time of the session&apos;s processes; &quot;CPU&quot; means no GPU device is open, so
-            WebGL runs in software. Sampled every few seconds from /proc.
-          </p>
-        </section>
       </div>
+      <SessionUsage r={r} list={list} perSession={perSession} />
     </>
   );
 }
 
-function BrowsersCard() {
+function HostCard({ r }: { r: SystemResources }) {
+  const memUsed = r.memory.totalBytes - r.memory.availableBytes;
+  return (
+    <Card>
+      <CardTitle>Host</CardTitle>
+      <Meter label={`CPU, ${r.cpuCount} core`} percent={r.cpuPercent} />
+      <Meter
+        label={
+          <>
+            Memori <Mono>{formatBytesPair(memUsed, r.memory.totalBytes)}</Mono>
+          </>
+        }
+        percent={r.memory.usedPercent}
+      />
+      {r.disk && (
+        <Meter
+          label={
+            <>
+              Disk data, sisa <Mono>{formatBytes(r.disk.availableBytes)}</Mono>
+            </>
+          }
+          percent={((r.disk.totalBytes - r.disk.availableBytes) / r.disk.totalBytes) * 100}
+        />
+      )}
+      <KV
+        rows={[
+          ['Hostname', <Mono key="h">{r.hostname}</Mono>],
+          ['Platform', <Mono key="p">{r.platform}</Mono>],
+          ['Load average', <Mono key="l">{r.loadAverage.map((l) => l.toFixed(2).replace('.', ',')).join(' / ')}</Mono>],
+          ['Uptime host / layanan', <Mono key="u">{`${formatDuration(r.uptimeSeconds)} / ${formatDuration(r.process.uptimeSeconds)}`}</Mono>],
+          ['Memori layanan', <Mono key="m">{formatBytes(r.process.rssBytes)}</Mono>],
+        ]}
+      />
+    </Card>
+  );
+}
+
+function GpuCard({ gpu }: { gpu: GpuStatus }) {
+  const dot = gpu.rendering === 'hardware' ? 'bg-ok' : gpu.rendering === 'software' ? 'bg-warn' : 'bg-idle';
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>GPU</CardTitle>
+        <Badge>
+          <Dot className={dot} />
+          {gpuRenderingLabel(gpu)}
+        </Badge>
+      </CardHeader>
+      {gpu.devices.length === 0 && <p className="m-0 text-[13px] text-muted-foreground">Tidak ada GPU terdeteksi di host ini.</p>}
+      {gpu.devices.map((d) => (
+        <GpuDeviceView key={d.id} device={d} />
+      ))}
+      <KV
+        rows={[
+          ['WEBGL_MODE', <Mono key="w">{gpu.webglMode}</Mono>],
+          ['/dev/dri', gpu.devDri ? 'ada' : 'tidak tersedia di sini'],
+        ]}
+      />
+      {gpu.hints.length > 0 && (
+        <ul className="m-0 flex list-disc flex-col gap-1 pl-5 text-xs text-muted-foreground">
+          {gpu.hints.map((h) => (
+            <li key={h}>{h}</li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+function GpuDeviceView({ device: d }: { device: GpuDevice }) {
+  const sensors = [
+    d.temperatureC !== null && `${d.temperatureC.toFixed(0)} °C`,
+    d.powerWatts !== null && `${d.powerWatts.toFixed(1).replace('.', ',')} W`,
+    d.clockMHz !== null && (d.clockMaxMHz ? `${d.clockMHz} / ${d.clockMaxMHz} MHz` : `${d.clockMHz} MHz`),
+  ].filter(Boolean);
+  return (
+    <div className="flex flex-col gap-3.5 border-b pb-3.5">
+      <div className="flex items-center gap-2">
+        <strong className="flex-1">{d.name}</strong>
+        <Badge>{d.accessible ? 'bisa dipakai' : 'tanpa akses'}</Badge>
+      </div>
+      {d.busyPercent !== null && <Meter label="Utilisasi" percent={d.busyPercent} />}
+      {d.vram && (
+        <Meter
+          label={
+            <>
+              VRAM <Mono>{`${formatBytes(d.vram.usedBytes)} / ${formatBytes(d.vram.totalBytes)}`}</Mono>
+            </>
+          }
+          percent={(d.vram.usedBytes / d.vram.totalBytes) * 100}
+        />
+      )}
+      {d.gtt && (
+        <Meter
+          label={
+            <>
+              GTT <Mono>{`${formatBytes(d.gtt.usedBytes)} / ${formatBytes(d.gtt.totalBytes)}`}</Mono>
+            </>
+          }
+          percent={(d.gtt.usedBytes / d.gtt.totalBytes) * 100}
+        />
+      )}
+      <KV
+        rows={[
+          ['Driver', <Mono key="d">{d.driver ?? '–'}</Mono>],
+          ['Device', <Mono key="v">{[d.renderNode, d.pciId, d.pciSlot].filter(Boolean).join(' · ') || '–'}</Mono>],
+          ...(sensors.length ? ([['Sensor', <Mono key="s">{sensors.join(' · ')}</Mono>]] as [ReactNode, ReactNode][]) : []),
+        ]}
+      />
+    </div>
+  );
+}
+
+function SessionUsage({ r, list, perSession }: { r: SystemResources; list: SessionInfo[]; perSession: number | null }) {
+  return (
+    <Card>
+      <CardHeader className="items-baseline">
+        <CardTitle>Pemakaian per sesi</CardTitle>
+        <span className="text-[13px] text-muted-foreground">
+          <Mono>{r.sessions.running}</Mono> berjalan, <Mono>{r.sessions.configured}</Mono> dikonfigurasi, batas <Mono>{r.sessions.max}</Mono>
+          {perSession !== null && (
+            <>
+              , rata-rata <Mono>{formatBytes(perSession)}</Mono> per sesi
+            </>
+          )}
+        </span>
+      </CardHeader>
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Sesi</TableHead>
+            <TableHead>Browser</TableHead>
+            <TableHead>Status</TableHead>
+            <TableHead className="text-right">Memori</TableHead>
+            <TableHead className="text-right">CPU</TableHead>
+            <TableHead className="text-right">GPU</TableHead>
+            <TableHead className="text-right">Aktif</TableHead>
+            <TableHead className="text-right">Crash</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {list.map((s) => {
+            const res = s.resources;
+            return (
+              <TableRow key={s.id}>
+                <TableCell>
+                  <Link to={`/sessions/${encodeURIComponent(s.id)}`} className="inline-flex items-center gap-2 text-foreground no-underline hover:underline">
+                    <SessionId id={s.id} />
+                    {s.label}
+                  </Link>
+                </TableCell>
+                <TableCell>{BROWSER_NAMES[s.browser]}</TableCell>
+                <TableCell>
+                  <StatusBadge state={s.state} />
+                </TableCell>
+                <TableCell className="text-right font-mono">{res ? formatBytes(res.memoryBytes) : <span className="text-muted-foreground">-</span>}</TableCell>
+                <TableCell className="text-right font-mono">{res ? `${res.cpuPercent.toFixed(0)}%` : <span className="text-muted-foreground">-</span>}</TableCell>
+                <TableCell className="text-right font-mono" title={res?.gpu ? `${formatBytes(res.gpu.memoryBytes)} memori GPU` : res ? 'Tidak ada device GPU terbuka, WebGL berjalan di CPU' : undefined}>
+                  {!res ? <span className="text-muted-foreground">-</span> : res.gpu ? `${res.gpu.percent.toFixed(0)}%` : 'CPU'}
+                </TableCell>
+                <TableCell className="text-right font-mono">{s.uptimeSeconds != null ? formatDuration(s.uptimeSeconds) : <span className="text-muted-foreground">-</span>}</TableCell>
+                <TableCell className={`text-right font-mono ${s.crashCount > 0 ? 'text-bad' : ''}`}>{s.crashCount}</TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </Table>
+      <p className="m-0 text-xs text-muted-foreground">
+        CPU dihitung per satu core. GPU berisi &quot;CPU&quot; jika sesi tidak membuka device GPU, artinya WebGL berjalan di software. Disampel tiap beberapa detik dari /proc.
+      </p>
+    </Card>
+  );
+}
+
+// ------------------------------------------------------------------ browsers
+
+function BrowsersTab() {
   const browsers = usePolling(() => api.browsers(), 30000);
   const [scanned, setScanned] = useState<BrowsersResponse | null>(null);
   const [busy, setBusy] = useState(false);
@@ -123,117 +287,113 @@ function BrowsersCard() {
       .then((d) => {
         setScanned(d);
         void browsers.refresh();
-        toast('success', 'Browser list updated');
+        toast('success', 'Daftar browser diperbarui');
       })
       .catch((e: Error) => toast('error', e.message))
       .finally(() => setBusy(false));
   };
   return (
-    <section className="card span-all">
-      <div className="page-head">
-        <h2>Browsers</h2>
-        <button type="button" className="btn btn-small" disabled={busy} onClick={rescan}>
-          {busy ? 'Scanning…' : 'Re-scan'}
-        </button>
-      </div>
-      {browsers.error && !data && <ErrorBox error={browsers.error} />}
-      {data && (
-        <div className="table-scroll">
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Browser</th>
-                <th>Version</th>
-                <th>Path</th>
-                <th>Modes</th>
-                <th>Sessions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.browsers.map((b) => (
-                <tr key={b.kind}>
-                  <td>
-                    <span className="bchip">
-                      <BrowserMark kind={b.kind} />
-                      {b.name}
-                    </span>
-                    {b.kind === data.defaultBrowser && <span className="muted small"> default</span>}
-                  </td>
-                  <td>{b.version ?? (b.available ? 'unknown' : '–')}</td>
-                  <td>{b.path ? <code>{b.path}</code> : <span className="muted">not installed</span>}</td>
-                  <td>{b.modes.join(', ')}</td>
-                  <td>{b.sessions.length ? b.sessions.join(', ') : '–'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      <p className="muted small">
-        Install another browser on the server with <code>sudo scripts/install-browser.sh chrome|brave|opera</code> (container: build with{' '}
-        <code>EXTRA_BROWSERS</code>), then press Re-scan. Each browser keeps its own profile per session.
-        {data?.scannedAt && ` Last scan ${new Date(data.scannedAt).toLocaleTimeString()}.`}
-      </p>
-    </section>
-  );
-}
-
-function GpuCard({ gpu }: { gpu: GpuStatus }) {
-  const tone = gpu.rendering === 'hardware' ? 'badge-running' : gpu.rendering === 'software' ? 'badge-starting' : 'badge-stopped';
-  return (
-    <section className="card">
-      <div className="page-head">
-        <h2>GPU</h2>
-        <span className={`badge ${tone}`}>WebGL: {gpuRenderingLabel(gpu)}</span>
-      </div>
-      {gpu.devices.length === 0 && <p className="muted">No GPU detected on this host.</p>}
-      {gpu.devices.map((d) => (
-        <GpuDeviceView key={d.id} device={d} />
-      ))}
-      <dl className="kv">
-        <dt>WEBGL_MODE</dt>
-        <dd>{gpu.webglMode}</dd>
-        <dt>/dev/dri</dt>
-        <dd>{gpu.devDri ? 'present' : 'not available here'}</dd>
-      </dl>
-      {gpu.hints.length > 0 && (
-        <ul className="muted small hint-list">
-          {gpu.hints.map((h) => (
-            <li key={h}>{h}</li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-function GpuDeviceView({ device: d }: { device: GpuDevice }) {
-  const sensors = [
-    d.temperatureC !== null && `${d.temperatureC.toFixed(0)} °C`,
-    d.powerWatts !== null && `${d.powerWatts.toFixed(1)} W`,
-    d.clockMHz !== null && (d.clockMaxMHz ? `${d.clockMHz} / ${d.clockMaxMHz} MHz` : `${d.clockMHz} MHz`),
-  ].filter(Boolean);
-  return (
-    <div className="gpu-device">
-      <div className="gpu-name">
-        <strong>{d.name}</strong>
-        <span className={`badge ${d.accessible ? 'badge-running' : 'badge-stopped'}`}>{d.accessible ? 'usable' : 'no access'}</span>
-      </div>
-      {d.busyPercent !== null && <Meter label="Utilisation" percent={d.busyPercent} />}
-      {d.vram && <Meter label={`VRAM (${formatBytes(d.vram.usedBytes)} / ${formatBytes(d.vram.totalBytes)})`} percent={(d.vram.usedBytes / d.vram.totalBytes) * 100} />}
-      {d.gtt && <Meter label={`GTT (${formatBytes(d.gtt.usedBytes)} / ${formatBytes(d.gtt.totalBytes)})`} percent={(d.gtt.usedBytes / d.gtt.totalBytes) * 100} />}
-      <dl className="kv">
-        <dt>Driver</dt>
-        <dd>{d.driver ?? '–'}</dd>
-        <dt>Device</dt>
-        <dd>{[d.renderNode, d.pciId, d.pciSlot].filter(Boolean).join(' · ') || '–'}</dd>
-        {sensors.length > 0 && (
-          <>
-            <dt>Sensors</dt>
-            <dd>{sensors.join(' · ')}</dd>
-          </>
+    <Card>
+      <CardHeader>
+        <CardTitle>Browser terpasang</CardTitle>
+        {data?.scannedAt && (
+          <span className="text-[13px] text-muted-foreground">
+            Pindai terakhir <Mono>{formatClock(data.scannedAt)}</Mono>
+          </span>
         )}
-      </dl>
-    </div>
+        <Button variant="outline" disabled={busy} onClick={rescan}>
+          {busy ? 'Memindai…' : 'Pindai ulang'}
+        </Button>
+      </CardHeader>
+      {browsers.error && !data && <ErrorAlert error={browsers.error} />}
+      {!data && !browsers.error && <Loading />}
+      {data && (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Browser</TableHead>
+              <TableHead>Versi</TableHead>
+              <TableHead>Path</TableHead>
+              <TableHead>Mode</TableHead>
+              <TableHead>Dipakai sesi</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {data.browsers.map((b) => (
+              <TableRow key={b.kind}>
+                <TableCell>
+                  <span className="inline-flex items-center gap-1.5">
+                    {b.name}
+                    {b.kind === data.defaultBrowser && <Badge variant="secondary">bawaan</Badge>}
+                  </span>
+                </TableCell>
+                <TableCell className="font-mono" title={b.version ?? undefined}>
+                  {b.available ? (browserVersion(b) ?? 'tidak diketahui') : '–'}
+                </TableCell>
+                <TableCell className="font-mono text-muted-foreground">{b.path ?? 'belum terpasang'}</TableCell>
+                <TableCell>{b.modes.map((m) => (m === 'manual' ? 'Manual' : 'Playwright')).join(', ')}</TableCell>
+                <TableCell className="font-mono">{b.sessions.length ? b.sessions.join(', ') : '–'}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+      <CardDescription>
+        Pasang browser lain di server dengan <code>sudo scripts/install-browser.sh chrome|brave|opera</code> (container: build dengan <code>EXTRA_BROWSERS</code>), lalu tekan Pindai ulang.
+        Setiap browser punya profil sendiri per sesi.
+      </CardDescription>
+    </Card>
+  );
+}
+
+// ------------------------------------------------------------------ configuration
+
+function ConfigTab() {
+  const s = usePolling(() => api.settings(), 30000);
+  if (!s.data) return s.error ? <ErrorAlert error={s.error} onRetry={() => void s.refresh()} /> : <Loading />;
+  const c: PublicSettings = s.data;
+  const sec = (ms: number) => `${ms / 1000} s`;
+  return (
+    <Card>
+      <CardTitle>Konfigurasi aktif</CardTitle>
+      <CardDescription>
+        Hanya baca. Nilai berasal dari file environment server, misalnya <code>/etc/seal-msb/seal-msb.env</code>. Ubah file itu lalu restart layanan. Password dan secret tidak pernah
+        ditampilkan.
+      </CardDescription>
+      {!c.chromiumSandbox && (
+        <Alert variant="destructive">
+          <AlertDescription>Sandbox Chromium nonaktif. Aktifkan lagi di produksi (lihat docs/security.md).</AlertDescription>
+        </Alert>
+      )}
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,340px),1fr))] gap-4">
+        <div className="flex flex-col gap-2.5">
+          <h3 className="m-0 text-[13px] font-semibold text-muted-foreground">Sesi dan browser</h3>
+          <KV
+            rows={[
+              ['Game URL', <Mono key="g">{c.gameUrl}</Mono>],
+              ['Origin yang diizinkan', <Mono key="o">{c.allowedStartOrigins.join(', ')}</Mono>],
+              ['Maks. sesi', <Mono key="m">{c.maxSessions}</Mono>],
+              ['Layar', <Mono key="l">{`${c.screen.width}×${c.screen.height}×${c.screen.depth}`}</Mono>],
+              ['Window manager', <Mono key="w">{c.windowManager}</Mono>],
+              ['Browser bawaan', `${BROWSER_NAMES[c.defaultBrowser]}, mode ${c.defaultBrowserMode === 'manual' ? 'Manual' : 'Playwright'}`],
+              ['Sandbox Chromium', c.chromiumSandbox ? 'aktif' : <span className="text-bad">nonaktif</span>],
+            ]}
+          />
+        </div>
+        <div className="flex flex-col gap-2.5">
+          <h3 className="m-0 text-[13px] font-semibold text-muted-foreground">Timeout dan batas</h3>
+          <KV
+            rows={[
+              ['Start / navigasi / shutdown', <Mono key="t">{`${sec(c.timeouts.browserStartMs)} / ${sec(c.timeouts.navigationMs)} / ${sec(c.timeouts.shutdownMs)}`}</Mono>],
+              ['Recovery otomatis', c.recovery.enabled ? <>aktif, maks. <Mono>{c.recovery.maxAttempts}</Mono> percobaan</> : 'nonaktif'],
+              ['Peringatan memori / CPU', <Mono key="w">{`${c.resourceLimits.memoryWarnPercent}% / ${c.resourceLimits.cpuWarnPercent}%`}</Mono>],
+              ['Auto-stop memori', c.resourceLimits.autoStopOnMemoryPercent === null ? 'nonaktif' : <Mono>{`${c.resourceLimits.autoStopOnMemoryPercent}%`}</Mono>],
+              ['Otomasi', c.automation.enabled ? <>aktif: <Mono>{c.automation.allowedRoutines.join(', ') || 'tanpa rutin'}</Mono></> : 'nonaktif'],
+              ['Versi', <Mono key="v">{c.version}</Mono>],
+            ]}
+          />
+        </div>
+      </div>
+    </Card>
   );
 }

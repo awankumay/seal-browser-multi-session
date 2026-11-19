@@ -31,7 +31,30 @@ const KEYS: Record<string, { sym: number; code: string }> = {
   Comma: { sym: 0x2c, code: 'Comma' },
   Minus: { sym: 0x2d, code: 'Minus' },
   Slash: { sym: 0x2f, code: 'Slash' },
+  Semicolon: { sym: 0x3b, code: 'Semicolon' },
+  Quote: { sym: 0x27, code: 'Quote' },
+  BracketLeft: { sym: 0x5b, code: 'BracketLeft' },
+  BracketRight: { sym: 0x5d, code: 'BracketRight' },
+  Backslash: { sym: 0x5c, code: 'Backslash' },
+  Equal: { sym: 0x3d, code: 'Equal' },
+  Backquote: { sym: 0x60, code: 'Backquote' },
 };
+
+/**
+ * What a key types with Shift on a US QWERTY layout. x11vnc types exactly the
+ * keysym it gets, so Shift+1 must be sent as "!" (and Shift+h as "H").
+ */
+const US_SHIFTED: Record<string, string> = {
+  '1': '!', '2': '@', '3': '#', '4': '$', '5': '%', '6': '^', '7': '&', '8': '*', '9': '(', '0': ')',
+  Minus: '_', Equal: '+', BracketLeft: '{', BracketRight: '}', Backslash: '|', Semicolon: ':', Quote: '"',
+  Backquote: '~', Comma: '<', Period: '>', Slash: '?',
+};
+
+/** Character a printable key types with Shift held, e.g. "!" for 1; undefined for keys without one. */
+export function shiftedChar(name: string): string | undefined {
+  if (/^[A-Z]$/.test(name)) return name;
+  return US_SHIFTED[name];
+}
 for (let i = 1; i <= 12; i++) KEYS[`F${i}`] = { sym: 0xffbd + i, code: `F${i}` };
 for (const c of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') KEYS[c] = { sym: c.toLowerCase().charCodeAt(0), code: `Key${c}` };
 for (const d of '0123456789') KEYS[d] = { sym: d.charCodeAt(0), code: `Digit${d}` };
@@ -62,7 +85,10 @@ export interface Hotkey {
   hold: boolean;
 }
 
-const SHORT: Record<string, string> = { Control: 'Ctrl', Escape: 'Esc', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', PageUp: 'PgUp', PageDown: 'PgDn', Delete: 'Del', Period: '.', Comma: ',', Minus: '-', Slash: '/' };
+const SHORT: Record<string, string> = {
+  Control: 'Ctrl', Escape: 'Esc', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', PageUp: 'PgUp', PageDown: 'PgDn', Delete: 'Del',
+  Period: '.', Comma: ',', Minus: '-', Slash: '/', Semicolon: ';', Quote: "'", BracketLeft: '[', BracketRight: ']', Backslash: '\\', Equal: '=', Backquote: '`',
+};
 
 /** Human-readable combination, e.g. "Ctrl+V". */
 export function comboText(keys: string[]): string {
@@ -94,9 +120,9 @@ function validKeys(keys: string[]): boolean {
 /** Build a hotkey from editor input, or explain why it is not allowed. */
 export function makeHotkey(label: string, mods: Modifier[], mainKeys: string[], opts: { confirmTwice?: boolean; hold?: boolean } = {}): Hotkey | string {
   const mains = mainKeys.filter((k) => k !== '');
-  if (mains.length === 0 || !mains.every((k) => MAIN_KEYS.includes(k))) return 'Pick a key.';
-  if (new Set(mains).size !== mains.length) return 'Pick each key only once.';
-  if (mains.length > MAX_MAIN_KEYS) return `At most ${MAX_MAIN_KEYS} keys plus Ctrl/Alt/Shift.`;
+  if (mains.length === 0 || !mains.every((k) => MAIN_KEYS.includes(k))) return 'Pilih tombol.';
+  if (new Set(mains).size !== mains.length) return 'Pilih setiap tombol sekali saja.';
+  if (mains.length > MAX_MAIN_KEYS) return `Maksimal ${MAX_MAIN_KEYS} tombol ditambah Ctrl/Alt/Shift.`;
   const keys = [...MODIFIERS.filter((m) => mods.includes(m)), ...mains];
   const text = label.trim().slice(0, MAX_LABEL) || comboText(keys);
   const confirmTwice = opts.confirmTwice ?? isRisky(keys);
@@ -138,16 +164,18 @@ export interface KeySink {
 }
 
 /**
- * Key definitions for a combination. With Shift in it, letters use the
- * upper-case keysym like a physical keyboard does: x11vnc types exactly the
- * keysym it gets, so Shift plus a lower-case "h" would still type "h".
+ * Key definitions for a combination. With Shift in it, printable keys use the
+ * shifted keysym like a physical US keyboard does: x11vnc types exactly the
+ * keysym it gets, so Shift plus a lower-case "h" would still type "h", and
+ * Shift plus "1" would type "1" instead of "!".
  */
 function defsOf(keys: string[]): { sym: number; code: string }[] | null {
   const shifted = keys.includes('Shift');
   const defs = keys
     .map((k) => {
       const d = keyDef(k);
-      return d && shifted && /^[A-Z]$/.test(k) ? { sym: k.charCodeAt(0), code: d.code } : d;
+      const up = shifted ? shiftedChar(k) : undefined;
+      return d && up ? { sym: up.charCodeAt(0), code: d.code } : d;
     })
     .filter((d): d is { sym: number; code: string } => !!d);
   return defs.length === keys.length ? defs : null;

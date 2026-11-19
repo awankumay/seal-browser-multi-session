@@ -41,8 +41,8 @@ describe('makeHotkey', () => {
 
   it('builds a combination of several normal keys pressed together', () => {
     expect(makeHotkey('Diagonal', [], ['W', '', 'D'], { hold: true })).toMatchObject({ keys: ['W', 'D'], hold: true });
-    expect(makeHotkey('x', [], ['W', 'W'])).toBe('Pick each key only once.');
-    expect(makeHotkey('x', [], ['A', 'B', 'C', 'D'])).toMatch(/At most 3/);
+    expect(makeHotkey('x', [], ['W', 'W'])).toBe('Pilih setiap tombol sekali saja.');
+    expect(makeHotkey('x', [], ['A', 'B', 'C', 'D'])).toMatch(/Maksimal 3/);
   });
 
   it('never makes a guarded key a hold button', () => {
@@ -57,8 +57,8 @@ describe('makeHotkey', () => {
   });
 
   it('rejects a modifier as the main key', () => {
-    expect(makeHotkey('x', [], ['Control'])).toBe('Pick a key.');
-    expect(makeHotkey('x', ['Alt'], [''])).toBe('Pick a key.');
+    expect(makeHotkey('x', [], ['Control'])).toBe('Pilih tombol.');
+    expect(makeHotkey('x', ['Alt'], [''])).toBe('Pilih tombol.');
   });
 });
 

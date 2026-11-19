@@ -10,8 +10,8 @@ export type BulkAction = 'start' | 'reload' | 'restart' | 'stop';
 export const BULK_ACTIONS: BulkAction[] = ['start', 'reload', 'restart', 'stop'];
 
 export const BULK_LABEL: Record<BulkAction, string> = {
-  start: 'Start',
-  reload: 'Reload game',
+  start: 'Mulai',
+  reload: 'Muat ulang',
   restart: 'Restart',
   stop: 'Stop',
 };
@@ -87,11 +87,11 @@ export async function runBulk<T extends SessionLike & { id: string }>(
   return out;
 }
 
-/** One-line result for a toast, e.g. "Restart: 2 done, 1 skipped". */
+/** One-line result for a toast, e.g. "Restart: 2 berhasil, 1 dilewati". */
 export function summarize(action: BulkAction, outcomes: BulkOutcome[]): string {
   const n = (st: BulkOutcome['status']) => outcomes.filter((o) => o.status === st).length;
-  const parts = [`${n('done')} done`];
-  if (n('failed')) parts.push(`${n('failed')} failed`);
-  if (n('skipped')) parts.push(`${n('skipped')} skipped`);
+  const parts = [`${n('done')} berhasil`];
+  if (n('failed')) parts.push(`${n('failed')} gagal`);
+  if (n('skipped')) parts.push(`${n('skipped')} dilewati`);
   return `${BULK_LABEL[action]}: ${parts.join(', ')}`;
 }

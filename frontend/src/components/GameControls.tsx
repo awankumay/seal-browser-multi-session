@@ -154,47 +154,56 @@ export interface GameMenuProps {
   onExit: () => void;
 }
 
-/** Everything that the hidden viewer bar used to hold. */
+/** Everything that the hidden viewer bar used to hold. On phones it opens as a bottom sheet. */
 export function GameMenu({ sessions, currentId, onSession, scale, onScale, pins, fullscreen, onExit }: GameMenuProps) {
   return (
-    <div className="game-menu" role="menu" aria-label="Menu layar penuh">
-      <div className="game-menu-row">
-        <span className="game-menu-label">Sesi</span>
-        {sessions.map((s) => (
-          <button
-            key={s.id}
-            type="button"
-            className="game-chip"
-            aria-current={s.id === currentId ? 'true' : undefined}
-            disabled={s.state !== 'RUNNING' && s.id !== currentId}
-            title={s.state === 'RUNNING' ? s.label : `${s.label} is ${s.state.toLowerCase()}`}
-            onClick={() => s.id !== currentId && onSession(s.id)}
-          >
-            {sessionInitials(s.id)}
-          </button>
-        ))}
+    <div className="game-menu" role="menu" aria-label="Menu mode game">
+      <h2 className="game-menu-title">Menu mode game</h2>
+      <div className="game-menu-label">Pindah sesi</div>
+      <div className="game-menu-sessions">
+        {sessions.map((s) => {
+          const current = s.id === currentId;
+          return (
+            <button
+              key={s.id}
+              type="button"
+              role="menuitemradio"
+              aria-checked={current}
+              className="game-menu-session"
+              disabled={s.state !== 'RUNNING' && !current}
+              title={s.state === 'RUNNING' ? s.label : `${s.label}: ${s.state === 'STARTING' ? 'memulai' : 'tidak berjalan'}`}
+              onClick={() => !current && onSession(s.id)}
+            >
+              <span className="game-chip">{sessionInitials(s.id)}</span>
+              <span className="game-menu-name">{s.label}</span>
+              {current && <span className="game-menu-now">sekarang</span>}
+            </button>
+          );
+        })}
       </div>
-      {pins && (
-        <button type="button" className="game-btn" role="menuitemcheckbox" aria-checked={pins.on} onClick={pins.toggle}>
-          Tombol Pintas & macro
+      <div className="game-menu-grid">
+        <button type="button" className="game-btn" role="menuitem" onClick={onScale}>
+          {scale ? 'Ukuran asli 1:1' : 'Pas layar'}
         </button>
-      )}
-      <button type="button" className="game-btn" role="menuitem" onClick={onScale}>
-        Tampilan: {scale ? 'Fit' : '1:1'}
-      </button>
-      {fullscreen.supported && !fullscreen.on && (
-        <button type="button" className="game-btn" role="menuitem" onClick={fullscreen.enter}>
-          ⛶ Layar penuh browser
-        </button>
-      )}
+        {fullscreen.supported && !fullscreen.on && (
+          <button type="button" className="game-btn" role="menuitem" onClick={fullscreen.enter}>
+            Layar penuh
+          </button>
+        )}
+        {pins && (
+          <button type="button" className="game-btn" role="menuitemcheckbox" aria-checked={pins.on} aria-pressed={pins.on} onClick={pins.toggle}>
+            Tombol pintas & macro
+          </button>
+        )}
+      </div>
       {IOS && !STANDALONE && (
         <p className="game-menu-tip">
-          iPhone: Safari tidak punya layar penuh untuk halaman web. Ketuk <b>Bagikan</b> → <b>Tambahkan ke Layar Utama</b>, lalu buka dashboard
-          dari ikon itu agar bar Safari hilang (login sekali lagi).
+          iPhone: Safari tidak punya layar penuh untuk halaman web. Ketuk <b>Bagikan</b>, lalu <b>Tambahkan ke Layar Utama</b>, dan buka dashboard dari ikon itu agar bar
+          Safari hilang (login sekali lagi).
         </p>
       )}
       <button type="button" className="game-btn game-btn-exit" role="menuitem" onClick={onExit}>
-        Keluar layar penuh
+        Keluar dari mode game
       </button>
     </div>
   );

@@ -1,5 +1,10 @@
 import { useState, type FormEvent } from 'react';
-import { api, ApiRequestError } from '../api';
+import { api, ApiRequestError } from '@/api';
+import { Logo } from '@/components/common';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 
 export function LoginPage({ onLoggedIn }: { onLoggedIn: (username: string) => void }) {
   const [username, setUsername] = useState('');
@@ -17,31 +22,48 @@ export function LoginPage({ onLoggedIn }: { onLoggedIn: (username: string) => vo
       onLoggedIn(s.username ?? username);
     } catch (err) {
       const ae = err as ApiRequestError;
-      setError(ae.status === 429 ? 'Too many login attempts. Wait a few minutes and try again.' : ae.message);
+      setError(
+        ae.status === 429
+          ? 'Terlalu banyak percobaan login. Tunggu beberapa menit lalu coba lagi.'
+          : ae.status === 401
+            ? 'Username atau password salah.'
+            : ae.message,
+      );
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <div className="login-wrap">
-      <form className="card login-card" onSubmit={(e) => void submit(e)}>
-        <img src="/favicon.svg" alt="" width={48} height={48} />
-        <h1>Seal Miriel Sessions</h1>
-        <p className="muted">Administrator login</p>
-        {error && <div className="alert alert-error" role="alert">{error}</div>}
-        <label>
-          Username
-          <input name="username" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} required autoFocus />
-        </label>
-        <label>
-          Password
-          <input name="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
-        </label>
-        <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
-          {busy ? 'Signing in…' : 'Sign in'}
-        </button>
-      </form>
+    <div className="flex min-h-screen items-center justify-center p-4">
+      <main className="flex w-full max-w-[360px] flex-col gap-5">
+        <div className="flex flex-col items-start gap-3">
+          <Logo size={36} />
+          <div>
+            <h1 className="m-0 text-[22px] font-semibold">Masuk ke Seal Miriel Sessions</h1>
+            <p className="m-0 mt-1 text-muted-foreground">Khusus administrator server ini.</p>
+          </div>
+        </div>
+        <form className="flex flex-col gap-3.5" onSubmit={(e) => void submit(e)}>
+          {error && (
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          )}
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="login-user">Username</Label>
+            <Input id="login-user" name="username" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} required autoFocus />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="login-pass">Password</Label>
+            <Input id="login-pass" name="password" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+          </div>
+          <Button type="submit" disabled={busy}>
+            {busy ? 'Masuk…' : 'Masuk'}
+          </Button>
+        </form>
+        <p className="m-0 text-xs text-muted-foreground">Sesi browser tetap berjalan saat Anda keluar. Yang terputus hanya viewer yang sedang dibuka.</p>
+      </main>
     </div>
   );
 }

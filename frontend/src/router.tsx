@@ -1,6 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode, type MouseEvent } from 'react';
+import { createContext, useCallback, useContext, useEffect, useState, type ComponentProps, type ReactNode, type MouseEvent } from 'react';
 
-/** Minimal History-API router: the dashboard has six routes, a library is not needed. */
+/** Minimal History-API router: the dashboard has a handful of routes, a library is not needed. */
 interface RouterValue {
   path: string;
   navigate(to: string, opts?: { replace?: boolean }): void;
@@ -41,16 +41,22 @@ export function matchPath(pattern: string, path: string): Record<string, string>
   return params;
 }
 
-export function Link({ to, children, className }: { to: string; children: ReactNode; className?: string }) {
+export function Link({
+  to,
+  children,
+  className,
+  active,
+  ...rest
+}: { to: string; children: ReactNode; className?: string; active?: boolean } & Omit<ComponentProps<'a'>, 'href'>) {
   const { navigate, path } = useRouter();
   const onClick = (e: MouseEvent<HTMLAnchorElement>) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
     e.preventDefault();
     navigate(to);
   };
-  const active = path === to || (to !== '/' && path.startsWith(`${to}/`));
+  const isActive = active ?? (path === to || (to !== '/' && path.startsWith(`${to}/`)));
   return (
-    <a href={to} onClick={onClick} className={[className, active ? 'active' : ''].filter(Boolean).join(' ')}>
+    <a {...rest} href={to} onClick={onClick} className={className} aria-current={isActive ? 'page' : undefined}>
       {children}
     </a>
   );
