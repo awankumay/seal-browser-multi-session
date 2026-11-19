@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import RFB from '@novnc/novnc';
-import { api } from '../api';
+import { api } from '@/api';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Dot } from './common';
 
 export type PreviewQuality = 'low' | 'medium';
 
@@ -45,7 +48,7 @@ export function LivePreview({ id, quality, onSnapshot }: { id: string; quality: 
           setLive(true);
         });
         rfb.addEventListener('disconnect', (e) => {
-          if (!cancelled) setFailed((e as CustomEvent<{ clean: boolean }>).detail?.clean ? 'Preview closed.' : 'Preview connection lost.');
+          if (!cancelled) setFailed((e as CustomEvent<{ clean: boolean }>).detail?.clean ? 'Pratinjau ditutup.' : 'Koneksi pratinjau terputus.');
         });
       } catch (e) {
         if (!cancelled) setFailed((e as Error).message);
@@ -71,22 +74,28 @@ export function LivePreview({ id, quality, onSnapshot }: { id: string; quality: 
   }, [id, quality, attempt]);
 
   return (
-    <div className="preview">
-      <div ref={screenRef} className="preview-screen" aria-label={`Live preview of session ${id}`} role="img" />
+    <div className="absolute inset-0">
+      <div ref={screenRef} className="preview-screen size-full overflow-hidden pointer-events-none" aria-label={`Pratinjau langsung sesi ${id}`} role="img" />
       {failed ? (
-        <div className="preview-msg">
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 p-4 text-center text-[13px] text-muted-foreground">
           <span>{failed}</span>
-          <button type="button" className="btn btn-small" onClick={() => {
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
               setFailed(null);
               setLive(false);
               setAttempt((a) => a + 1);
             }}
           >
-            Reconnect preview
-          </button>
+            Sambung ulang pratinjau
+          </Button>
         </div>
       ) : (
-        <span className="preview-tag">{live ? `LIVE · ${quality}` : 'Connecting…'}</span>
+        <Badge variant="overlay" className="preview-tag absolute left-2.5 top-2.5" data-live={live || undefined}>
+          <Dot className={live ? 'bg-ok' : 'bg-warn'} />
+          {live ? 'Langsung' : 'Menghubungkan…'}
+        </Badge>
       )}
     </div>
   );

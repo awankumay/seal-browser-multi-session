@@ -44,10 +44,15 @@ All numbers, session labels and messages in the artboards are sample data.
 | Unicode glyph icons (⏸ ⛶ ⌨ ✥ ⋯) | Inline SVG with `aria-label` on icon-only buttons |
 | No loading skeleton | Tile-sized skeleton |
 
-## Open items for implementation
+## Implementation status
 
-- Needs `npx shadcn@latest init` in `frontend/` (Tailwind v4, `@/` alias). Not done yet.
-- `KEYS` in `frontend/src/hotkeys.ts` has no codes for Semicolon, Quote,
-  BracketLeft, BracketRight, Backslash, Equal and Backquote; the QWERTY keyboard needs them.
-- `frontend/public/favicon.svg` is blue; the mockup uses an amber version. Owner to decide.
-- Logic modules (`previewPause`, `sessionBulk`, `hotkeys`, `macro`, `trackpad`) stay; only the view layer changes.
+- Implemented in the React dashboard (Tailwind v4 + shadcn/ui-style components in
+  `frontend/src/components/ui/`, written by hand on `radix-ui` because the shadcn
+  registry is not reachable from the build containers). Tokens live in `frontend/src/index.css`.
+- The backend CSP (`style-src 'self'`) forbids injected `<style>` tags, so Radix's
+  `react-remove-scroll-bar` is replaced by a small shim (`frontend/src/lib/remove-scroll-bar.ts`)
+  through a Vite alias, and toasts are hand-rolled instead of sonner.
+- Viewer and game-mode CSS stays as plain CSS in `frontend/src/viewer.css` (`--x-` variables).
+- `KEYS` in `frontend/src/hotkeys.ts` now has Semicolon, Quote, BracketLeft, BracketRight,
+  Backslash, Equal and Backquote, and the on-screen keyboard is US QWERTY.
+- Still open: `frontend/public/favicon.svg` is blue; the mockup uses an amber version. Owner to decide.

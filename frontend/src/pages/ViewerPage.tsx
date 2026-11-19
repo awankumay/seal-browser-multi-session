@@ -2,10 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import RFB from '@novnc/novnc';
 import type { SessionInfo } from '@seal-msb/shared';
 import { api } from '../api';
-import { sessionInitials } from '../format';
+import { ChevronLeftIcon, ChevronRightIcon, EllipsisIcon, KeyboardIcon, Maximize2Icon, MoveIcon, PauseIcon, PlayIcon, XIcon } from 'lucide-react';
 import { usePageHidden, usePolling, useStoredState } from '../hooks';
 import { useRouter } from '../router';
-import { StatusBadge } from '../components/ui';
+import { Dot, SessionId, STATE_META } from '@/components/common';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Separator } from '@/components/ui/separator';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { TrackpadPanel } from '../components/TrackpadPanel';
 import { HotkeyBar } from '../components/HotkeyBar';
 import { KeyboardPanel } from '../components/KeyboardPanel';
@@ -14,6 +18,8 @@ import { DirectTouchLayer, GameConnCard, GameHandle, GameMenu, GamePad, HoldKey,
 import { loadGameControl, loadGameFlag, saveGameControl, saveGameFlag, type GameControl, type GameLayout } from '../gameMode';
 
 type ConnState = 'connecting' | 'connected' | 'disconnected' | 'error';
+const CONN_TEXT: Record<ConnState, string> = { connecting: 'Menghubungkan…', connected: 'Terhubung', disconnected: 'Terputus', error: 'Terputus' };
+const CONN_DOT: Record<ConnState, string> = { connecting: 'bg-warn', connected: 'bg-ok', disconnected: 'bg-idle', error: 'bg-bad' };
 
 type Panel = 'trackpad' | 'keyboard' | null;
 const PANEL_KEY = 'msb.viewer.panel';
@@ -70,7 +76,7 @@ export function ViewerPage({ id }: { id: string }) {
   const all = sessions.data?.sessions ?? [];
   const others = all.filter((s) => s.id !== id && s.state === 'RUNNING' && s.viewerAvailable);
   // rail previews start paused: while one session is being played, the others rarely need a live stream
-  const [prefs, setPrefs] = useStoredState('msb.viewer', { rail: true, railLive: false, hotkeys: COARSE_POINTER });
+  const [prefs, setPrefs] = useStoredState('msb.viewer', { rail: true, railOpen: true, railLive: false, hotkeys: COARSE_POINTER });
   const getRfb = useCallback(() => rfbRef.current, []);
   const pageHidden = usePageHidden();
   const railStreams = prefs.railLive && !pageHidden;
@@ -94,7 +100,7 @@ export function ViewerPage({ id }: { id: string }) {
         rfb.showDotCursor = true;
         rfb.qualityLevel = 6;
         rfb.compressionLevel = 2;
-        rfb.background = '#0b0f17';
+        rfb.background = '#0a0b0d';
         rfb.addEventListener('connect', () => {
           setConn('connected');
           rfb?.focus();
@@ -102,11 +108,11 @@ export function ViewerPage({ id }: { id: string }) {
         rfb.addEventListener('disconnect', (e) => {
           const clean = (e as CustomEvent<{ clean: boolean }>).detail?.clean;
           setConn(clean ? 'disconnected' : 'error');
-          setMessage(clean ? 'Disconnected.' : 'Connection lost. The session may have stopped or your login expired.');
+          setMessage(clean ? 'Koneksi ditutup.' : 'Sesi mungkin berhenti, atau login dashboard sudah kedaluwarsa.');
         });
         rfb.addEventListener('securityfailure', () => {
           setConn('error');
-          setMessage('VNC security negotiation failed.');
+          setMessage('Negosiasi keamanan VNC gagal.');
         });
         rfbRef.current = rfb;
       } catch (e) {
@@ -137,17 +143,14 @@ export function ViewerPage({ id }: { id: string }) {
     rfb.dragViewport = !scale;
   }, [scale, conn]);
 
-  /** Toolbar buttons: tap a panel to show it, tap it again to hide it. */
-  const togglePanel = (p: Exclude<Panel, null>) => {
-    setPanel((cur) => {
-      const next = cur === p ? null : p;
-      try {
-        localStorage.setItem(PANEL_KEY, next ?? 'none');
-      } catch {
-        /* storage unavailable */
-      }
-      return next;
-    });
+  /** Input segment: Mouse (no panel), Trackpad or Keyboard under the screen; remembered per device. */
+  const choosePanel = (next: Panel) => {
+    setPanel(next);
+    try {
+      localStorage.setItem(PANEL_KEY, next ?? 'none');
+    } catch {
+      /* storage unavailable */
+    }
   };
 
   // ---- full-screen game mode: only the game, small controls around it ----
@@ -288,10 +291,24 @@ export function ViewerPage({ id }: { id: string }) {
       )}
       {game && fsHint && (
         <button type="button" className="game-toast game-toast-btn" onClick={requestFs}>
-          ⛶ Ketuk untuk layar penuh lagi
+          <Maximize2Icon aria-hidden="true" className="size-3.5" /> Ketuk untuk layar penuh lagi
         </button>
       )}
       {game && <GameConnCard conn={conn} message={message} onReconnect={reconnect} onExit={exitGame} />}
+      {!game && lost && (
+        <div className="absolute inset-0 z-10 flex items-center justify-center bg-black/50 p-4">
+          <div role="alert" className="flex max-w-[340px] flex-col items-center gap-2 rounded-xl border bg-card p-5 text-center">
+            <strong>Koneksi ke viewer terputus</strong>
+            <span className="text-[13px] text-muted-foreground">{message ?? 'Sesi mungkin berhenti, atau login dashboard sudah kedaluwarsa.'}</span>
+            <div className="mt-1.5 flex flex-wrap justify-center gap-2">
+              <Button onClick={reconnect}>Sambung ulang</Button>
+              <Button variant="outline" onClick={() => navigate(`/sessions/${encodeURIComponent(id)}`)}>
+                Ke detail sesi
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 
@@ -302,95 +319,72 @@ export function ViewerPage({ id }: { id: string }) {
       data-testid={game ? 'game-mode' : undefined}
     >
       {!game && (
-        <div className="viewer-bar">
-          <button type="button" className="btn btn-small" onClick={() => navigate(`/sessions/${encodeURIComponent(id)}`)}>
-            ← Back
-          </button>
-          <nav className="viewer-tabs" aria-label="Sessions">
+        <header className="viewer-bar flex flex-wrap items-center gap-2.5 border-b bg-background px-3 py-2">
+          <Button variant="ghost" onClick={() => navigate(`/sessions/${encodeURIComponent(id)}`)}>
+            <ChevronLeftIcon data-icon="inline-start" />
+            Detail sesi
+          </Button>
+          <Separator orientation="vertical" className="hidden sm:block" />
+          <nav aria-label="Pindah sesi" className="flex flex-wrap gap-0.5">
             {all.map((s) => (
               <button
                 key={s.id}
                 type="button"
-                className="viewer-tab"
+                className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-md border border-transparent px-2 text-[13px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 aria-[current=page]:border-border aria-[current=page]:bg-card aria-[current=page]:text-foreground pointer-coarse:h-11"
                 aria-current={s.id === id ? 'page' : undefined}
                 disabled={s.state !== 'RUNNING' && s.id !== id}
-                title={s.state === 'RUNNING' ? s.label : `${s.label} is ${s.state.toLowerCase()}`}
+                title={s.state === 'RUNNING' ? s.label : `${s.label}: ${STATE_META[s.state].label.toLowerCase()}`}
                 onClick={() => s.id !== id && switchSession(s.id)}
               >
-                <span className="tile-id-sm">{sessionInitials(s.id)}</span>
-                <span className="hide-sm">{s.label}</span>
+                <SessionId id={s.id} className="h-6 min-w-6 text-xs" />
+                <span className={s.id === id ? 'hidden md:inline' : 'hidden 2xl:inline'}>{s.label}</span>
               </button>
             ))}
           </nav>
-          {current && <StatusBadge state={current.state} />}
-          <span className={`conn conn-${conn}`}>{conn}</span>
-          <div className="viewer-tools">
-            <button
-              type="button"
-              className={`btn btn-small${panel === 'trackpad' ? ' btn-primary' : ''}`}
-              aria-pressed={panel === 'trackpad'}
-              onClick={() => togglePanel('trackpad')}
-              title="Kontrol mouse lewat trackpad (untuk HP)"
-            >
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-                <rect x="2" y="2" width="12" height="9" rx="1.5" />
-                <path d="M2 13.5h12" />
-              </svg>
-              Trackpad
-            </button>
-            <button
-              type="button"
-              className={`btn btn-small${panel === 'keyboard' ? ' btn-primary' : ''}`}
-              aria-pressed={panel === 'keyboard'}
-              onClick={() => togglePanel('keyboard')}
-              title="Keyboard di layar: Spasi, tahan tombol, Ctrl/Alt/Shift"
-            >
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
-                <rect x="1.5" y="4" width="13" height="8" rx="1" />
-                <path d="M4 7h1M7 7h1M10 7h1M5 9.5h6" />
-              </svg>
-              Keyboard
-            </button>
-            <button
-              type="button"
-              className={`btn btn-small${prefs.hotkeys ? ' btn-primary' : ''}`}
-              aria-pressed={prefs.hotkeys}
-              title="Tombol berlabel untuk kombinasi seperti Ctrl+V atau Alt+1"
-              onClick={() => setPrefs({ hotkeys: !prefs.hotkeys })}
-            >
-              Tombol Pintas
-            </button>
-            <button type="button" className="btn btn-small" onClick={() => setScale((v) => !v)}>
-              {scale ? '1:1' : 'Fit'}
-            </button>
-            <button type="button" className="btn btn-small" onClick={enterGame} title="Hanya game di layar, tanpa menu">
-              ⛶ Layar Penuh
-            </button>
+          <Badge className={`conn-${conn}`}>
+            <Dot className={CONN_DOT[conn]} />
+            {CONN_TEXT[conn]}
+          </Badge>
+          <span className="flex-1" />
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="hidden text-xs text-muted-foreground 2xl:inline">Skala</span>
+            <ToggleGroup type="single" value={scale ? 'fit' : 'one'} onValueChange={(v) => v && setScale(v === 'fit')} aria-label="Skala layar">
+              <ToggleGroupItem value="fit">Pas layar</ToggleGroupItem>
+              <ToggleGroupItem value="one">1:1</ToggleGroupItem>
+            </ToggleGroup>
+            <span className="hidden text-xs text-muted-foreground 2xl:inline">Input</span>
+            <ToggleGroup type="single" value={panel ?? 'mouse'} onValueChange={(v) => v && choosePanel(v === 'mouse' ? null : (v as Panel))} aria-label="Panel input">
+              <ToggleGroupItem value="mouse">Mouse</ToggleGroupItem>
+              <ToggleGroupItem value="trackpad">Trackpad</ToggleGroupItem>
+              <ToggleGroupItem value="keyboard">Keyboard</ToggleGroupItem>
+            </ToggleGroup>
+            <Button variant="outline" aria-pressed={prefs.hotkeys} title="Tombol berlabel untuk kombinasi seperti Ctrl+V atau Alt+1, plus macro" onClick={() => setPrefs({ hotkeys: !prefs.hotkeys })}>
+              Tombol pintas
+            </Button>
             {wide && others.length > 0 && (
-              <button type="button" className="btn btn-small" aria-pressed={prefs.rail} onClick={() => setPrefs({ rail: !prefs.rail })}>
-                Other sessions
-              </button>
+              <Button variant="outline" aria-pressed={prefs.rail} onClick={() => setPrefs({ rail: !prefs.rail })}>
+                Sesi lain
+              </Button>
             )}
-            {lost && (
-              <button type="button" className="btn btn-small btn-primary" onClick={reconnect}>
-                Reconnect
-              </button>
-            )}
+            <Button onClick={enterGame} title="Hanya game di layar, kontrol kecil di tepi">
+              <Maximize2Icon data-icon="inline-start" />
+              Mode game
+            </Button>
           </div>
-        </div>
+        </header>
       )}
-      {!game && message && <div className={`alert ${conn === 'error' ? 'alert-error' : 'alert-warn'} viewer-msg`}>{message}</div>}
       <div className="viewer-row">
         {sideCols && (
           <div className="game-rail game-rail-left">
             <button type="button" className="game-btn" aria-label="Menu" aria-expanded={menu} onClick={() => setMenu((v) => !v)}>
-              ⋯{lost && <span className="game-dot" aria-label="Koneksi terputus" />}
+              <EllipsisIcon aria-hidden="true" />
+              {lost && <span className="game-dot" aria-label="Koneksi terputus" />}
             </button>
             <button type="button" className="game-btn" aria-pressed={pins} onClick={() => setPins((v) => !v)}>
               Pintas
             </button>
             <button type="button" className="game-btn" aria-pressed={ctl === 'keyboard'} aria-label="Keyboard" onClick={() => chooseCtl('keyboard')}>
-              ⌨
+              <KeyboardIcon aria-hidden="true" />
             </button>
           </div>
         )}
@@ -402,7 +396,8 @@ export function ViewerPage({ id }: { id: string }) {
             <div className="game-dock">
               <div className="game-dock-row">
                 <button type="button" className="game-btn game-btn-sq" aria-label="Menu" aria-expanded={menu} onClick={() => setMenu((v) => !v)}>
-                  ⋯{lost && <span className="game-dot" aria-label="Koneksi terputus" />}
+                  <EllipsisIcon aria-hidden="true" />
+              {lost && <span className="game-dot" aria-label="Koneksi terputus" />}
                 </button>
                 {hotkeys(true)}
               </div>
@@ -426,8 +421,8 @@ export function ViewerPage({ id }: { id: string }) {
                   <button type="button" className="game-btn" aria-pressed={ctl === 'trackpad'} onClick={() => chooseCtl('trackpad')}>
                     Trackpad
                   </button>
-                  <button type="button" className="game-btn" aria-pressed={ctl === 'keyboard'} aria-label="Keyboard" onClick={() => chooseCtl('keyboard')}>
-                    ⌨
+                  <button type="button" className="game-btn" aria-pressed={ctl === 'keyboard'} onClick={() => chooseCtl('keyboard')}>
+                    Keyboard
                   </button>
                 </div>
               </div>
@@ -437,36 +432,79 @@ export function ViewerPage({ id }: { id: string }) {
         {sideCols && (
           <div className="game-rail game-rail-right">
             <button type="button" className="game-btn" aria-pressed={ctl === 'trackpad'} title="Layar game jadi trackpad (kursor + Klik Kiri/Kanan)" onClick={() => chooseCtl('trackpad')}>
-              ✥ Pad
+              <MoveIcon aria-hidden="true" />
+              Pad
             </button>
             <div ref={setRightCol} className="game-col-mouse" />
             <HoldKey getRfb={getRfb} keyName="Space" label="Spasi" className="game-btn game-btn-big" />
           </div>
         )}
-        {!game && showRail && (
-          <aside className="viewer-rail" aria-label="Other running sessions">
-            <div className="rail-head">
-              <h2 className="muted small">Other sessions</h2>
-              <button type="button" className="btn btn-small" aria-pressed={!prefs.railLive} onClick={() => setPrefs({ railLive: !prefs.railLive })}>
-                {prefs.railLive ? '⏸ Pause previews' : '▶ Live previews'}
+        {!game && showRail && !prefs.railOpen && (
+          <aside aria-label="Sesi lain yang berjalan, dilipat" className="flex w-[52px] flex-none flex-col items-center gap-2.5 border-l bg-background py-2.5">
+            <Button variant="ghost" size="icon" aria-expanded={false} aria-label="Buka panel sesi lain" title="Buka panel sesi lain" onClick={() => setPrefs({ railOpen: true })}>
+              <ChevronLeftIcon />
+            </Button>
+            {others.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                className="relative cursor-pointer rounded-md"
+                aria-label={`Pindah ke ${s.label}`}
+                title={`Pindah ke ${s.label} (berjalan)`}
+                onClick={() => switchSession(s.id)}
+              >
+                <SessionId id={s.id} className="h-8 min-w-8" />
+                <Dot className="absolute -right-0.5 -top-0.5 bg-ok shadow-[0_0_0_2px_var(--background)]" />
               </button>
+            ))}
+          </aside>
+        )}
+        {!game && showRail && prefs.railOpen && (
+          <aside aria-label="Sesi lain yang berjalan" className="flex w-[280px] flex-none flex-col gap-3 overflow-y-auto border-l bg-background p-3">
+            <div className="flex items-center gap-2">
+              <h2 className="m-0 flex-1 text-[13px] font-semibold">Sesi lain</h2>
+              <Button variant="outline" size="sm" aria-pressed={prefs.railLive} onClick={() => setPrefs({ railLive: !prefs.railLive })}>
+                {prefs.railLive ? <PauseIcon data-icon="inline-start" /> : <PlayIcon data-icon="inline-start" />}
+                {prefs.railLive ? 'Jeda pratinjau' : 'Pratinjau langsung'}
+              </Button>
+              <Button variant="ghost" size="icon-sm" aria-expanded={true} aria-label="Lipat panel sesi lain" title="Lipat panel sesi lain" onClick={() => setPrefs({ railOpen: false })}>
+                <ChevronRightIcon />
+              </Button>
             </div>
             {others.map((s) => (
-              <div key={s.id} className="rail-item">
-                <button type="button" className="rail-item-head" onClick={() => navigate(`/viewer/${encodeURIComponent(s.id)}`)}>
-                  <span className="tile-id-sm">{sessionInitials(s.id)}</span>
-                  <span className="truncate">Switch to {s.label}</span>
+              <div key={s.id} className="flex flex-col gap-2 rounded-lg border bg-card p-2">
+                <button
+                  type="button"
+                  className="flex cursor-pointer items-center gap-2 rounded-md text-left font-medium hover:text-primary"
+                  title={`Pindah ke ${s.label}`}
+                  onClick={() => switchSession(s.id)}
+                >
+                  <SessionId id={s.id} />
+                  <span className="flex-1 truncate">{s.label}</span>
+                  <Dot className="bg-ok" />
                 </button>
-                {railStreams ? <LivePreview id={s.id} quality="low" /> : <div className="rail-paused">Preview paused. The browser keeps running.</div>}
+                <div className="relative aspect-video overflow-hidden rounded-md bg-screen">
+                  {railStreams ? (
+                    <LivePreview id={s.id} quality="low" />
+                  ) : (
+                    <span className="absolute inset-0 flex items-center justify-center p-2 text-center text-xs text-muted-foreground">Pratinjau dijeda. Browser tetap berjalan.</span>
+                  )}
+                </div>
               </div>
             ))}
+            <p className="m-0 text-xs text-muted-foreground">Klik untuk pindah. Sesi yang tidak berjalan tidak tampil di sini.</p>
           </aside>
         )}
       </div>
       {!game && prefs.hotkeys && hotkeys(false)}
       {game && touch && menu && (
         <div className="game-backdrop" onClick={(e) => e.target === e.currentTarget && setMenu(false)}>
-          <div className="game-pop">{menuEl}</div>
+          <div className="game-pop" role="dialog" aria-modal="true" aria-label="Menu mode game">
+            <button type="button" className="game-btn game-sheet-close" aria-label="Tutup menu" onClick={() => setMenu(false)}>
+              <XIcon aria-hidden="true" className="size-4" />
+            </button>
+            {menuEl}
+          </div>
         </div>
       )}
     </div>

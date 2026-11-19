@@ -49,8 +49,8 @@ try {
   await page.goto(base);
   await page.getByLabel('Username').fill(user);
   await page.getByLabel('Password').fill(password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  await page.getByRole('heading', { name: 'Sessions', exact: true }).waitFor({ timeout: 15000 });
+  await page.getByRole('button', { name: 'Masuk', exact: true }).click();
+  await page.getByRole('heading', { name: 'Sesi', exact: true }).waitFor({ timeout: 15000 });
   step('login ok');
   const existing = (await api('GET', '/api/sessions')).body.sessions.map((s) => s.id);
   for (const id of ids) {

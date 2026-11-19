@@ -138,8 +138,8 @@ export function MacroButtons({
           type="button"
           className={`hotkey hotkey-macro${playing === m.id ? ' hotkey-playing' : ''}`}
           disabled={(disabled || !!recording || !!draft || (!!playing && playing !== m.id)) && !editing}
-          aria-label={editing ? `Remove ${m.label}` : playing === m.id ? `Stop ${m.label}` : `Putar ${m.label}`}
-          title={editing ? `Remove ${m.label}` : `Putar sekali: ${macroSummary(m)}`}
+          aria-label={editing ? `Hapus ${m.label}` : playing === m.id ? `Stop ${m.label}` : `Putar ${m.label}`}
+          title={editing ? `Hapus ${m.label}` : `Putar sekali: ${macroSummary(m)}`}
           onClick={() => (editing ? update(list.filter((x) => x.id !== m.id)) : void play(m))}
         >
           <span>{playing === m.id ? '■ Stop' : `▶ ${m.label}`}</span>

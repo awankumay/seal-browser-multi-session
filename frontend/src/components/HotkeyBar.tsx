@@ -67,7 +67,7 @@ export function HotkeyBar({
   const holdDown = (h: Hotkey, pointerId: number) => {
     if (!held.down(`p${pointerId}`, h.keys)) return;
     setHolding(h.id);
-    setStatus(`Holding ${comboText(h.keys)} on ${sessionLabel}.`);
+    setStatus(`Menahan ${comboText(h.keys)} di ${sessionLabel}.`);
   };
   const holdUp = (pointerId: number) => {
     held.up(`p${pointerId}`);
@@ -93,14 +93,14 @@ export function HotkeyBar({
       lastPress.current = now;
       if (h.confirmTwice && armed !== h.id) {
         setArmed(h.id);
-        setStatus(`Press ${h.label} again to send ${comboText(h.keys)}.`);
+        setStatus(`Tekan ${h.label} sekali lagi untuk mengirim ${comboText(h.keys)}.`);
         return;
       }
       setArmed(null);
       const rfb = getRfb();
       if (!rfb) return;
       sendHotkey(rfb, h.keys);
-      setStatus(`Sent ${comboText(h.keys)} to ${sessionLabel}.`);
+      setStatus(`${comboText(h.keys)} terkirim ke ${sessionLabel}.`);
     },
     [armed, getRfb, sessionLabel],
   );
@@ -114,8 +114,8 @@ export function HotkeyBar({
             type="button"
             className={`hotkey${h.confirmTwice ? ' hotkey-risky' : ''}${armed === h.id ? ' hotkey-armed' : ''}${h.hold ? ' hotkey-hold' : ''}${holding === h.id ? ' hotkey-held' : ''}`}
             disabled={disabled && !editing}
-            title={editing ? `Remove ${h.label}` : `${h.hold ? 'Hold' : 'Send'} ${comboText(h.keys)}${h.confirmTwice ? ' (press twice)' : ''}`}
-            aria-label={editing ? `Remove ${h.label}` : h.label}
+            title={editing ? `Hapus ${h.label}` : `${h.hold ? 'Tahan' : 'Kirim'} ${comboText(h.keys)}${h.confirmTwice ? ' (ketuk 2x)' : ''}`}
+            aria-label={editing ? `Hapus ${h.label}` : h.label}
             onPointerDown={(e) => {
               if (editing || !h.hold) return;
               e.preventDefault();
@@ -135,17 +135,17 @@ export function HotkeyBar({
             <span>{h.label}</span>
             <small>
               {editing
-                ? '✕ remove'
+                ? '✕ hapus'
                 : armed === h.id
-                  ? 'press again'
-                  : [h.label === comboText(h.keys) ? (h.confirmTwice ? 'press 2×' : '') : comboText(h.keys), h.hold ? 'hold' : ''].filter(Boolean).join(' · ')}
+                  ? 'tekan lagi'
+                  : [h.label === comboText(h.keys) ? (h.confirmTwice ? 'ketuk 2x' : '') : comboText(h.keys), h.hold ? 'tahan' : ''].filter(Boolean).join(' · ')}
             </small>
           </button>
         ))}
         <MacroButtons getRfb={getRfb} editing={editing} disabled={disabled} sessionLabel={sessionLabel} onStatus={setStatus} />
         {!compact && (
           <button type="button" className="hotkey hotkey-edit" aria-pressed={editing} onClick={() => setEditing((v) => !v)}>
-            <span>{editing ? 'Done' : 'Edit'}</span>
+            <span>{editing ? 'Selesai' : 'Ubah'}</span>
           </button>
         )}
       </div>
@@ -161,7 +161,7 @@ export function HotkeyBar({
         />
       ) : (
         <div className="hotkeys-status small muted" aria-live="polite">
-          {status || 'One press sends one key or combination to this session only.'}
+          {status || 'Satu tekan mengirim satu tombol atau kombinasi ke sesi ini saja.'}
         </div>
       )}
     </div>
@@ -191,7 +191,7 @@ function HotkeyForm({ full, onAdd, onReset }: { full: boolean; onAdd: (h: Hotkey
 
   return (
     <form className="hotkeys-form" onSubmit={submit}>
-      <input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={16} placeholder="Label (optional)" aria-label="Hotkey label" />
+      <input value={label} onChange={(e) => setLabel(e.target.value)} maxLength={16} placeholder="Label (opsional)" aria-label="Label tombol pintas" />
       {MODIFIERS.map((m) => (
         <label key={m} className="checkbox hotkeys-mod">
           <input type="checkbox" checked={mods.includes(m)} onChange={(e) => setMods(e.target.checked ? [...mods, m] : mods.filter((x) => x !== m))} />
@@ -203,9 +203,9 @@ function HotkeyForm({ full, onAdd, onReset }: { full: boolean; onAdd: (h: Hotkey
           key={i}
           value={k}
           onChange={(e) => setKeys(keys.map((x, j) => (j === i ? e.target.value : x)))}
-          aria-label={i === 0 ? 'Key' : `Key ${i + 1}`}
+          aria-label={i === 0 ? 'Tombol' : `Tombol ${i + 1}`}
         >
-          {i > 0 && <option value="">{`+ key ${i + 1} (optional)`}</option>}
+          {i > 0 && <option value="">{`+ tombol ${i + 1} (opsional)`}</option>}
           {MAIN_KEYS.map((name) => (
             <option key={name} value={name}>
               {comboText([name])}
@@ -213,18 +213,18 @@ function HotkeyForm({ full, onAdd, onReset }: { full: boolean; onAdd: (h: Hotkey
           ))}
         </select>
       ))}
-      <label className="checkbox hotkeys-mod" title="Keys stay down while your finger stays on the button">
+      <label className="checkbox hotkeys-mod" title="Tombol tetap ditekan selama jari menahan tombol">
         <input type="checkbox" checked={hold} onChange={(e) => setHold(e.target.checked)} />
-        Hold
+        Tahan
       </label>
       <button type="submit" className="btn btn-small btn-primary" disabled={full}>
-        Add {combo}
+        Tambah {combo}
       </button>
       <button type="button" className="btn btn-small" onClick={onReset}>
-        Reset to defaults
+        Kembalikan bawaan
       </button>
       <span className="small muted">
-        {error ?? (full ? `At most ${MAX_HOTKEYS} buttons.` : 'Keys in one button are pressed together. Hold keeps them down while your finger stays on it. Repeats, timers, recordings and key sequences are not available.')}
+        {error ?? (full ? `Maksimal ${MAX_HOTKEYS} tombol.` : 'Tombol dalam satu pintas ditekan bersamaan. Tahan = tetap ditekan selama jari menahan tombol. Ulangan, timer, dan urutan tombol tidak tersedia.')}
       </span>
     </form>
   );
