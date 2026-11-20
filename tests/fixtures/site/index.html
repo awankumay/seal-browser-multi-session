@@ -28,8 +28,13 @@
   if (gl) { gl.clearColor(0, 0.8, 0.2, 1); gl.clear(gl.COLOR_BUFFER_BIT); }
   document.addEventListener('mousedown', (e) => {
     document.body.style.background = '#c02020';
-    document.title = 'clicked:' + e.clientX + ',' + e.clientY;
+    document.title = (e.button === 2 ? 'rclicked:' : 'clicked:') + e.clientX + ',' + e.clientY;
     document.getElementById('field').focus();
+  });
+  document.addEventListener('contextmenu', (e) => e.preventDefault());
+  document.addEventListener('wheel', (e) => { document.title = 'wheel:' + (e.deltaY > 0 ? 'down' : 'up'); });
+  document.addEventListener('keydown', (e) => {
+    document.title = 'key:' + (e.ctrlKey && e.key !== 'Control' ? 'Control+' : '') + (e.altKey && e.key !== 'Alt' ? 'Alt+' : '') + (e.shiftKey && e.key !== 'Shift' ? 'Shift+' : '') + e.key;
   });
   document.getElementById('field').addEventListener('input', (e) => { document.title = 'typed:' + e.target.value; });
 </script>

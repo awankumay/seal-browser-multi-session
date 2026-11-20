@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Sesi di HP - Seal MSB</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0f1113;--card:#16191d;--muted:#1e2227;--border:#2b3038;--fg:#e8eaed;--mfg:#a0a8b3;--primary:#f4be6a;--pfg:#1a1206;--ok:#4cc38a;--warn:#f5a524;--bad:#f87171}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:'IBM Plex Sans',system-ui,sans-serif;font-size:15px;line-height:1.5}
+a{color:var(--primary)}a:hover{color:#ffd796}
+.mono{font-family:'IBM Plex Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 14px;border-radius:8px;border:1px solid var(--border);background:var(--card);color:var(--fg);font:inherit;font-weight:500;cursor:pointer;text-decoration:none;white-space:nowrap}
+.btn:focus-visible,a:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.btn-primary{background:var(--primary);border-color:var(--primary);color:var(--pfg)}
+.btn-ghost{background:transparent;border-color:transparent}
+.btn-icon{width:44px;padding:0}
+.card{background:var(--card);border:1px solid var(--border);border-radius:12px}
+.badge{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border-radius:6px;border:1px solid var(--border);font-size:12px;font-weight:500;white-space:nowrap}
+.dot{width:7px;height:7px;border-radius:50%;flex:none}
+.muted{color:var(--mfg)}
+.sid{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:7px;border:1px solid var(--primary);color:var(--primary);font-family:'IBM Plex Mono',monospace;font-weight:500;flex:none}
+.meter{height:5px;background:var(--muted);border-radius:3px;overflow:hidden}
+.meter span{display:block;height:100%}
+.tab{flex:1;display:flex;align-items:center;justify-content:center;min-height:44px;border-radius:8px;color:var(--mfg);text-decoration:none;font-weight:500}
+.tab[aria-current="page"]{background:var(--muted);color:var(--fg)}
+</style>
+</helmet>
+<div style="width: 390px; height: 1240px; box-sizing: border-box; display: flex; flex-direction: column; background: var(--bg); overflow: hidden;">
+  <header style="display: flex; align-items: center; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--border);">
+    <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><rect x="1" y="1" width="9" height="9" rx="2" fill="#f4be6a"></rect><rect x="12" y="1" width="9" height="9" rx="2" fill="none" stroke="#f4be6a" stroke-width="1.5"></rect><rect x="1" y="12" width="9" height="9" rx="2" fill="none" stroke="#f4be6a" stroke-width="1.5"></rect><rect x="12" y="12" width="9" height="9" rx="2" fill="#f4be6a"></rect></svg>
+    <span style="font-weight: 600; flex: 1;">Seal Miriel Sessions</span>
+    <a class="btn btn-ghost" href="Login.dc.html" style="font-size: 14px;">Keluar</a>
+  </header>
+  <nav aria-label="Utama" style="display: flex; gap: 4px; padding: 8px 16px;">
+    <a class="tab" href="Main.dc.html" aria-current="page">Sesi</a>
+    <a class="tab" href="System.dc.html">Sistem</a>
+  </nav>
+
+  <main style="flex: 1; padding: 8px 16px 16px; display: flex; flex-direction: column; gap: 12px;">
+    <div style="display: flex; align-items: center; gap: 12px;">
+      <div style="flex: 1;">
+        <h1 style="margin: 0; font-size: 22px; font-weight: 600;">Sesi</h1>
+        <p class="muted" style="margin: 0; font-size: 13px;"><span class="mono">2</span> berjalan, <span class="mono">5/8</span> slot</p>
+      </div>
+      <a class="btn btn-primary" href="Create-Sheet.dc.html">Sesi baru</a>
+    </div>
+
+    <section class="card" aria-label="Sumber daya host" style="padding: 12px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px;">
+      <div style="display: flex; flex-direction: column; gap: 4px;"><span class="muted" style="font-size: 12px;">CPU</span><span class="mono">41%</span><div class="meter"><span style="width: 41%; background: var(--ok);"></span></div></div>
+      <div style="display: flex; flex-direction: column; gap: 4px;"><span class="muted" style="font-size: 12px;">Memori</span><span class="mono" style="color: var(--warn);">79%</span><div class="meter"><span style="width: 79%; background: var(--warn);"></span></div></div>
+      <div style="display: flex; flex-direction: column; gap: 4px;"><span class="muted" style="font-size: 12px;">GPU</span><span class="mono">23%</span><div class="meter"><span style="width: 23%; background: var(--ok);"></span></div></div>
+    </section>
+
+    <article class="card" style="overflow: hidden;">
+      <div style="position: relative; aspect-ratio: 16 / 9; background: #0a0b0d; border-bottom: 1px solid var(--border);">
+        <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #8f97a2; font-size: 13px;">[Pratinjau VNC langsung]</div>
+        <span class="badge" style="position: absolute; left: 8px; top: 8px; background: rgba(15,17,19,.85);"><span class="dot" style="background: var(--ok);"></span>Langsung</span>
+      </div>
+      <div style="display: flex; align-items: center; gap: 10px; padding: 10px 12px;">
+        <span class="sid">A</span>
+        <div style="flex: 1; min-width: 0;">
+          <div style="font-weight: 600;">Akun utama</div>
+          <div class="muted" style="font-size: 12px;">Chromium · CPU <span class="mono">38%</span> · <span class="mono">812 MB</span></div>
+        </div>
+        <a class="btn btn-primary" href="Viewer-Mobile.dc.html">Main</a>
+      </div>
+    </article>
+
+    <ul aria-label="Sesi lain" style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px;">
+      <li class="card" style="display: flex; align-items: center; gap: 10px; padding: 10px 12px;">
+        <span class="sid">B</span>
+        <div style="flex: 1; min-width: 0;">
+          <div style="font-weight: 600;">Alt farming</div>
+          <div class="muted" style="font-size: 12px; display: flex; align-items: center; gap: 6px;"><span class="dot" style="background: var(--ok);"></span>Berjalan · pratinjau dijeda</div>
+        </div>
+        <a class="btn" href="Viewer-Mobile.dc.html">Main</a>
+      </li>
+      <li class="card" style="display: flex; align-items: center; gap: 10px; padding: 10px 12px;">
+        <span class="sid">C</span>
+        <div style="flex: 1; min-width: 0;">
+          <div style="font-weight: 600;">Akun event</div>
+          <div class="muted" style="font-size: 12px; display: flex; align-items: center; gap: 6px;"><span class="dot" style="background: var(--warn);"></span>Memulai</div>
+        </div>
+        <button type="button" class="btn" disabled="{{ true }}" style="opacity: .5; cursor: not-allowed;">Main</button>
+      </li>
+      <li class="card" style="display: flex; align-items: center; gap: 10px; padding: 10px 12px;">
+        <span class="sid">D</span>
+        <div style="flex: 1; min-width: 0;">
+          <div style="font-weight: 600;">Cadangan</div>
+          <div class="muted" style="font-size: 12px; display: flex; align-items: center; gap: 6px;"><span class="dot" style="background: #6b7480;"></span>Berhenti</div>
+        </div>
+        <button type="button" class="btn">Mulai</button>
+      </li>
+      <li class="card" style="display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-color: #5b2a2e;">
+        <div style="display: flex; align-items: center; gap: 10px;">
+          <span class="sid">E</span>
+          <div style="flex: 1; min-width: 0;">
+            <div style="font-weight: 600;">Uji Opera</div>
+            <div style="font-size: 12px; display: flex; align-items: center; gap: 6px; color: var(--bad);"><span class="dot" style="background: var(--bad);"></span>Crash, recovery gagal</div>
+          </div>
+          <button type="button" class="btn">Restart</button>
+        </div>
+        <a href="Session.dc.html" style="font-size: 13px;">Lihat penyebab di log</a>
+      </li>
+    </ul>
+
+    <p class="muted" style="margin: 4px 0 0; font-size: 13px;">Di HP, hanya sesi teratas yang menampilkan pratinjau langsung agar kuota dan baterai tetap hemat. Ketuk sesi untuk detail.</p>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1240}}'>
+class Component extends DCLogic {
+  renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

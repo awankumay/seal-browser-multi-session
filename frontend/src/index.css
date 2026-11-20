@@ -1,0 +1,121 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import '@fontsource/ibm-plex-sans/400.css';
+@import '@fontsource/ibm-plex-sans/500.css';
+@import '@fontsource/ibm-plex-sans/600.css';
+@import '@fontsource/ibm-plex-mono/400.css';
+@import '@fontsource/ibm-plex-mono/500.css';
+@import './viewer.css' layer(components);
+
+/*
+ * Theme from the redesign canvas (docs/design/mockup): graphite ground, amber as
+ * the only accent, green/amber/red only for status. Dark only: the main surface
+ * is live game video.
+ */
+:root {
+  color-scheme: dark;
+  --radius: 0.5rem;
+  --background: #0f1113;
+  --foreground: #e8eaed;
+  --card: #16191d;
+  --card-foreground: #e8eaed;
+  --popover: #16191d;
+  --popover-foreground: #e8eaed;
+  --primary: #f4be6a;
+  --primary-foreground: #1a1206;
+  --secondary: #1e2227;
+  --secondary-foreground: #e8eaed;
+  --muted: #1e2227;
+  --muted-foreground: #a0a8b3;
+  --accent: #1e2227;
+  --accent-foreground: #e8eaed;
+  --destructive: #b91c1c;
+  --destructive-foreground: #ffffff;
+  --border: #2b3038;
+  --input: #2b3038;
+  --ring: #f4be6a;
+  --screen: #0a0b0d;
+  /* status */
+  --ok: #4cc38a;
+  --warn: #f5a524;
+  --bad: #f87171;
+  --idle: #6b7480;
+  --warn-bg: #241c0d;
+  --warn-border: #5a4313;
+  --bad-bg: #1d1214;
+  --bad-border: #5b2a2e;
+  --pick: #8a6a2c;
+  --pick-bg: #1f1a10;
+}
+
+@theme inline {
+  --font-sans: 'IBM Plex Sans', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 2px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-screen: var(--screen);
+  --color-ok: var(--ok);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+  --color-idle: var(--idle);
+  --color-warn-bg: var(--warn-bg);
+  --color-warn-border: var(--warn-border);
+  --color-bad-bg: var(--bad-bg);
+  --color-bad-border: var(--bad-border);
+  --color-pick: var(--pick);
+  --color-pick-bg: var(--pick-bg);
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html,
+  body,
+  #root {
+    min-height: 100%;
+  }
+  /* scroll lock while a dialog, sheet or select is open (src/lib/remove-scroll-bar.ts) */
+  body[data-scroll-locked] {
+    overflow: hidden !important;
+    overscroll-behavior: contain;
+  }
+  body {
+    @apply bg-background text-foreground font-sans text-sm antialiased;
+    line-height: 1.5;
+  }
+  code {
+    @apply bg-muted rounded px-1.5 py-px font-mono text-[0.92em];
+  }
+  /* Bigger touch targets on phones and tablets. */
+  @media (pointer: coarse) {
+    [data-slot='button'] {
+      min-height: 2.75rem;
+    }
+  }
+}
+
+@utility tnum {
+  font-variant-numeric: tabular-nums;
+}

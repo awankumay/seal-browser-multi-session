@@ -48,9 +48,9 @@ export class ManagedProcess {
     return this.stderrTail.slice(-5).join(' | ');
   }
 
-  async stop(timeoutMs = 5000): Promise<void> {
+  async stop(timeoutMs = 5000, signal: NodeJS.Signals = 'SIGTERM'): Promise<void> {
     if (!this.running) return;
-    this.child.kill('SIGTERM');
+    this.child.kill(signal);
     const timer = setTimeout(() => {
       if (this.running) this.child.kill('SIGKILL');
     }, timeoutMs);

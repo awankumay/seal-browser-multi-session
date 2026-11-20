@@ -14,6 +14,34 @@ export const SESSION_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
 
 export const sessionIdSchema = z.string().regex(SESSION_ID_PATTERN, 'Session ID must be 1-32 chars: letters, digits, "-" or "_", starting with a letter or digit');
 
+/**
+ * How Chromium is run for a session:
+ * - playwright: controlled over --remote-debugging-pipe (navigate, page title, diagnostics)
+ * - manual: a plain Chromium process with no automation channel, operated only by a
+ *   person through the viewer. Some human-verification pages (e.g. Cloudflare Turnstile)
+ *   refuse browsers that report themselves as automation-controlled.
+ */
+export const BROWSER_MODES = ['playwright', 'manual'] as const;
+export type BrowserMode = (typeof BROWSER_MODES)[number];
+
+/**
+ * Which Chromium-based browser a session runs. All of them take the same command-line
+ * switches, profile layout and X display; only the executable differs.
+ * - chromium: the build Playwright installs (Chrome for Testing); always selectable.
+ * - chrome: Google Chrome stable.
+ * - brave: Brave Browser.
+ * - opera: Opera; manual mode only (its Chromium lags behind what Playwright expects).
+ */
+export const BROWSER_KINDS = ['chromium', 'chrome', 'brave', 'opera'] as const;
+export type BrowserKind = (typeof BROWSER_KINDS)[number];
+
+export const BROWSER_NAMES: Record<BrowserKind, string> = {
+  chromium: 'Chromium',
+  chrome: 'Google Chrome',
+  brave: 'Brave',
+  opera: 'Opera',
+};
+
 export const createSessionSchema = z
   .object({
     id: sessionIdSchema,
@@ -22,6 +50,10 @@ export const createSessionSchema = z
     startUrl: z.url({ protocol: /^https?$/ }).max(2048).optional(),
     /** Start the browser automatically when the server boots. */
     autoStart: z.boolean().optional(),
+    /** Defaults to BROWSER_MODE from the server configuration. */
+    browserMode: z.enum(BROWSER_MODES).optional(),
+    /** Defaults to DEFAULT_BROWSER from the server configuration. */
+    browser: z.enum(BROWSER_KINDS).optional(),
   })
   .strict();
 export type CreateSessionRequest = z.infer<typeof createSessionSchema>;
@@ -31,6 +63,10 @@ export const updateSessionSchema = z
     label: z.string().trim().min(1).max(64).optional(),
     startUrl: z.url({ protocol: /^https?$/ }).max(2048).optional(),
     autoStart: z.boolean().optional(),
+    /** Takes effect on the next start. */
+    browserMode: z.enum(BROWSER_MODES).optional(),
+    /** Takes effect on the next start; each browser keeps its own profile (login). */
+    browser: z.enum(BROWSER_KINDS).optional(),
   })
   .strict();
 export type UpdateSessionRequest = z.infer<typeof updateSessionSchema>;
@@ -54,6 +90,18 @@ export interface ResourceUsage {
   /** CPU percentage of one core, averaged since the previous sample. */
   cpuPercent: number;
   processCount: number;
+  /**
+   * GPU use of the session's processes from DRM fdinfo, or null when no process
+   * has a /dev/dri device open (WebGL then runs in software on the CPU).
+   */
+  gpu: SessionGpuUsage | null;
+}
+
+export interface SessionGpuUsage {
+  /** Render engine busy time as a percentage of one GPU, averaged since the previous sample. */
+  percent: number;
+  /** GPU memory (VRAM + GTT) held by the session's processes, in bytes. */
+  memoryBytes: number;
 }
 
 export interface SessionInfo {
@@ -63,6 +111,10 @@ export interface SessionInfo {
   health: SessionHealth;
   startUrl: string;
   autoStart: boolean;
+  browserMode: BrowserMode;
+  browser: BrowserKind;
+  /** False in manual mode: navigate and diagnostics are not available. */
+  controllable: boolean;
   /** X display number used for this session (e.g. 101 -> ":101"). */
   display: number;
   createdAt: string;
@@ -97,8 +149,52 @@ export interface SystemResources {
   disk: { path: string; totalBytes: number; availableBytes: number } | null;
   process: { rssBytes: number; uptimeSeconds: number };
   sessions: { configured: number; running: number; max: number };
+  gpu: GpuStatus;
   warnings: string[];
   sampledAt: string;
+}
+
+export type GpuVendor = 'amd' | 'intel' | 'nvidia' | 'other';
+
+export interface GpuDevice {
+  /** DRM card name (card0) or nvidiaN for devices only seen by nvidia-smi. */
+  id: string;
+  vendor: GpuVendor;
+  /** PCI vendor:device, e.g. "1002:1681". */
+  pciId: string | null;
+  name: string;
+  driver: string | null;
+  pciSlot: string | null;
+  /** e.g. /dev/dri/renderD128 */
+  renderNode: string | null;
+  /** The render node exists here and the service user can open it. */
+  accessible: boolean;
+  /** Averaged over a short burst; at a low clock (see clockMHz) a high value is not saturation. */
+  busyPercent: number | null;
+  vram: { usedBytes: number; totalBytes: number } | null;
+  /** System memory mapped for the GPU; the main pool of integrated GPUs. */
+  gtt: { usedBytes: number; totalBytes: number } | null;
+  temperatureC: number | null;
+  powerWatts: number | null;
+  clockMHz: number | null;
+  /** Highest shader clock level; the GPU raises its clock towards this under load. */
+  clockMaxMHz: number | null;
+}
+
+export interface GpuStatus {
+  /** WEBGL_MODE from the configuration. */
+  webglMode: 'auto' | 'swiftshader' | 'gpu';
+  /** /dev/dri exists in this environment (host, or container with the device mapped). */
+  devDri: boolean;
+  devices: GpuDevice[];
+  /**
+   * How running sessions render, measured from their open GPU devices:
+   * hardware = at least one session uses the GPU, software = none does,
+   * unknown = no session is running.
+   */
+  rendering: 'hardware' | 'software' | 'unknown';
+  /** Human-readable setup hints (missing device mapping, permissions, WEBGL_MODE). */
+  hints: string[];
 }
 
 export interface HealthResponse {
@@ -125,7 +221,30 @@ export interface PublicSettings {
   automation: { enabled: boolean; allowedRoutines: string[] };
   windowManager: string;
   chromiumSandbox: boolean;
+  defaultBrowserMode: BrowserMode;
+  defaultBrowser: BrowserKind;
   version: string;
+}
+
+export interface InstalledBrowser {
+  kind: BrowserKind;
+  name: string;
+  /** Executable found and runnable. Chromium is always selectable (Playwright reports a missing build at start). */
+  available: boolean;
+  /** First line of `<executable> --version`, or null when it could not be read. */
+  version: string | null;
+  /** Resolved executable path, or null when none of the known locations exists. */
+  path: string | null;
+  /** Browser modes this browser may run in. */
+  modes: BrowserMode[];
+  /** Sessions configured to use this browser. */
+  sessions: string[];
+}
+
+export interface BrowsersResponse {
+  browsers: InstalledBrowser[];
+  defaultBrowser: BrowserKind;
+  scannedAt: string | null;
 }
 
 export interface ViewerTokenResponse {

@@ -9,6 +9,10 @@ services:
     build:
       context: .
       dockerfile: deploy/docker/Dockerfile
+      args:
+        # Extra browsers baked into the image: any of "chrome brave opera" (set in .env).
+        # Chrome and Opera are proprietary: never push such an image to a public registry.
+        EXTRA_BROWSERS: ${EXTRA_BROWSERS:-}
     image: localhost/seal-msb:latest
     env_file: .env
     environment:
@@ -17,8 +21,10 @@ services:
       DATA_DIR: /data
       LOG_DIR: /data/logs
       RUNTIME_DIR: /tmp/seal-msb
-      # Requests arrive through Docker's proxy / cloudflared, never from loopback.
-      TRUST_PROXY: "true"
+      # Requests arrive through Docker's proxy / cloudflared on the compose network, never
+      # from loopback. Trust only private peers: "true" would take the client-supplied
+      # left-most X-Forwarded-For as req.ip and let anyone dodge the login rate limit.
+      TRUST_PROXY: "127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
       # Docker's default seccomp/AppArmor profiles block the user namespaces
       # Chromium's sandbox needs; the container itself is the isolation boundary.
       CHROMIUM_SANDBOX: ${CONTAINER_CHROMIUM_SANDBOX:-false}
@@ -36,7 +42,9 @@ services:
     restart: unless-stopped
 
   cloudflared:
-    image: docker.io/cloudflare/cloudflared:2025.11.1
+    # Pinned for reproducible deploys; set CLOUDFLARED_VERSION in .env to change it
+    # ("latest" is allowed). scripts/msb.sh update pulls the selected tag.
+    image: docker.io/cloudflare/cloudflared:${CLOUDFLARED_VERSION:-2026.10.5}
     profiles: ["tunnel"]
     command: tunnel --no-autoupdate run
     environment:

@@ -1,5 +1,8 @@
 # Installation (Ubuntu 24.04)
 
+Step-by-step guides in Bahasa Indonesia: [Ubuntu Server (container)](install-ubuntu.md) and
+[Windows 10/11](install-windows.md).
+
 Two deployment modes share one codebase and one set of scripts:
 
 | | Standalone | Container |
@@ -77,9 +80,15 @@ creates `.env` (`0600`) from `.env.example` with a generated secret and password
 
 Add HTTPS with Nginx on the host (same flags as standalone, `--domain/--email`) or with the
 tunnel (step 4). Podman: the scripts use `podman compose` / `podman-compose` when Docker is
-absent. **Podman was not tested** in this release; Docker was.
+absent. Tested with Ubuntu's Podman 4.9.3 + podman-compose 1.0.6 (2026-11-19, rootful, no
+systemd). Enable `podman-restart.service` so containers come back after a reboot.
 
 Behind a TLS-intercepting proxy, pass the CA for the build: `MSB_BUILD_CA_FILE=/path/ca.crt`.
+
+Host-specific tuning (CPU cap, GPU WebGL through `/dev/dri`, extra Chromium flags) goes in
+`compose.override.yaml`, which `docker compose` and `podman-compose` load automatically. Start
+from `compose.override.example.yaml`; it explains each option and its measured effect. The
+file is git-ignored; never commit a host's copy (its `/dev/dri` block breaks hosts without a GPU).
 
 ### Existing Nginx on the server
 Setup adds only its own files (`sites-available/seal-msb`, its symlink and

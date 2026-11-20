@@ -29,12 +29,14 @@ pretty() {
 }
 
 FF=(); (( FOLLOW )) && FF=(-f)
+# podman-compose 1.0.x has no --no-log-prefix (and does not prefix lines anyway).
+NP=(--no-log-prefix); [[ "$(compose_cmd 2>/dev/null)" == podman-compose ]] && NP=()
 
 case "$WHAT" in
   app|errors)
     if [[ "$MODE" == container ]]; then
-      if [[ "$WHAT" == errors ]]; then compose logs --no-log-prefix --tail "$LINES" seal-msb | grep -E '"level":(40|50|60)' | pretty
-      else compose logs --no-log-prefix --tail "$LINES" "${FF[@]}" seal-msb | pretty; fi
+      if [[ "$WHAT" == errors ]]; then compose logs "${NP[@]}" --tail "$LINES" seal-msb | grep -E '"level":(40|50|60)' | pretty
+      else compose logs "${NP[@]}" --tail "$LINES" "${FF[@]}" seal-msb | pretty; fi
     else
       prio=(); [[ "$WHAT" == errors ]] && prio=(-p warning)
       journalctl -u "$MSB_SERVICE" -o cat -n "$LINES" --no-pager "${prio[@]}" "${FF[@]}" | { if [[ "$WHAT" == errors ]]; then grep -E '"level":(40|50|60)|^[^{]' ; else cat; fi; } | pretty

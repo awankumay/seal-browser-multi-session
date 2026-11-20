@@ -1,6 +1,6 @@
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { SESSION_ID_PATTERN } from '@seal-msb/shared';
+import { SESSION_ID_PATTERN, type BrowserKind, type BrowserMode } from '@seal-msb/shared';
 import { ensureDir, writeFileAtomic } from '../util/fsx.js';
 
 export interface SessionRecord {
@@ -8,6 +8,10 @@ export interface SessionRecord {
   label: string;
   startUrl: string;
   autoStart: boolean;
+  /** Absent in records written before browser modes existed (= playwright). */
+  browserMode?: BrowserMode;
+  /** Absent in records written before browser selection existed (= chromium). */
+  browser?: BrowserKind;
   /** Display slot 1..HARD_MAX; display number = DISPLAY_BASE + slot. */
   slot: number;
   createdAt: string;

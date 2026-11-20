@@ -1,37 +1,54 @@
 import type { ReactNode } from 'react';
-import { Link, useRouter } from '../router';
-import { api } from '../api';
-import { useConfirm } from './ui';
+import { Link, useRouter } from '@/router';
+import { api } from '@/api';
+import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import { Logo, useConfirm } from './common';
+
+const navLink =
+  'inline-flex h-8 items-center rounded-md px-3 font-medium text-muted-foreground no-underline hover:bg-muted hover:text-foreground aria-[current=page]:bg-muted aria-[current=page]:text-foreground pointer-coarse:h-11';
 
 export function Layout({ children, username, onLoggedOut }: { children: ReactNode; username: string; onLoggedOut: () => void }) {
   const confirm = useConfirm();
-  const { navigate } = useRouter();
+  const { navigate, path } = useRouter();
   const logout = async () => {
-    if (!(await confirm({ title: 'Log out?', message: 'Open remote viewers will be disconnected. Browser sessions keep running.', confirmLabel: 'Log out' }))) return;
+    if (
+      !(await confirm({
+        title: 'Keluar dari dashboard?',
+        message: 'Viewer yang sedang terbuka akan terputus. Sesi browser tetap berjalan.',
+        confirmLabel: 'Keluar',
+      }))
+    )
+      return;
     await api.logout().catch(() => undefined);
     onLoggedOut();
     navigate('/login', { replace: true });
   };
+  const onSessions = path === '/' || path === '/login' || path.startsWith('/sessions/');
+  const onSystem = path === '/system' || path === '/settings';
   return (
-    <div className="layout">
-      <header className="topbar">
-        <Link to="/" className="brand">
-          <img src="/favicon.svg" alt="" width={24} height={24} />
-          <span>Seal Miriel Sessions</span>
+    <div className="flex min-h-screen flex-col">
+      <header className="sticky top-0 z-40 flex flex-wrap items-center gap-x-4 gap-y-1 border-b bg-background/95 px-4 py-2.5 backdrop-blur sm:px-6">
+        <Link to="/" active={false} className="flex items-center gap-2.5 font-semibold text-foreground no-underline">
+          <Logo />
+          Seal Miriel Sessions
         </Link>
-        <nav className="nav">
-          <Link to="/">Dashboard</Link>
-          <Link to="/system">System</Link>
-          <Link to="/settings">Settings</Link>
+        <nav aria-label="Utama" className="order-3 flex basis-full gap-1 sm:order-none sm:basis-auto sm:flex-1">
+          <Link to="/" active={onSessions} className={navLink}>
+            Sesi
+          </Link>
+          <Link to="/system" active={onSystem} className={navLink}>
+            Sistem
+          </Link>
         </nav>
-        <div className="topbar-user">
-          <span className="muted hide-sm">{username}</span>
-          <button type="button" className="btn btn-small" onClick={() => void logout()}>
-            Log out
-          </button>
+        <div className="ml-auto flex items-center gap-3">
+          <span className="hidden text-[13px] text-muted-foreground sm:inline">{username}</span>
+          <Button variant="outline" size="sm" onClick={() => void logout()}>
+            Keluar
+          </Button>
         </div>
       </header>
-      <main className="content">{children}</main>
+      <main className={cn('mx-auto flex w-full max-w-[1440px] flex-1 flex-col gap-4 px-4 pb-10 pt-4 sm:px-6 sm:pt-6')}>{children}</main>
     </div>
   );
 }

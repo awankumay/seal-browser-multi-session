@@ -84,6 +84,7 @@ export function sessionRoutes(
     }
     const browser = manager.browser(p.id);
     if (!browser) throw new HttpError(409, 'NOT_RUNNING', 'Session is not running');
+    if (!browser.controllable) throw new HttpError(409, 'NOT_CONTROLLABLE', 'Diagnostic routines need browser mode "playwright"');
     const info = manager.get(p.id);
     const result = await runRoutine(routine, { newPage: () => browser.newPage(), startUrl: info.startUrl, navigationTimeoutMs: config.browser.navigationTimeoutMs });
     logs.log(p.id, result.ok ? 'info' : 'warn', `Automation routine ${routine.name} ${result.ok ? 'passed' : 'failed'} in ${result.durationMs} ms`);

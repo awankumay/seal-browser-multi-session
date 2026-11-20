@@ -2,12 +2,11 @@ import { useEffect, useState } from 'react';
 import { api, setUnauthenticatedHandler } from './api';
 import { matchPath, useRouter } from './router';
 import { Layout } from './components/Layout';
-import { ErrorBox, Spinner } from './components/ui';
+import { ErrorAlert, Loading } from './components/common';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
 import { SessionPage } from './pages/SessionPage';
 import { ViewerPage } from './pages/ViewerPage';
-import { SettingsPage } from './pages/SettingsPage';
 import { SystemPage } from './pages/SystemPage';
 
 export function App() {
@@ -25,8 +24,13 @@ export function App() {
       .finally(() => setChecking(false));
   }, []);
 
-  if (checking) return <Spinner label="Connecting…" />;
-  if (bootError) return <ErrorBox error={bootError} onRetry={() => window.location.reload()} />;
+  if (checking) return <Loading label="Menghubungkan…" />;
+  if (bootError)
+    return (
+      <div className="mx-auto max-w-lg p-6">
+        <ErrorAlert title="Server tidak bisa dihubungi" error={bootError} onRetry={() => window.location.reload()} />
+      </div>
+    );
 
   if (!user) {
     return (
@@ -51,10 +55,11 @@ export function App() {
 
   let page;
   if (sessionId) page = <SessionPage key={sessionId} id={sessionId} />;
-  else if (path === '/settings') page = <SettingsPage />;
-  else if (path === '/system') page = <SystemPage />;
+  // Settings became the Konfigurasi tab of Sistem; the old address still works.
+  else if (path === '/settings') page = <SystemPage key="config" initialTab="config" />;
+  else if (path === '/system') page = <SystemPage key="status" />;
   else if (path === '/' || path === '/login') page = <DashboardPage />;
-  else page = <ErrorBox error="Page not found" />;
+  else page = <ErrorAlert error="Halaman tidak ditemukan." />;
 
   return (
     <Layout username={user} onLoggedOut={() => setUser(null)}>

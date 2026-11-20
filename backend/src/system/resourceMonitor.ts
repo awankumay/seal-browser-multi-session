@@ -1,9 +1,10 @@
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
-import type { SystemResources } from '@seal-msb/shared';
+import type { GpuDevice, GpuStatus, SystemResources } from '@seal-msb/shared';
 import type { AppConfig } from '../config.js';
 import type { Logger } from '../logger.js';
 import type { SessionManager } from '../sessions/manager.js';
+import { GpuProbe, readDrmUsage } from './gpu.js';
 import { collectProcessTree, getClockTicks, readMemAvailable, readPss, readSystemCpu, type CpuTimes } from '../util/procfs.js';
 
 /**
@@ -16,12 +17,16 @@ export class ResourceMonitor {
   private cpuPercent = 0;
   private lastSessionTicks = new Map<string, { ticks: number; at: number }>();
   private highMemorySamples = 0;
+  private lastSessionGpu = new Map<string, { engineNs: number; at: number }>();
+  /** Sessions whose processes have submitted work to a GPU engine at least once. */
+  private sessionsOnGpu = new Set<string>();
   private snapshot: SystemResources | null = null;
 
   constructor(
     private readonly config: AppConfig,
     private readonly manager: SessionManager,
     private readonly logger: Logger,
+    private readonly gpuProbe: GpuProbe = new GpuProbe(),
   ) {}
 
   start(): void {
@@ -77,6 +82,11 @@ export class ResourceMonitor {
       this.highMemorySamples = 0;
     }
 
+    const gpu = await this.sampleGpu();
+    if (gpu.rendering === 'software' && this.config.browser.webglMode === 'gpu') {
+      warnings.push('WEBGL_MODE=gpu but no running session renders on the GPU; WebGL is falling back to the CPU');
+    }
+
     const sessions = this.manager.list();
     this.snapshot = {
       hostname: os.hostname(),
@@ -89,6 +99,7 @@ export class ResourceMonitor {
       disk,
       process: { rssBytes: process.memoryUsage().rss, uptimeSeconds: Math.round(process.uptime()) },
       sessions: { configured: sessions.length, running: sessions.filter((s) => s.state === 'RUNNING').length, max: this.config.maxSessions },
+      gpu,
       warnings,
       sampledAt: new Date().toISOString(),
     };
@@ -99,6 +110,8 @@ export class ResourceMonitor {
     const ticksPerSec = getClockTicks();
     const running = new Set(this.manager.runningIds());
     for (const id of this.lastSessionTicks.keys()) if (!running.has(id)) this.lastSessionTicks.delete(id);
+    for (const id of this.lastSessionGpu.keys()) if (!running.has(id)) this.lastSessionGpu.delete(id);
+    for (const id of this.sessionsOnGpu) if (!running.has(id)) this.sessionsOnGpu.delete(id);
     await Promise.all(
       [...running].map(async (id) => {
         try {
@@ -111,11 +124,24 @@ export class ResourceMonitor {
           const rssBytes = tree.reduce((a, p) => a + p.rssBytes, 0);
           const pss = await Promise.all(tree.map((p) => readPss(p.pid)));
           const memoryBytes = pss.every((v) => v !== null) ? pss.reduce<number>((a, v) => a + (v ?? 0), 0) : rssBytes;
+          const drm = await readDrmUsage(tree.map((p) => p.pid));
+          let gpu: { percent: number; memoryBytes: number } | null = null;
+          if (drm.deviceOpen) {
+            const prevGpu = this.lastSessionGpu.get(id);
+            const percent = prevGpu && now > prevGpu.at ? ((drm.engineNs - prevGpu.engineNs) / 1e6 / (now - prevGpu.at)) * 100 : 0;
+            this.lastSessionGpu.set(id, { engineNs: drm.engineNs, at: now });
+            if (drm.engineNs > 0) this.sessionsOnGpu.add(id);
+            gpu = { percent: Number(Math.max(0, Math.min(100, percent)).toFixed(1)), memoryBytes: drm.memoryBytes };
+          } else {
+            this.lastSessionGpu.delete(id);
+            this.sessionsOnGpu.delete(id);
+          }
           this.manager.setResources(id, {
             memoryBytes,
             rssBytes,
             cpuPercent: Number(Math.max(0, cpuPercent).toFixed(1)),
             processCount: tree.length,
+            gpu,
           });
           await this.manager.refreshTitle(id);
         } catch (err) {
@@ -123,6 +149,44 @@ export class ResourceMonitor {
         }
       }),
     );
+  }
+
+  private async sampleGpu(): Promise<GpuStatus> {
+    const webglMode = this.config.browser.webglMode;
+    let devices: GpuDevice[] = [];
+    let devDri = false;
+    try {
+      [devices, devDri] = await Promise.all([this.gpuProbe.devices(), this.gpuProbe.devDriPresent()]);
+    } catch (err) {
+      this.logger.debug({ err }, 'GPU sample failed');
+    }
+    const running = this.manager.runningIds();
+    let rendering: GpuStatus['rendering'] = 'unknown';
+    if (running.length > 0) rendering = webglMode !== 'swiftshader' && this.sessionsOnGpu.size > 0 ? 'hardware' : 'software';
+
+    const hints: string[] = [];
+    const drmDevices = devices.filter((d) => d.renderNode !== null);
+    const usable = devices.filter((d) => d.accessible);
+    if (devices.length === 0) {
+      hints.push('No GPU detected. WebGL renders in software (SwiftShader) on the CPU, so expect high CPU use per session.');
+    } else if (drmDevices.length > 0 && !devDri) {
+      hints.push(
+        'A GPU is visible in /sys but /dev/dri is missing here. In container mode map it with "devices: /dev/dri" and add the render/video group IDs to group_add (see compose.override.example.yaml).',
+      );
+    } else {
+      for (const d of drmDevices.filter((x) => !x.accessible)) {
+        hints.push(
+          `No read/write access to ${d.renderNode}. Standalone: sudo usermod -aG render,video <service user> and restart the service. Container: add the GID from "stat -c %g ${d.renderNode}" to group_add.`,
+        );
+      }
+    }
+    if (usable.length > 0 && webglMode !== 'gpu') {
+      hints.push(`A usable GPU is present but WEBGL_MODE=${webglMode}. Set WEBGL_MODE=gpu and CHROMIUM_EXTRA_ARGS=--use-angle=gl-egl to render WebGL on the GPU.`);
+    }
+    if (webglMode === 'gpu' && !this.config.browser.extraArgs.some((a) => a.startsWith('--use-angle='))) {
+      hints.push('WEBGL_MODE=gpu without --use-angle=gl-egl: under Xvfb the default GLX path usually falls back to llvmpipe (CPU). Add it to CHROMIUM_EXTRA_ARGS.');
+    }
+    return { webglMode, devDri, devices, rendering, hints };
   }
 
   private async stopNewestSession(usedPercent: number): Promise<void> {

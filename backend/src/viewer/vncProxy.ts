@@ -45,7 +45,8 @@ export class VncProxy {
     const url = new URL(req.url ?? '/', 'http://localhost');
     const match = VNC_PATH_RE.exec(url.pathname);
     if (!match) return false;
-    const sessionId = decodeURIComponent(match[1]!);
+    // Valid IDs are plain [A-Za-z0-9_-], so the raw segment is checked as-is; decoding could throw before auth.
+    const sessionId = match[1]!;
     const reject = (status: number, reason: string) => {
       this.logger.warn({ sessionId: SESSION_ID_PATTERN.test(sessionId) ? sessionId : '(invalid)', status, reason }, 'viewer connection rejected');
       socket.write(`HTTP/1.1 ${status} ${reason}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);

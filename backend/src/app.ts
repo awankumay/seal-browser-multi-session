@@ -10,6 +10,7 @@ import type { AppConfig } from './config.js';
 import type { Logger } from './logger.js';
 import { AdminSessionStore } from './auth/adminSessions.js';
 import { adminSessionFromRaw, originMatches, registerAuth } from './auth/plugin.js';
+import { BrowserRegistry } from './browser/registry.js';
 import type { BrowserDriver } from './browser/types.js';
 import type { DisplayDriver } from './display/types.js';
 import { HttpError } from './errors.js';
@@ -37,6 +38,8 @@ export interface AppDeps {
   logger: Logger;
   displayDriver: DisplayDriver;
   browserDriver: BrowserDriver;
+  /** Installed-browser lookup (tests pass one with a fake probe). */
+  browsers?: BrowserRegistry;
   /** Disable the periodic sampler in unit tests. */
   startMonitor?: boolean;
 }
@@ -58,7 +61,10 @@ export async function buildApp(deps: AppDeps): Promise<App> {
   await store.load();
   const logs = new SessionLogRegistry(path.join(config.paths.logs, 'sessions'), logger);
   await logs.init();
-  const manager = new SessionManager({ config, store, logs, displayDriver: deps.displayDriver, browserDriver: deps.browserDriver, logger });
+  const browsers = deps.browsers ?? new BrowserRegistry(config.browser);
+  const found = await browsers.scan();
+  logger.info({ browsers: found.filter((b) => b.path).map((b) => `${b.kind}=${b.path}`) }, 'browsers detected');
+  const manager = new SessionManager({ config, store, logs, displayDriver: deps.displayDriver, browserDriver: deps.browserDriver, browsers, logger });
   await manager.init();
   const monitor = new ResourceMonitor(config, manager, logger);
   const adminSessions = new AdminSessionStore(config.auth.sessionTtlMs);
@@ -147,10 +153,20 @@ export async function buildApp(deps: AppDeps): Promise<App> {
 
   const dist = config.paths.frontendDist;
   if (dist && existsSync(path.join(dist, 'index.html'))) {
-    await app.register(fastifyStatic, { root: dist, wildcard: false, index: ['index.html'], maxAge: '1h' });
+    await app.register(fastifyStatic, {
+      root: dist,
+      wildcard: false,
+      index: ['index.html'],
+      maxAge: '1h',
+      // index.html names the hashed bundle of the current build, so a cached copy keeps the
+      // previous release on screen after a deploy. maxAge would override a reply header here.
+      setHeaders: (reply, file) => {
+        if (path.basename(file) === 'index.html') reply.header('cache-control', 'no-cache');
+      },
+    });
     app.setNotFoundHandler((req, reply) => {
       if (req.method === 'GET' && !req.url.startsWith('/api/')) {
-        return reply.header('cache-control', 'no-cache').sendFile('index.html');
+        return reply.sendFile('index.html');
       }
       return reply.code(404).send({ error: 'NOT_FOUND', message: 'Not found' } satisfies ApiError);
     });
@@ -177,10 +193,17 @@ export async function buildApp(deps: AppDeps): Promise<App> {
     tokens.revokeForAdmin(sid);
   });
   app.server.on('upgrade', (req, socket, head) => {
-    if (!proxy.handleUpgrade(req, socket, head)) {
-      socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
-      socket.destroy();
+    // An exception here is outside Fastify and would kill the process before any auth check.
+    socket.on('error', () => socket.destroy());
+    let status = '404 Not Found';
+    try {
+      if (proxy.handleUpgrade(req, socket, head)) return;
+    } catch (err) {
+      logger.warn({ err: (err as Error).message }, 'malformed upgrade request');
+      status = '400 Bad Request';
     }
+    socket.write(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+    socket.destroy();
   });
 
   if (deps.startMonitor !== false) monitor.start();

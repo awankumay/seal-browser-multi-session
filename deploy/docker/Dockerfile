@@ -27,9 +27,17 @@ FROM ${PLAYWRIGHT_IMAGE}
 # X server, VNC server (unix socket only), XFCE window manager and fonts.
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      xvfb x11vnc xauth xfwm4 dbus dbus-x11 tini fonts-noto-color-emoji fonts-noto-cjk \
+      xvfb x11vnc xauth xfwm4 dbus dbus-x11 tini fonts-noto-color-emoji fonts-noto-cjk pci.ids \
  && rm -rf /var/lib/apt/lists/* \
  && mkdir -p /data && chown pwuser:pwuser /data
+# Optional extra browsers (docker compose: EXTRA_BROWSERS in .env), e.g. "brave opera".
+ARG EXTRA_BROWSERS=""
+COPY scripts/install-browser.sh /tmp/msb-install/scripts/install-browser.sh
+COPY scripts/lib/common.sh /tmp/msb-install/scripts/lib/common.sh
+RUN if [ -n "$EXTRA_BROWSERS" ]; then \
+      MSB_IN_IMAGE=1 bash /tmp/msb-install/scripts/install-browser.sh $EXTRA_BROWSERS --yes; \
+    fi \
+ && rm -rf /tmp/msb-install /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build --chown=root:root /app/package.json ./
 COPY --from=build --chown=root:root /app/node_modules node_modules
@@ -43,7 +51,7 @@ COPY --chown=root:root scripts/browser-check.mjs scripts/browser-check.mjs
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=8080 \
-    TRUST_PROXY=true \
+    TRUST_PROXY=127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 \
     DATA_DIR=/data \
     LOG_DIR=/data/logs \
     FRONTEND_DIST=/app/frontend/dist \

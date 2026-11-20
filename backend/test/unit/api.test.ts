@@ -1,10 +1,10 @@
-import { existsSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { LightMyRequestResponse } from 'fastify';
 import { buildApp, type App } from '../../src/app.js';
 import { hashPassword } from '../../src/auth/password.js';
-import { FakeBrowserDriver, FakeDisplayDriver, TEST_PASSWORD, silentLogger, testConfig } from '../helpers/fakes.js';
+import { FakeBrowserDriver, FakeDisplayDriver, TEST_PASSWORD, silentLogger, tempDir, testConfig } from '../helpers/fakes.js';
 
 let hash: string;
 beforeAll(async () => {
@@ -95,6 +95,22 @@ describe('authentication', () => {
       codes.push(res.statusCode);
     }
     expect(codes).toEqual([401, 401, 401, 429, 429]);
+  });
+
+  it('keys the login rate limit on the proxy-appended client IP, not a spoofed X-Forwarded-For', async () => {
+    const { instance } = await setup({ TRUST_PROXY: '127.0.0.1/8,172.19.0.0/16', LOGIN_RATE_LIMIT_MAX: '5' });
+    const codes: number[] = [];
+    for (let i = 0; i < 7; i += 1) {
+      const res = await instance.app.inject({
+        method: 'POST',
+        url: '/api/auth/login',
+        remoteAddress: '172.19.0.3', // cloudflared on the compose network
+        headers: { 'x-forwarded-for': `198.51.100.${i}, 203.0.113.7` },
+        payload: { username: 'admin', password: 'wrong password!' },
+      });
+      codes.push(res.statusCode);
+    }
+    expect(codes).toEqual([401, 401, 401, 401, 401, 429, 429]);
   });
 
   it('issues an httpOnly SameSite=Strict signed cookie', async () => {
@@ -302,6 +318,19 @@ describe('session API', () => {
     expect(t.json().path).toMatch(/^\/api\/sessions\/A\/vnc\?token=[\w-]{20,}$/);
   });
 
+  it('accepts a bodyless JSON POST that a proxy forwards as chunked', async () => {
+    const ctx = await setupLoggedIn();
+    await call(ctx, 'POST', '/api/sessions', { id: 'A' });
+    await call(ctx, 'POST', '/api/sessions/A/start');
+    const res = await ctx.instance.app.inject({
+      method: 'POST',
+      url: '/api/sessions/A/viewer-token',
+      headers: { cookie: ctx.cookie, 'x-csrf-token': ctx.csrf, 'content-type': 'application/json', 'transfer-encoding': 'chunked' },
+      payload: '',
+    });
+    expect(res.statusCode).toBe(200);
+  });
+
   it('navigates only to allowed origins', async () => {
     const ctx = await setupLoggedIn();
     await call(ctx, 'POST', '/api/sessions', { id: 'A' });
@@ -309,6 +338,18 @@ describe('session API', () => {
     expect((await call(ctx, 'POST', '/api/sessions/A/navigate', { url: 'https://evil.example/' })).statusCode).toBe(400);
     expect((await call(ctx, 'POST', '/api/sessions/A/navigate', {})).statusCode).toBe(200);
     expect(ctx.browser.navigations).toEqual([{ sessionId: 'A', url: 'https://seal-miriel.my.id/' }]);
+  });
+
+  it('accepts a browser mode and refuses navigate for manual sessions', async () => {
+    const ctx = await setupLoggedIn();
+    expect((await call(ctx, 'POST', '/api/sessions', { id: 'A', browserMode: 'stealth' })).statusCode).toBe(400);
+    const created = await call(ctx, 'POST', '/api/sessions', { id: 'A', browserMode: 'manual' });
+    expect(created.json()).toMatchObject({ browserMode: 'manual', controllable: false });
+    await call(ctx, 'POST', '/api/sessions/A/start');
+    const nav = await call(ctx, 'POST', '/api/sessions/A/navigate', {});
+    expect(nav.statusCode).toBe(409);
+    expect(nav.json().message).toMatch(/manual browser mode/);
+    expect((await call(ctx, 'PATCH', '/api/sessions/A', { browserMode: 'playwright' })).json().browserMode).toBe('playwright');
   });
 
   it('refuses to delete a running session and keeps the profile by default', async () => {
@@ -353,5 +394,74 @@ describe('session API', () => {
     for (const id of ['A', 'B', 'C', 'D']) expect((await call(ctx, 'POST', `/api/sessions/${id}/start`)).json().state).toBe('RUNNING');
     expect((await call(ctx, 'POST', '/api/sessions', { id: 'E' })).statusCode).toBe(409);
     expect(new Set(ctx.display.started.map((d) => d.displayNumber))).toEqual(new Set([101, 102, 103, 104]));
+  });
+});
+
+describe('viewer upgrade', () => {
+  async function rawUpgrade(port: number, target: string): Promise<string> {
+    const { connect } = await import('node:net');
+    return new Promise((resolve, reject) => {
+      const s = connect(port, '127.0.0.1', () =>
+        s.write(`GET ${target} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n`),
+      );
+      let data = '';
+      s.on('data', (d) => (data += d.toString()));
+      s.on('close', () => resolve(data));
+      s.on('error', reject);
+    });
+  }
+
+  it('rejects malformed percent-escapes with 400 before auth and keeps serving', async () => {
+    const { instance } = await setup();
+    await instance.app.listen({ host: '127.0.0.1', port: 0 });
+    const { port } = instance.app.server.address() as { port: number };
+    for (const target of ['/api/sessions/%/vnc', '/api/sessions/%C0/vnc']) {
+      expect(await rawUpgrade(port, target)).toMatch(/^HTTP\/1\.1 400 /);
+    }
+    expect((await instance.app.inject({ method: 'GET', url: '/api/health' })).statusCode).toBe(200);
+  });
+});
+
+describe('dashboard static files', () => {
+  it('revalidates index.html on every load but caches the hashed assets', async () => {
+    const dist = tempDir('msb-dist-');
+    mkdirSync(path.join(dist, 'assets'));
+    writeFileSync(path.join(dist, 'index.html'), '<script src="/assets/index-abc.js"></script>');
+    writeFileSync(path.join(dist, 'assets', 'index-abc.js'), 'console.log(1)');
+    const { instance } = await setup({ FRONTEND_DIST: dist });
+    for (const url of ['/', '/system', '/sessions/a']) {
+      const res = await instance.app.inject({ method: 'GET', url });
+      expect(res.statusCode, url).toBe(200);
+      expect(res.headers['cache-control'], url).toBe('no-cache');
+    }
+    const asset = await instance.app.inject({ method: 'GET', url: '/assets/index-abc.js' });
+    expect(asset.statusCode).toBe(200);
+    expect(asset.headers['cache-control']).toBe('public, max-age=3600');
+  });
+});
+
+describe('browser selection API', () => {
+  it('lists browsers with the sessions that use them and validates the choice', async () => {
+    const ctx = await setupLoggedIn();
+    // The cloud/CI machine has no Brave or Opera installed under the standard paths.
+    expect((await call(ctx, 'POST', '/api/sessions', { id: 'A' })).statusCode).toBe(201);
+    const list = await call(ctx, 'GET', '/api/system/browsers');
+    expect(list.statusCode).toBe(200);
+    const body = list.json();
+    expect(body.defaultBrowser).toBe('chromium');
+    expect(body.browsers.map((b: { kind: string }) => b.kind)).toEqual(['chromium', 'chrome', 'brave', 'opera']);
+    expect(body.browsers[0]).toMatchObject({ kind: 'chromium', available: true, sessions: ['A'] });
+    expect(body.browsers[3]).toMatchObject({ kind: 'opera', modes: ['manual'] });
+    const bad = await call(ctx, 'POST', '/api/sessions', { id: 'B', browser: 'netscape' });
+    expect(bad.statusCode).toBe(400);
+    const rescan = await call(ctx, 'POST', '/api/system/browsers/rescan');
+    expect(rescan.statusCode).toBe(200);
+    expect(rescan.json().scannedAt).toEqual(expect.any(String));
+    expect((await call(ctx, 'GET', '/api/settings')).json().defaultBrowser).toBe('chromium');
+  });
+
+  it('requires login', async () => {
+    const { instance } = await setup();
+    expect((await instance.app.inject({ method: 'GET', url: '/api/system/browsers' })).statusCode).toBe(401);
   });
 });

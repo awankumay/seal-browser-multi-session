@@ -81,6 +81,7 @@ export class FakeBrowserDriver implements BrowserDriver {
     this.events.set(opts.sessionId, events);
     let url = opts.startUrl;
     return {
+      controllable: opts.mode === 'playwright',
       pid: () => null,
       currentUrl: () => url,
       title: async () => 'Fake title',

@@ -29,10 +29,18 @@ Runs `cloudflared tunnel login` (opens a URL to authorize), creates the tunnel, 
 and `/etc/cloudflared/config.yml` from `deploy/cloudflared/config.yml.example`.
 
 ## App settings for the tunnel
-- `TRUST_PROXY=loopback` (standalone, cloudflared on the same host) or `true` (container,
-  already set in `compose.yaml`).
+- `TRUST_PROXY=loopback` (standalone, cloudflared on the same host) or the private ranges
+  set in `compose.yaml` (container). Never `true` or a hop count: either lets a client pick its
+  own IP via `X-Forwarded-For` and bypass the login rate limit.
 - `COOKIE_SECURE=true` (Cloudflare terminates HTTPS).
 - If the tunnel is the only entry, install with `--no-nginx`, or keep Nginx for LAN access.
+
+## cloudflared version
+- Container: the image tag is pinned in `compose.yaml` (currently `2026.10.5`). Override it with
+  `CLOUDFLARED_VERSION=<tag>` in `.env` (`latest` is accepted). `scripts/msb.sh update` /
+  `rebuild` pulls the selected tag and recreates the tunnel container.
+- Standalone: `cloudflared` comes from Cloudflare's apt repository; upgrade it with
+  `sudo apt-get update && sudo apt-get install --only-upgrade cloudflared`.
 
 ## Manage
 ```bash

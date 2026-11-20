@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<title>Sistem - Seal MSB</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&amp;family=IBM+Plex+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+:root{--bg:#0f1113;--card:#16191d;--muted:#1e2227;--border:#2b3038;--fg:#e8eaed;--mfg:#a0a8b3;--primary:#f4be6a;--pfg:#1a1206;--ok:#4cc38a;--warn:#f5a524;--bad:#f87171}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:'IBM Plex Sans',system-ui,sans-serif;font-size:14px;line-height:1.5}
+a{color:var(--primary)}a:hover{color:#ffd796}
+.mono{font-family:'IBM Plex Mono',ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 10px;border-radius:6px;border:1px solid var(--border);background:var(--card);color:var(--fg);font:inherit;font-size:13px;font-weight:500;cursor:pointer;text-decoration:none;white-space:nowrap}
+.btn:hover{background:var(--muted);color:var(--fg)}
+.btn:focus-visible,a:focus-visible,.tabs button:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:10px}
+.badge{display:inline-flex;align-items:center;gap:6px;height:24px;padding:0 8px;border-radius:6px;border:1px solid var(--border);font-size:12px;font-weight:500;white-space:nowrap}
+.dot{width:7px;height:7px;border-radius:50%;flex:none}
+.muted{color:var(--mfg)}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--border);overflow-x:auto}
+.tabs button{height:40px;padding:0 14px;border:0;border-bottom:2px solid transparent;background:transparent;color:var(--mfg);font:inherit;font-weight:500;cursor:pointer;white-space:nowrap}
+.tabs button[aria-selected="true"]{color:var(--fg);border-bottom-color:var(--primary)}
+.ct{margin:0 0 12px;font-size:14px;font-weight:600}
+dl.kv{margin:0;display:grid;grid-template-columns:auto 1fr;gap:8px 16px;font-size:13px}
+dl.kv dt{color:var(--mfg)}
+dl.kv dd{margin:0;min-width:0}
+.meter{height:6px;background:var(--muted);border-radius:3px;overflow:hidden}
+.meter span{display:block;height:100%;border-radius:3px}
+.mrow{display:flex;flex-direction:column;gap:6px}
+.mrow div:first-child{display:flex;justify-content:space-between;font-size:13px}
+.tw{overflow-x:auto;border:1px solid var(--border);border-radius:8px}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{text-align:left;font-weight:500;color:var(--mfg);padding:10px 12px;border-bottom:1px solid var(--border);white-space:nowrap;background:var(--bg)}
+td{padding:10px 12px;border-bottom:1px solid var(--border);white-space:nowrap}
+tr:last-child td{border-bottom:0}
+.sid{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:5px;border:1px solid var(--primary);color:var(--primary);font-family:'IBM Plex Mono',monospace;font-weight:500;font-size:12px}
+</style>
+</helmet>
+<div style="min-height: 100vh; display: flex; flex-direction: column;">
+  <header style="display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 10px 24px; border-bottom: 1px solid var(--border);">
+    <a href="Main.dc.html" style="display: flex; align-items: center; gap: 10px; color: var(--fg); text-decoration: none; font-weight: 600;">
+      <svg width="22" height="22" viewBox="0 0 22 22" aria-hidden="true"><rect x="1" y="1" width="9" height="9" rx="2" fill="#f4be6a"></rect><rect x="12" y="1" width="9" height="9" rx="2" fill="none" stroke="#f4be6a" stroke-width="1.5"></rect><rect x="1" y="12" width="9" height="9" rx="2" fill="none" stroke="#f4be6a" stroke-width="1.5"></rect><rect x="12" y="12" width="9" height="9" rx="2" fill="#f4be6a"></rect></svg>
+      Seal Miriel Sessions
+    </a>
+    <nav aria-label="Utama" style="display: flex; gap: 4px; flex: 1;">
+      <a href="Main.dc.html" style="display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border-radius: 6px; color: var(--mfg); text-decoration: none; font-weight: 500;">Sesi</a>
+      <a href="System.dc.html" aria-current="page" style="display: inline-flex; align-items: center; height: 32px; padding: 0 12px; border-radius: 6px; background: var(--muted); color: var(--fg); text-decoration: none; font-weight: 500;">Sistem</a>
+    </nav>
+    <span class="muted" style="font-size: 13px;">admin</span>
+    <a class="btn" href="Login.dc.html">Keluar</a>
+  </header>
+
+  <main style="flex: 1; width: 100%; max-width: 1200px; margin: 0 auto; box-sizing: border-box; padding: 20px 24px 40px; display: flex; flex-direction: column; gap: 16px;">
+    <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+      <h1 style="margin: 0; font-size: 24px; font-weight: 600; flex: 1;">Sistem</h1>
+      <span class="badge"><span class="dot" style="background: var(--ok);"></span>Layanan sehat</span>
+      <span class="muted mono" style="font-size: 13px;">v0.1.0</span>
+    </div>
+
+    <div class="tabs" role="tablist" aria-label="Bagian sistem">
+      <sc-for list="{{tabs}}" as="t" hint-placeholder-count="3">
+        <button type="button" role="tab" aria-selected="{{t.on}}" onClick="{{t.pick}}">{{t.label}}</button>
+      </sc-for>
+    </div>
+
+    <sc-if value="{{isStatus}}" hint-placeholder-val="{{ true }}">
+      <div style="display: flex; flex-direction: column; gap: 16px;">
+        <div role="status" style="display: flex; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 8px; border: 1px solid #5a4313; background: #241c0d; font-size: 13px;">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#f5a524" stroke-width="1.6" aria-hidden="true"><path d="M8 2 15 14H1z"></path><path d="M8 6.5v3.5M8 12v.01"></path></svg>
+          Memori di atas 75%. Rata-rata satu sesi berjalan memakai 726 MB.
+        </div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 16px;">
+          <section class="card" style="padding: 16px; display: flex; flex-direction: column; gap: 14px;">
+            <h2 class="ct" style="margin: 0;">Host</h2>
+            <div class="mrow"><div><span class="muted">CPU, 8 core</span><span class="mono">41%</span></div><div class="meter"><span style="width: 41%; background: var(--ok);"></span></div></div>
+            <div class="mrow"><div><span class="muted">Memori <span class="mono">6,1 / 7,7 GB</span></span><span class="mono">79%</span></div><div class="meter"><span style="width: 79%; background: var(--warn);"></span></div></div>
+            <div class="mrow"><div><span class="muted">Disk data, sisa <span class="mono">38 GB</span></span><span class="mono">62%</span></div><div class="meter"><span style="width: 62%; background: var(--ok);"></span></div></div>
+            <dl class="kv">
+              <dt>Hostname</dt><dd class="mono">seal-host</dd>
+              <dt>Platform</dt><dd class="mono">linux x64</dd>
+              <dt>Load average</dt><dd class="mono">1,82 / 1,64 / 1,40</dd>
+              <dt>Uptime host / layanan</dt><dd class="mono">12h 4j / 2h 1j</dd>
+              <dt>Memori layanan</dt><dd class="mono">142 MB</dd>
+            </dl>
+          </section>
+
+          <section class="card" style="padding: 16px; display: flex; flex-direction: column; gap: 14px;">
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <h2 class="ct" style="margin: 0; flex: 1;">GPU</h2>
+              <span class="badge"><span class="dot" style="background: var(--ok);"></span>WebGL hardware</span>
+            </div>
+            <div style="display: flex; align-items: center; gap: 8px;"><strong style="flex: 1;">[nama GPU]</strong><span class="badge">bisa dipakai</span></div>
+            <div class="mrow"><div><span class="muted">Utilisasi</span><span class="mono">23%</span></div><div class="meter"><span style="width: 23%; background: var(--ok);"></span></div></div>
+            <div class="mrow"><div><span class="muted">VRAM <span class="mono">412 MB / 2 GB</span></span><span class="mono">20%</span></div><div class="meter"><span style="width: 20%; background: var(--ok);"></span></div></div>
+            <dl class="kv">
+              <dt>Driver</dt><dd class="mono">amdgpu</dd>
+              <dt>Device</dt><dd class="mono">renderD128 · 0000:03:00.0</dd>
+              <dt>Sensor</dt><dd class="mono">54 °C · 18,2 W</dd>
+              <dt>WEBGL_MODE</dt><dd class="mono">auto</dd>
+            </dl>
+          </section>
+        </div>
+
+        <section class="card" style="padding: 16px; display: flex; flex-direction: column; gap: 12px;">
+          <div style="display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap;">
+            <h2 class="ct" style="margin: 0; flex: 1;">Pemakaian per sesi</h2>
+            <span class="muted" style="font-size: 13px;"><span class="mono">2</span> berjalan, <span class="mono">5</span> dikonfigurasi, batas <span class="mono">8</span></span>
+          </div>
+          <div class="tw">
+            <table>
+              <thead><tr><th scope="col">Sesi</th><th scope="col">Browser</th><th scope="col">Status</th><th scope="col" style="text-align: right;">Memori</th><th scope="col" style="text-align: right;">CPU</th><th scope="col" style="text-align: right;">GPU</th><th scope="col" style="text-align: right;">Aktif</th><th scope="col" style="text-align: right;">Crash</th></tr></thead>
+              <tbody>
+                <tr><td><a href="Session.dc.html" style="display: inline-flex; align-items: center; gap: 8px; color: var(--fg); text-decoration: none;"><span class="sid">A</span>Akun utama</a></td><td>Chromium</td><td><span class="badge"><span class="dot" style="background: var(--ok);"></span>Berjalan</span></td><td class="mono" style="text-align: right;">812 MB</td><td class="mono" style="text-align: right;">38%</td><td class="mono" style="text-align: right;">14%</td><td class="mono" style="text-align: right;">3j 12m</td><td class="mono" style="text-align: right;">0</td></tr>
+                <tr><td><a href="Session.dc.html" style="display: inline-flex; align-items: center; gap: 8px; color: var(--fg); text-decoration: none;"><span class="sid">B</span>Alt farming</a></td><td>Brave</td><td><span class="badge"><span class="dot" style="background: var(--ok);"></span>Berjalan</span></td><td class="mono" style="text-align: right;">640 MB</td><td class="mono" style="text-align: right;">22%</td><td class="mono" style="text-align: right;" title="Tidak ada device GPU terbuka, WebGL berjalan di CPU">CPU</td><td class="mono" style="text-align: right;">1j 05m</td><td class="mono" style="text-align: right;">0</td></tr>
+                <tr><td><a href="Session.dc.html" style="display: inline-flex; align-items: center; gap: 8px; color: var(--fg); text-decoration: none;"><span class="sid">E</span>Uji Opera</a></td><td>Opera</td><td><span class="badge"><span class="dot" style="background: var(--bad);"></span>Crash</span></td><td class="mono muted" style="text-align: right;">-</td><td class="mono muted" style="text-align: right;">-</td><td class="mono muted" style="text-align: right;">-</td><td class="mono muted" style="text-align: right;">-</td><td class="mono" style="text-align: right; color: var(--bad);">2</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="muted" style="margin: 0; font-size: 12px;">CPU dihitung per satu core. GPU berisi "CPU" jika sesi tidak membuka device GPU, artinya WebGL berjalan di software. Disampel tiap beberapa detik dari /proc.</p>
+        </section>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{isBrowsers}}" hint-placeholder-val="{{ false }}">
+      <section class="card" style="padding: 16px; display: flex; flex-direction: column; gap: 12px;">
+        <div style="display: flex; align-items: center; gap: 12px; flex-wrap: wrap;">
+          <h2 class="ct" style="margin: 0; flex: 1;">Browser terpasang</h2>
+          <span class="muted" style="font-size: 13px;">Pindai terakhir <span class="mono">14:00:02</span></span>
+          <button type="button" class="btn">Pindai ulang</button>
+        </div>
+        <div class="tw">
+          <table>
+            <thead><tr><th scope="col">Browser</th><th scope="col">Versi</th><th scope="col">Path</th><th scope="col">Mode</th><th scope="col">Dipakai sesi</th></tr></thead>
+            <tbody>
+              <tr><td>Chromium <span class="badge" style="margin-left: 6px;">bawaan</span></td><td class="mono">148.0</td><td class="mono muted">/usr/bin/chromium</td><td>Playwright, Manual</td><td class="mono">A, D</td></tr>
+              <tr><td>Google Chrome</td><td class="mono">148.0</td><td class="mono muted">/usr/bin/google-chrome</td><td>Playwright, Manual</td><td class="mono">C</td></tr>
+              <tr><td>Brave</td><td class="mono">1.86</td><td class="mono muted">/usr/bin/brave-browser</td><td>Playwright, Manual</td><td class="mono">B</td></tr>
+              <tr><td>Opera</td><td class="mono">124.0</td><td class="mono muted">/usr/bin/opera</td><td>Manual</td><td class="mono">E</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="muted" style="margin: 0; font-size: 13px;">Pasang browser lain di server dengan <code class="mono" style="background: var(--muted); padding: 1px 5px; border-radius: 4px;">sudo scripts/install-browser.sh chrome|brave|opera</code> (container: build dengan <code class="mono" style="background: var(--muted); padding: 1px 5px; border-radius: 4px;">EXTRA_BROWSERS</code>), lalu tekan Pindai ulang.</p>
+      </section>
+    </sc-if>
+
+    <sc-if value="{{isConfig}}" hint-placeholder-val="{{ false }}">
+      <section class="card" style="padding: 16px; display: flex; flex-direction: column; gap: 12px;">
+        <h2 class="ct" style="margin: 0;">Konfigurasi aktif</h2>
+        <p class="muted" style="margin: 0; font-size: 13px;">Hanya baca. Nilai berasal dari file environment server, misalnya <code class="mono" style="background: var(--muted); padding: 1px 5px; border-radius: 4px;">/etc/seal-msb/seal-msb.env</code>. Ubah file itu lalu restart layanan. Password dan secret tidak pernah ditampilkan.</p>
+        <div role="alert" style="display: flex; gap: 8px; padding: 10px 14px; border-radius: 8px; border: 1px solid #5b2a2e; background: #1d1214; font-size: 13px;">Sandbox Chromium nonaktif. Aktifkan lagi di produksi (lihat docs/security.md).</div>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px;">
+          <div style="display: flex; flex-direction: column; gap: 10px;">
+            <h3 style="margin: 0; font-size: 13px; font-weight: 600;" class="muted">Sesi dan browser</h3>
+            <dl class="kv">
+              <dt>Game URL</dt><dd class="mono">https://game.example/play</dd>
+              <dt>Origin yang diizinkan</dt><dd class="mono">https://game.example</dd>
+              <dt>Maks. sesi</dt><dd class="mono">8</dd>
+              <dt>Layar</dt><dd class="mono">1280×720×24</dd>
+              <dt>Browser bawaan</dt><dd>Chromium, mode Playwright</dd>
+              <dt>Sandbox Chromium</dt><dd style="color: var(--bad);">nonaktif</dd>
+            </dl>
+          </div>
+          <div style="display: flex; flex-direction: column; gap: 10px;">
+            <h3 style="margin: 0; font-size: 13px; font-weight: 600;" class="muted">Timeout dan batas</h3>
+            <dl class="kv">
+              <dt>Start / navigasi / shutdown</dt><dd class="mono">20 s / 30 s / 15 s</dd>
+              <dt>Recovery otomatis</dt><dd>aktif, maks. <span class="mono">3</span> percobaan</dd>
+              <dt>Peringatan memori / CPU</dt><dd class="mono">75% / 85%</dd>
+              <dt>Auto-stop memori</dt><dd>nonaktif</dd>
+              <dt>Otomasi</dt><dd>aktif: <span class="mono">webgl-check, screenshot</span></dd>
+            </dl>
+          </div>
+        </div>
+      </section>
+    </sc-if>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1200}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { tab: 'status' };
+  }
+  renderVals() {
+    const tab = this.state.tab;
+    const defs = [['status', 'Status'], ['browsers', 'Browser'], ['config', 'Konfigurasi']];
+    return {
+      tabs: defs.map((d) => ({ label: d[1], on: tab === d[0], pick: () => this.setState({ tab: d[0] }) })),
+      isStatus: tab === 'status',
+      isBrowsers: tab === 'browsers',
+      isConfig: tab === 'config'
+    };
+  }
+}
+</script>
+</body>
+</html>

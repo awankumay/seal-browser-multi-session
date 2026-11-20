@@ -3,6 +3,7 @@ import { safeText, safeUrl } from '../../src/util/redact.js';
 import { ViewerTokenStore } from '../../src/viewer/tokens.js';
 import { AdminSessionStore } from '../../src/auth/adminSessions.js';
 import { PlaywrightBrowserDriver, describeLaunchError } from '../../src/browser/playwrightBrowser.js';
+import { ManualBrowserDriver } from '../../src/browser/manualBrowser.js';
 
 describe('redaction', () => {
   it('strips query strings and fragments from URLs', () => {
@@ -56,8 +57,8 @@ describe('admin sessions', () => {
 });
 
 describe('chromium arguments', () => {
-  const base = { sandbox: true, executablePath: undefined, startTimeoutMs: 1, navigationTimeoutMs: 1, shutdownTimeoutMs: 1 };
-  const opts = { sessionId: 'A', profileDir: '/x', startUrl: 'https://a/', env: {}, width: 1280, height: 720, startTimeoutMs: 1, navigationTimeoutMs: 1 };
+  const base = { sandbox: true, executablePath: undefined, defaultMode: 'playwright' as const, defaultBrowser: 'chromium' as const, paths: {}, startTimeoutMs: 1, navigationTimeoutMs: 1, shutdownTimeoutMs: 1 };
+  const opts = { sessionId: 'A', mode: 'manual' as const, profileDir: '/x', startUrl: 'https://a/', env: {}, width: 1280, height: 720, startTimeoutMs: 1, navigationTimeoutMs: 1 };
   it('never lets configuration open a remote debugging port', () => {
     const d = new PlaywrightBrowserDriver({ ...base, extraArgs: ['--remote-debugging-port=9222', '--remote-debugging-address=0.0.0.0', '--lang=id'], webglMode: 'auto' });
     const args = d.buildArgs(opts);
@@ -65,13 +66,34 @@ describe('chromium arguments', () => {
     expect(args).toContain('--lang=id');
     expect(args).toContain('--window-size=1280,720');
   });
-  it('adds SwiftShader flags only when requested', () => {
-    const d = new PlaywrightBrowserDriver({ ...base, extraArgs: [], webglMode: 'swiftshader' });
-    expect(d.buildArgs(opts)).toContain('--enable-unsafe-swiftshader');
+  it('forces SwiftShader only when requested, but allows the software fallback in auto mode', () => {
+    const forced = new PlaywrightBrowserDriver({ ...base, extraArgs: [], webglMode: 'swiftshader' }).buildArgs(opts);
+    expect(forced).toEqual(expect.arrayContaining(['--use-angle=swiftshader', '--enable-unsafe-swiftshader']));
+    const auto = new ManualBrowserDriver({ ...base, extraArgs: [], webglMode: 'auto' }).buildArgs(opts);
+    expect(auto).toContain('--enable-unsafe-swiftshader');
+    expect(auto.some((a) => a.startsWith('--use-angle'))).toBe(false);
+    const gpu = new ManualBrowserDriver({ ...base, extraArgs: [], webglMode: 'gpu' }).buildArgs(opts);
+    expect(gpu).not.toContain('--enable-unsafe-swiftshader');
+  });
+  it('starts manual mode as a plain Chromium: own profile, no automation or debugging switches', () => {
+    const d = new ManualBrowserDriver({ ...base, extraArgs: ['--remote-debugging-port=9222', '--lang=id'], webglMode: 'auto' });
+    const args = d.buildArgs(opts);
+    expect(args).toContain('--user-data-dir=/x');
+    expect(args).toContain('--lang=id');
+    expect(args.at(-1)).toBe('https://a/');
+    expect(args.some((a) => /^--(remote-debugging|enable-automation)/.test(a))).toBe(false);
+    expect(args).not.toContain('--no-sandbox');
+    expect(new ManualBrowserDriver({ ...base, sandbox: false, extraArgs: [], webglMode: 'auto' }).buildArgs(opts)).toContain('--no-sandbox');
   });
   it('explains common launch failures', () => {
     expect(describeLaunchError(new Error("Executable doesn't exist at /x"), true)).toMatch(/playwright install/);
     expect(describeLaunchError(new Error('No usable sandbox!'), true)).toMatch(/AppArmor/);
     expect(describeLaunchError(new Error('error while loading shared libraries: libnss3.so'), true)).toMatch(/install-deps/);
+    expect(describeLaunchError(new Error("Executable doesn't exist at /usr/bin/opera"), true, 'opera')).toMatch(/install-browser\.sh opera/);
+    expect(describeLaunchError(new Error('No usable sandbox!'), true, 'brave')).toMatch(/^Brave sandbox.*AppArmor/);
+  });
+  it('starts manual mode with the executable chosen for the session', () => {
+    const d = new ManualBrowserDriver({ ...base, extraArgs: [], webglMode: 'auto' });
+    expect(d.executable({ executablePath: '/usr/bin/brave-browser' })).toBe('/usr/bin/brave-browser');
   });
 });

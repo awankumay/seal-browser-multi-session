@@ -1,8 +1,9 @@
 import { EventEmitter } from 'node:events';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import type { CreateSessionRequest, ResourceUsage, SessionHealth, SessionInfo, SessionState, UpdateSessionRequest } from '@seal-msb/shared';
+import { BROWSER_NAMES, type BrowserKind, type BrowserMode, type CreateSessionRequest, type ResourceUsage, type SessionHealth, type SessionInfo, type SessionState, type UpdateSessionRequest } from '@seal-msb/shared';
 import { HARD_MAX_SESSIONS, isAllowedStartUrl, type AppConfig } from '../config.js';
+import { BrowserRegistry } from '../browser/registry.js';
 import type { BrowserDriver, BrowserHandle } from '../browser/types.js';
 import type { DisplayDriver, DisplayHandle } from '../display/types.js';
 import type { Logger } from '../logger.js';
@@ -50,6 +51,8 @@ export interface SessionManagerDeps {
   logs: SessionLogRegistry;
   displayDriver: DisplayDriver;
   browserDriver: BrowserDriver;
+  /** Installed-browser lookup; defaults to one built from the configuration. */
+  browsers?: BrowserRegistry;
   logger: Logger;
 }
 
@@ -62,9 +65,11 @@ export class SessionManager extends EventEmitter {
   private readonly runtimes = new Map<string, Runtime>();
   private readonly queues = new Map<string, Promise<unknown>>();
   private shuttingDown = false;
+  readonly browsers: BrowserRegistry;
 
   constructor(private readonly deps: SessionManagerDeps) {
     super();
+    this.browsers = deps.browsers ?? new BrowserRegistry(deps.config.browser);
   }
 
   private get config() {
@@ -159,12 +164,15 @@ export class SessionManager extends EventEmitter {
     if (!isAllowedStartUrl(this.config, startUrl)) {
       throw new SessionError('INVALID', `Start URL origin is not allowed. Allowed: ${this.config.allowedStartOrigins.join(', ')}`);
     }
+    const browserMode = req.browserMode ?? this.config.browser.defaultMode;
+    const browser = req.browser ?? this.config.browser.defaultBrowser;
+    this.checkBrowser(browser, browserMode);
     const used = new Set(store.list().map((r) => r.slot));
     let slot = 1;
     while (used.has(slot) && slot <= HARD_MAX_SESSIONS) slot += 1;
     if (slot > HARD_MAX_SESSIONS) throw new SessionError('LIMIT_REACHED', 'No free display slot');
 
-    const profileDir = this.profileDir(req.id);
+    const profileDir = this.profileDir(req.id, browser);
     const reused = await pathExists(profileDir);
     await fs.mkdir(profileDir, { recursive: true, mode: 0o700 });
 
@@ -173,6 +181,8 @@ export class SessionManager extends EventEmitter {
       label: req.label ?? `Session ${req.id}`,
       startUrl,
       autoStart: req.autoStart ?? false,
+      browserMode,
+      browser,
       slot,
       createdAt: new Date().toISOString(),
       desiredState: 'STOPPED',
@@ -184,12 +194,12 @@ export class SessionManager extends EventEmitter {
     };
     await store.put(record);
     this.runtimes.set(record.id, this.newRuntime());
-    this.log(record.id, 'info', `Session created (display :${this.displayNumber(record)})${reused ? '; existing profile directory reused' : ''}`);
+    this.log(record.id, 'info', `Session created with ${BROWSER_NAMES[browser]} (display :${this.displayNumber(record)})${reused ? '; existing profile directory reused' : ''}`);
     return this.toInfo(record);
   }
 
   async update(id: string, req: UpdateSessionRequest): Promise<SessionInfo> {
-    this.requireRecord(id);
+    const current = this.requireRecord(id);
     if (req.startUrl && !isAllowedStartUrl(this.config, req.startUrl)) {
       throw new SessionError('INVALID', `Start URL origin is not allowed. Allowed: ${this.config.allowedStartOrigins.join(', ')}`);
     }
@@ -197,8 +207,22 @@ export class SessionManager extends EventEmitter {
     if (req.label !== undefined) patch.label = req.label;
     if (req.startUrl !== undefined) patch.startUrl = req.startUrl;
     if (req.autoStart !== undefined) patch.autoStart = req.autoStart;
+    if (req.browserMode !== undefined) patch.browserMode = req.browserMode;
+    if (req.browser !== undefined) patch.browser = req.browser;
+    const beforeMode = current.browserMode ?? 'playwright';
+    const beforeBrowser = current.browser ?? 'chromium';
+    const nextMode = req.browserMode ?? beforeMode;
+    const nextBrowser = req.browser ?? beforeBrowser;
+    if (nextMode !== beforeMode || nextBrowser !== beforeBrowser) this.checkBrowser(nextBrowser, nextMode);
     const r = await this.deps.store.update(id, patch);
     this.log(id, 'info', 'Session settings updated');
+    if (nextBrowser !== beforeBrowser) {
+      this.log(id, 'info', `Browser changed to ${BROWSER_NAMES[nextBrowser]}; it uses its own profile, so log in again in the viewer after the next start`);
+    }
+    if ((nextMode !== beforeMode || nextBrowser !== beforeBrowser) && this.runtimes.get(id)?.state === 'RUNNING') {
+      const what = nextBrowser !== beforeBrowser ? `Browser changed to ${BROWSER_NAMES[nextBrowser]} (${nextMode})` : `Browser mode changed to ${nextMode}`;
+      this.log(id, 'info', `${what}; restart the session to apply it`);
+    }
     return this.toInfo(r);
   }
 
@@ -266,6 +290,9 @@ export class SessionManager extends EventEmitter {
     if (!isAllowedStartUrl(this.config, target)) throw new SessionError('INVALID', 'URL origin is not allowed');
     const browser = this.browser(id);
     if (!browser) throw new SessionError('CONFLICT', `Session ${id} is not running`);
+    if (!browser.controllable) {
+      throw new SessionError('CONFLICT', 'Navigate is not available in manual browser mode; use the address bar in the viewer');
+    }
     try {
       await browser.navigate(target);
     } catch (err) {
@@ -322,7 +349,10 @@ export class SessionManager extends EventEmitter {
     this.log(id, 'info', `Starting (${reason})`);
 
     const displayNumber = this.displayNumber(record);
+    const mode = record.browserMode ?? 'playwright';
+    const kind = record.browser ?? 'chromium';
     try {
+      const resolved = await this.browsers.resolve(kind, mode);
       rt.display = await this.deps.displayDriver.start(
         {
           sessionId: id,
@@ -341,7 +371,10 @@ export class SessionManager extends EventEmitter {
       rt.browser = await this.deps.browserDriver.launch(
         {
           sessionId: id,
-          profileDir: this.profileDir(id),
+          mode,
+          browser: kind,
+          executablePath: resolved.executablePath,
+          profileDir: this.profileDir(id, kind),
           startUrl: record.startUrl,
           env: rt.display.env,
           width: this.config.display.width,
@@ -504,8 +537,21 @@ export class SessionManager extends EventEmitter {
     return path.join(this.config.paths.sessions, id);
   }
 
-  profileDir(id: string): string {
-    return path.join(this.sessionDir(id), 'profile');
+  /**
+   * Each browser keeps its own profile: their formats and cookie encryption differ, and
+   * opening one browser's profile with another can corrupt it. Chromium keeps the original
+   * "profile" folder so existing sessions stay logged in.
+   */
+  profileDir(id: string, browser: BrowserKind = 'chromium'): string {
+    return path.join(this.sessionDir(id), browser === 'chromium' ? 'profile' : `profile-${browser}`);
+  }
+
+  private checkBrowser(browser: BrowserKind, mode: BrowserMode): void {
+    try {
+      this.browsers.checkSelectable(browser, mode);
+    } catch (err) {
+      throw new SessionError('INVALID', (err as Error).message);
+    }
   }
 
   private displayNumber(r: SessionRecord): number {
@@ -537,6 +583,9 @@ export class SessionManager extends EventEmitter {
       health: this.health(rt, viewer),
       startUrl: r.startUrl,
       autoStart: r.autoStart,
+      browserMode: r.browserMode ?? 'playwright',
+      browser: r.browser ?? 'chromium',
+      controllable: rt.browser ? rt.browser.controllable : (r.browserMode ?? 'playwright') === 'playwright',
       display: this.displayNumber(r),
       createdAt: r.createdAt,
       startedAt: iso(rt.startedAt),

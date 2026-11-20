@@ -1,0 +1,37 @@
+{
+  "v": 3,
+  "createdOnFiles": { "v": 1, "at": "2026-11-19T08:30:00Z" },
+  "title": "Seal MSB Redesign",
+  "launch": { "view": "canvas" },
+  "pages": [],
+  "boards": {
+    "Main.dc.html": { "x": 0, "y": 0, "w": 1440, "h": 1240, "title": "Dashboard sesi (desktop)", "expand": "fill", "is_interactive": true },
+    "Dashboard-Mobile.dc.html": { "x": 1520, "y": 0, "w": 390, "h": 1240, "title": "Dashboard sesi (HP)" },
+    "Create-Sheet.dc.html": { "x": 0, "y": 1700, "w": 1440, "h": 900, "title": "Sheet: sesi baru", "is_interactive": true },
+    "States.dc.html": { "x": 1520, "y": 1700, "w": 1440, "h": 900, "title": "State: kosong, memuat, error, konfirmasi" },
+    "Session.dc.html": { "x": 0, "y": 3000, "w": 1440, "h": 1200, "title": "Detail sesi", "expand": "fill", "is_interactive": true },
+    "Viewer.dc.html": { "x": 1520, "y": 3000, "w": 1440, "h": 900, "title": "Viewer (desktop)", "is_interactive": true },
+    "Viewer-Mobile.dc.html": { "x": 3040, "y": 3000, "w": 390, "h": 844, "title": "Mode game (HP, potret)", "is_interactive": true },
+    "System.dc.html": { "x": 0, "y": 4600, "w": 1440, "h": 1200, "title": "Sistem", "expand": "fill", "is_interactive": true },
+    "Login.dc.html": { "x": 1520, "y": 4600, "w": 720, "h": 720, "title": "Login" }
+  },
+  "order": [
+    "Main.dc.html",
+    "Dashboard-Mobile.dc.html",
+    "Create-Sheet.dc.html",
+    "States.dc.html",
+    "Session.dc.html",
+    "Viewer.dc.html",
+    "Viewer-Mobile.dc.html",
+    "System.dc.html",
+    "Login.dc.html"
+  ],
+  "notes": {
+    "row1": { "x": 0, "y": -300, "text": "Dashboard sesi", "kind": "title1", "maxW": 1910 },
+    "row2": { "x": 0, "y": 1400, "text": "Membuat sesi dan state data", "kind": "title1", "maxW": 2960 },
+    "row3": { "x": 0, "y": 2700, "text": "Detail sesi dan viewer", "kind": "title1", "maxW": 3430 },
+    "row4": { "x": 0, "y": 4300, "text": "Sistem dan login", "kind": "title1", "maxW": 2240 },
+    "sample": { "x": 2000, "y": 0, "w": 360, "text": "Semua angka, label sesi, dan pesan di mockup ini adalah data contoh untuk mengisi layout, bukan data nyata.", "fill": "orange" }
+  },
+  "designSystems": []
+}

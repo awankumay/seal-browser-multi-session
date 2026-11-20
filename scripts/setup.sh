@@ -100,7 +100,7 @@ install_packages() {
   run env DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends \
     ca-certificates curl gnupg rsync openssl jq \
     xvfb x11vnc xauth xfwm4 dbus dbus-x11 fonts-noto-color-emoji fonts-noto-cjk fonts-liberation \
-    nginx ufw apparmor
+    nginx ufw apparmor pci.ids
 }
 
 install_node() {
@@ -309,11 +309,12 @@ setup_container() {
   build_image
   local engine; engine="$(engine_cmd)" || engine=docker
   create_env_file "$MSB_REPO_DIR/.env" "$engine run --rm -i --entrypoint node localhost/seal-msb:latest backend/dist/cli/hash-password.js" \
-    "HOST=0.0.0.0 DATA_DIR=/data LOG_DIR=/data/logs TRUST_PROXY=true"
+    "HOST=0.0.0.0 DATA_DIR=/data LOG_DIR=/data/logs TRUST_PROXY=127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
   run chmod 0600 "$MSB_REPO_DIR/.env"
   save_mode container
   info "starting containers"
-  compose up -d
+  # Only seal-msb: podman-compose 1.0.x ignores `profiles:` and would also start cloudflared.
+  compose up -d seal-msb
   health_check "http://127.0.0.1:$(env_get "$MSB_REPO_DIR/.env" MSB_HOST_PORT | grep . || echo 8080)/api/health" || die "container is not healthy: run scripts/logs.sh app"
   if (( NGINX )) && [[ -n "$DOMAIN" ]]; then
     if have nginx && have openssl; then ok "using the installed Nginx"

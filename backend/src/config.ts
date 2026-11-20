@@ -1,6 +1,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
+import { BROWSER_KINDS, BROWSER_MODES, type BrowserKind, type BrowserMode } from '@seal-msb/shared';
 
 const bool = (def: boolean) =>
   z
@@ -57,6 +58,11 @@ const envSchema = z.object({
   CHROMIUM_EXECUTABLE_PATH: optionalString,
   CHROMIUM_EXTRA_ARGS: optionalString,
   WEBGL_MODE: z.enum(['auto', 'swiftshader', 'gpu']).default('auto'),
+  BROWSER_MODE: z.enum(BROWSER_MODES).default('playwright'),
+  DEFAULT_BROWSER: z.enum(BROWSER_KINDS).default('chromium'),
+  BROWSER_PATH_CHROME: optionalString,
+  BROWSER_PATH_BRAVE: optionalString,
+  BROWSER_PATH_OPERA: optionalString,
 
   BROWSER_START_TIMEOUT_MS: int(30000, 1000, 600000),
   NAVIGATION_TIMEOUT_MS: int(45000, 1000, 600000),
@@ -113,6 +119,12 @@ export interface AppConfig {
     executablePath: string | undefined;
     extraArgs: string[];
     webglMode: 'auto' | 'swiftshader' | 'gpu';
+    /** Default for sessions created without an explicit browserMode. */
+    defaultMode: BrowserMode;
+    /** Default for sessions created without an explicit browser. */
+    defaultBrowser: BrowserKind;
+    /** Explicit executable paths that override the built-in search list. */
+    paths: Partial<Record<Exclude<BrowserKind, 'chromium'>, string>>;
     startTimeoutMs: number;
     navigationTimeoutMs: number;
     shutdownTimeoutMs: number;
@@ -216,6 +228,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, version = '0.1.
       executablePath: e.CHROMIUM_EXECUTABLE_PATH,
       extraArgs: (e.CHROMIUM_EXTRA_ARGS ?? '').split(/\s+/).filter(Boolean),
       webglMode: e.WEBGL_MODE,
+      defaultMode: e.BROWSER_MODE,
+      defaultBrowser: e.DEFAULT_BROWSER,
+      paths: {
+        ...(e.BROWSER_PATH_CHROME ? { chrome: e.BROWSER_PATH_CHROME } : {}),
+        ...(e.BROWSER_PATH_BRAVE ? { brave: e.BROWSER_PATH_BRAVE } : {}),
+        ...(e.BROWSER_PATH_OPERA ? { opera: e.BROWSER_PATH_OPERA } : {}),
+      },
       startTimeoutMs: e.BROWSER_START_TIMEOUT_MS,
       navigationTimeoutMs: e.NAVIGATION_TIMEOUT_MS,
       shutdownTimeoutMs: e.SESSION_SHUTDOWN_TIMEOUT_MS,

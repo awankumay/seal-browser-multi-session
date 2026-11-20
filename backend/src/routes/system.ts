@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import type { HealthResponse, PublicSettings } from '@seal-msb/shared';
+import type { BrowsersResponse, HealthResponse, PublicSettings } from '@seal-msb/shared';
 import type { AppConfig } from '../config.js';
 import type { SessionManager } from '../sessions/manager.js';
 import type { ResourceMonitor } from '../system/resourceMonitor.js';
@@ -21,6 +21,20 @@ export function systemRoutes(app: FastifyInstance, deps: { config: AppConfig; ma
 
   app.get('/api/system/resources', async () => monitor.current());
 
+  const browsersBody = (): BrowsersResponse => {
+    const sessions = manager.list();
+    return {
+      browsers: manager.browsers.list().map((b) => ({ ...b, sessions: sessions.filter((s) => s.browser === b.kind).map((s) => s.id) })),
+      defaultBrowser: config.browser.defaultBrowser,
+      scannedAt: manager.browsers.scannedAt?.toISOString() ?? null,
+    };
+  };
+  app.get('/api/system/browsers', async () => browsersBody());
+  app.post('/api/system/browsers/rescan', async () => {
+    await manager.browsers.scan();
+    return browsersBody();
+  });
+
   app.get('/api/settings', async (): Promise<PublicSettings> => ({
     gameUrl: config.gameUrl,
     allowedStartOrigins: config.allowedStartOrigins,
@@ -36,6 +50,8 @@ export function systemRoutes(app: FastifyInstance, deps: { config: AppConfig; ma
     automation: { enabled: config.automation.enabled, allowedRoutines: config.automation.allowedRoutines },
     windowManager: config.display.windowManager,
     chromiumSandbox: config.browser.sandbox,
+    defaultBrowserMode: config.browser.defaultMode,
+    defaultBrowser: config.browser.defaultBrowser,
     version: config.version,
   }));
 }
