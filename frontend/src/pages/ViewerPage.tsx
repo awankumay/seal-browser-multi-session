@@ -14,6 +14,7 @@ import { TrackpadPanel } from '../components/TrackpadPanel';
 import { HotkeyBar } from '../components/HotkeyBar';
 import { KeyboardPanel } from '../components/KeyboardPanel';
 import { LivePreview, openRfb } from '../components/LivePreview';
+import { StreamStatsOverlay } from '../components/StreamStats';
 import { DirectTouchLayer, GameConnCard, GameHandle, GameMenu, GamePad, HoldKey, IOS, STANDALONE, useFullscreen, useMedia, useWakeLock } from '../components/GameControls';
 import { loadGameControl, loadGameFlag, saveGameControl, saveGameFlag, type GameControl, type GameLayout } from '../gameMode';
 
@@ -22,6 +23,9 @@ const CONN_TEXT: Record<ConnState, string> = { connecting: 'Menghubungkan…', c
 const CONN_DOT: Record<ConnState, string> = { connecting: 'bg-warn', connected: 'bg-ok', disconnected: 'bg-idle', error: 'bg-bad' };
 
 type Panel = 'trackpad' | 'keyboard' | null;
+/** noVNC JPEG quality (0-9) per choice: lower sends smaller frames, which arrive sooner over a slow or distant link. */
+type Quality = 'high' | 'medium' | 'low';
+const QUALITY_LEVEL: Record<Quality, number> = { high: 6, medium: 4, low: 2 };
 const PANEL_KEY = 'msb.viewer.panel';
 const OLD_TRACKPAD_KEY = 'msb.viewer.trackpad';
 const COARSE_POINTER = window.matchMedia?.('(pointer: coarse)').matches ?? false;
@@ -76,7 +80,7 @@ export function ViewerPage({ id }: { id: string }) {
   const all = sessions.data?.sessions ?? [];
   const others = all.filter((s) => s.id !== id && s.state === 'RUNNING' && s.viewerAvailable);
   // rail previews start paused: while one session is being played, the others rarely need a live stream
-  const [prefs, setPrefs] = useStoredState('msb.viewer', { rail: true, railOpen: true, railLive: false, hotkeys: COARSE_POINTER });
+  const [prefs, setPrefs] = useStoredState('msb.viewer', { rail: true, railOpen: true, railLive: false, hotkeys: COARSE_POINTER, stats: false, quality: 'high' as Quality });
   const getRfb = useCallback(() => rfbRef.current, []);
   const pageHidden = usePageHidden();
   const railStreams = prefs.railLive && !pageHidden;
@@ -98,7 +102,7 @@ export function ViewerPage({ id }: { id: string }) {
         rfb.resizeSession = false;
         rfb.focusOnClick = true;
         rfb.showDotCursor = true;
-        rfb.qualityLevel = 6;
+        rfb.qualityLevel = QUALITY_LEVEL[prefs.quality] ?? 6;
         rfb.compressionLevel = 2;
         rfb.background = '#0a0b0d';
         rfb.addEventListener('connect', () => {
@@ -142,6 +146,11 @@ export function ViewerPage({ id }: { id: string }) {
     rfb.clipViewport = !scale;
     rfb.dragViewport = !scale;
   }, [scale, conn]);
+
+  // applied live: noVNC sends the new encoding list, the next frames use it
+  useEffect(() => {
+    if (rfbRef.current) rfbRef.current.qualityLevel = QUALITY_LEVEL[prefs.quality] ?? 6;
+  }, [prefs.quality, conn]);
 
   /** Input segment: Mouse (no panel), Trackpad or Keyboard under the screen; remembered per device. */
   const choosePanel = (next: Panel) => {
@@ -250,6 +259,7 @@ export function ViewerPage({ id }: { id: string }) {
       onScale={() => setScale((v) => !v)}
       pins={touch && !landscape ? undefined : { on: pins, toggle: () => setPins((v) => !v) }}
       fullscreen={{ supported: FS_SUPPORTED, on: isFs, enter: requestFs }}
+      stream={{ stats: prefs.stats, toggleStats: () => setPrefs({ stats: !prefs.stats }), quality: prefs.quality, onQuality: (q) => setPrefs({ quality: q }) }}
       onExit={exitGame}
     />
   );
@@ -264,6 +274,7 @@ export function ViewerPage({ id }: { id: string }) {
   const stage = (
     <div ref={stageRef} className="viewer-stage">
       <div ref={screenRef} className="viewer-screen" data-testid="viewer-screen" />
+      {prefs.stats && <StreamStatsOverlay key={`${id}-${attempt}`} id={id} getRfb={getRfb} connected={conn === 'connected'} />}
       <div ref={cursorRef} className="tp-cursor" hidden aria-hidden="true">
         <svg width="18" height="24" viewBox="0 0 18 24">
           <path d="M1 1 L1 19 L6 14.5 L9.5 22.5 L13 21 L9.5 13.5 L16 13.5 Z" fill="#fff" stroke="#000" strokeWidth="1.3" strokeLinejoin="round" />
@@ -358,6 +369,21 @@ export function ViewerPage({ id }: { id: string }) {
               <ToggleGroupItem value="trackpad">Trackpad</ToggleGroupItem>
               <ToggleGroupItem value="keyboard">Keyboard</ToggleGroupItem>
             </ToggleGroup>
+            <span className="hidden text-xs text-muted-foreground 2xl:inline">Kualitas</span>
+            <ToggleGroup
+              type="single"
+              value={prefs.quality}
+              onValueChange={(v) => v && setPrefs({ quality: v as Quality })}
+              aria-label="Kualitas gambar stream"
+              title="Kualitas lebih rendah = gambar lebih kecil, lebih lancar di koneksi lambat"
+            >
+              <ToggleGroupItem value="high">Tinggi</ToggleGroupItem>
+              <ToggleGroupItem value="medium">Sedang</ToggleGroupItem>
+              <ToggleGroupItem value="low">Hemat</ToggleGroupItem>
+            </ToggleGroup>
+            <Button variant="outline" aria-pressed={prefs.stats} title="FPS stream, ping, bandwidth dan CPU server di pojok layar" onClick={() => setPrefs({ stats: !prefs.stats })}>
+              Statistik
+            </Button>
             <Button variant="outline" aria-pressed={prefs.hotkeys} title="Tombol berlabel untuk kombinasi seperti Ctrl+V atau Alt+1, plus macro" onClick={() => setPrefs({ hotkeys: !prefs.hotkeys })}>
               Tombol pintas
             </Button>

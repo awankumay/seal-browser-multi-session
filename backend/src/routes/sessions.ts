@@ -1,11 +1,13 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { createSessionSchema, sessionIdSchema, updateSessionSchema, type ViewerTokenResponse } from '@seal-msb/shared';
+import { createSessionSchema, sessionIdSchema, updateSessionSchema, type StreamStats, type ViewerTokenResponse } from '@seal-msb/shared';
 import type { AppConfig } from '../config.js';
 import { HttpError, parseOrThrow } from '../errors.js';
 import type { SessionManager } from '../sessions/manager.js';
 import type { SessionLogRegistry } from '../sessions/sessionLogs.js';
+import type { CgroupCpu } from '../system/cgroupCpu.js';
 import type { ViewerTokenStore } from '../viewer/tokens.js';
+import type { VncProxy } from '../viewer/vncProxy.js';
 import { ROUTINES, runRoutine } from '../automation/routines.js';
 
 const idParams = z.object({ id: sessionIdSchema }).strict();
@@ -16,9 +18,9 @@ const routineParams = z.object({ id: sessionIdSchema, routine: z.string().regex(
 
 export function sessionRoutes(
   app: FastifyInstance,
-  deps: { config: AppConfig; manager: SessionManager; logs: SessionLogRegistry; tokens: ViewerTokenStore },
+  deps: { config: AppConfig; manager: SessionManager; logs: SessionLogRegistry; tokens: ViewerTokenStore; proxy: VncProxy; cgroupCpu: CgroupCpu },
 ): void {
-  const { config, manager, logs, tokens } = deps;
+  const { config, manager, logs, tokens, proxy, cgroupCpu } = deps;
   const id = (params: unknown) => parseOrThrow(idParams, params).id;
   const requireExists = (sid: string) => {
     if (!manager.has(sid)) throw new HttpError(404, 'NOT_FOUND', `Session ${sid} not found`);
@@ -67,6 +69,12 @@ export function sessionRoutes(
     if (!manager.vncSocketPath(sid)) throw new HttpError(409, 'VIEWER_UNAVAILABLE', 'Session is not running or its remote viewer is not available');
     const t = tokens.issue(sid, req.adminSession!.id);
     return { token: t.token, expiresAt: new Date(t.expiresAt).toISOString(), path: `/api/sessions/${encodeURIComponent(sid)}/vnc?token=${t.token}` };
+  });
+
+  app.get('/api/sessions/:id/stream-stats', { config: { rateLimit: false } }, async (req, reply) => {
+    const sid = requireExists(id(req.params));
+    const body: StreamStats = { viewer: proxy.viewerStats(sid, req.adminSession!.id), server: await cgroupCpu.read() };
+    return reply.header('cache-control', 'no-store').send(body);
   });
 
   app.get('/api/automation/routines', async () => ({
