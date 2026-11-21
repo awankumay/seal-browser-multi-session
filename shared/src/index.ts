@@ -254,6 +254,26 @@ export interface ViewerTokenResponse {
   path: string;
 }
 
+/** Live numbers for the viewer's stats overlay (GET /api/sessions/:id/stream-stats). */
+export interface StreamStats {
+  /** This login's open viewer connection to the session; null when none is open yet. */
+  viewer: {
+    /** WebSocket ping→pong round trip through the tunnel, including any queued stream data; null until the first pong. */
+    rttMs: number | null;
+    /** Stream data the backend sent to this viewer, averaged over the last ping interval. */
+    sentKbps: number;
+  } | null;
+  /** The seal-msb container (cgroup v2); fields are null when the cgroup files are not readable. */
+  server: {
+    /** CPU used by the whole container, in percent of one core (400 = four cores busy). */
+    cpuPercent: number | null;
+    /** CPU limit (`cpus:` in compose) in cores; null when unlimited. */
+    cpuLimitCores: number | null;
+    /** Share of scheduler periods in which the container hit its CPU limit and was paused. */
+    throttledPercent: number | null;
+  };
+}
+
 export interface AutomationRoutineInfo {
   name: string;
   description: string;

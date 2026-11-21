@@ -20,6 +20,7 @@ import { systemRoutes } from './routes/system.js';
 import { SessionError, SessionManager, type SessionErrorCode } from './sessions/manager.js';
 import { SessionLogRegistry } from './sessions/sessionLogs.js';
 import { SessionStore } from './sessions/store.js';
+import { CgroupCpu } from './system/cgroupCpu.js';
 import { ResourceMonitor } from './system/resourceMonitor.js';
 import { ViewerTokenStore } from './viewer/tokens.js';
 import { VncProxy } from './viewer/vncProxy.js';
@@ -147,8 +148,22 @@ export async function buildApp(deps: AppDeps): Promise<App> {
     void reply.code(status).header('cache-control', 'no-store').send(body);
   });
 
+  const proxy = new VncProxy(
+    manager,
+    tokens,
+    {
+      adminSessionFromRequest: (req) => adminSessionFromRaw(app, config, adminSessions, req),
+      originAllowed: (req) => {
+        const origin = req.headers.origin;
+        // Browsers always send Origin on WebSocket upgrades; require it.
+        return typeof origin === 'string' && originMatches(origin, req.headers.host);
+      },
+    },
+    logger,
+  );
+
   authRoutes(app, config, adminSessions);
-  sessionRoutes(app, { config, manager, logs, tokens });
+  sessionRoutes(app, { config, manager, logs, tokens, proxy, cgroupCpu: new CgroupCpu() });
   systemRoutes(app, { config, manager, monitor });
 
   const dist = config.paths.frontendDist;
@@ -175,19 +190,6 @@ export async function buildApp(deps: AppDeps): Promise<App> {
     if (dist) logger.warn({ dist }, 'FRONTEND_DIST has no index.html; dashboard will not be served');
   }
 
-  const proxy = new VncProxy(
-    manager,
-    tokens,
-    {
-      adminSessionFromRequest: (req) => adminSessionFromRaw(app, config, adminSessions, req),
-      originAllowed: (req) => {
-        const origin = req.headers.origin;
-        // Browsers always send Origin on WebSocket upgrades; require it.
-        return typeof origin === 'string' && originMatches(origin, req.headers.host);
-      },
-    },
-    logger,
-  );
   adminSessions.onDestroy((sid) => {
     proxy.closeAdmin(sid);
     tokens.revokeForAdmin(sid);

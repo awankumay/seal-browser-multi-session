@@ -146,6 +146,7 @@ describe('authentication', () => {
       ['POST', '/api/sessions/A/navigate'],
       ['GET', '/api/sessions/A/logs'],
       ['POST', '/api/sessions/A/viewer-token'],
+      ['GET', '/api/sessions/A/stream-stats'],
       ['GET', '/api/system/resources'],
       ['GET', '/api/settings'],
       ['GET', '/api/automation/routines'],
@@ -316,6 +317,15 @@ describe('session API', () => {
     const t = await call(ctx, 'POST', '/api/sessions/A/viewer-token');
     expect(t.statusCode).toBe(200);
     expect(t.json().path).toMatch(/^\/api\/sessions\/A\/vnc\?token=[\w-]{20,}$/);
+  });
+
+  it('reports stream stats with no viewer open', async () => {
+    const ctx = await setupLoggedIn();
+    await call(ctx, 'POST', '/api/sessions', { id: 'A' });
+    const r = await call(ctx, 'GET', '/api/sessions/A/stream-stats');
+    expect(r.statusCode).toBe(200);
+    expect(r.json()).toMatchObject({ viewer: null, server: expect.any(Object) });
+    expect((await call(ctx, 'GET', '/api/sessions/B/stream-stats')).statusCode).toBe(404);
   });
 
   it('accepts a bodyless JSON POST that a proxy forwards as chunked', async () => {

@@ -2,7 +2,7 @@ import net from 'node:net';
 import type { IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { SESSION_ID_PATTERN } from '@seal-msb/shared';
+import { SESSION_ID_PATTERN, type StreamStats } from '@seal-msb/shared';
 import type { Logger } from '../logger.js';
 import type { SessionManager } from '../sessions/manager.js';
 import type { ViewerTokenStore } from './tokens.js';
@@ -20,7 +20,14 @@ interface Connection {
   sock: net.Socket;
   sessionId: string;
   adminSessionId: string;
+  /** Bytes sent to the viewer since the connection opened. */
+  sent: number;
+  rttMs: number | null;
+  sentKbps: number;
 }
+
+/** How often each viewer is pinged; the round trip and throughput are refreshed at this rate. */
+const PING_MS = 2000;
 
 /**
  * Bridges an authenticated WebSocket (noVNC client) to the session's x11vnc
@@ -90,14 +97,45 @@ export class VncProxy {
     return [...this.connections].filter((c) => !sessionId || c.sessionId === sessionId).length;
   }
 
+  /** Round trip and throughput of this login's newest viewer connection to the session. */
+  viewerStats(sessionId: string, adminSessionId: string): StreamStats['viewer'] {
+    let found: Connection | null = null;
+    for (const c of this.connections) if (c.sessionId === sessionId && c.adminSessionId === adminSessionId) found = c;
+    return found ? { rttMs: found.rttMs, sentKbps: found.sentKbps } : null;
+  }
+
   private bridge(ws: WebSocket, sock: net.Socket, sessionId: string, adminSessionId: string): void {
-    const conn: Connection = { ws, sock, sessionId, adminSessionId };
+    const conn: Connection = { ws, sock, sessionId, adminSessionId, sent: 0, rttMs: null, sentKbps: 0 };
     this.connections.add(conn);
     this.logger.info({ sessionId }, 'viewer connected');
     let lastTouch = 0;
     sock.on('data', (data) => {
-      if (ws.readyState === ws.OPEN) ws.send(data);
+      if (ws.readyState !== ws.OPEN) return;
+      conn.sent += data.length;
+      ws.send(data);
     });
+    // A WebSocket ping is answered by the browser itself. It queues behind stream data
+    // already on its way, so the round trip is the delay the player actually sees.
+    let pingAt = 0;
+    let lastSent = 0;
+    let lastAt = Date.now();
+    ws.on('pong', () => {
+      if (pingAt) conn.rttMs = Date.now() - pingAt;
+      pingAt = 0;
+    });
+    const pinger = setInterval(() => {
+      const now = Date.now();
+      conn.sentKbps = Math.round(((conn.sent - lastSent) * 8) / (now - lastAt));
+      lastSent = conn.sent;
+      lastAt = now;
+      // an unanswered ping keeps its start time, so a stalled link shows a growing round trip
+      if (pingAt) conn.rttMs = now - pingAt;
+      else if (ws.readyState === ws.OPEN) {
+        pingAt = now;
+        ws.ping();
+      }
+    }, PING_MS);
+    pinger.unref();
     ws.on('message', (data: Buffer | ArrayBuffer | Buffer[]) => {
       const now = Date.now();
       if (now - lastTouch > 5000) {
@@ -107,6 +145,7 @@ export class VncProxy {
       sock.write(Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data as ArrayBuffer));
     });
     const cleanup = () => {
+      clearInterval(pinger);
       if (!this.connections.delete(conn)) return;
       sock.destroy();
       if (ws.readyState === ws.OPEN || ws.readyState === ws.CONNECTING) ws.close();

@@ -151,11 +151,13 @@ export interface GameMenuProps {
   onScale: () => void;
   pins?: { on: boolean; toggle: () => void };
   fullscreen: { supported: boolean; on: boolean; enter: () => void };
+  /** Stream statistics overlay and picture quality, shared with the viewer bar. */
+  stream?: { stats: boolean; toggleStats: () => void; quality: 'high' | 'medium' | 'low'; onQuality: (q: 'high' | 'medium' | 'low') => void };
   onExit: () => void;
 }
 
 /** Everything that the hidden viewer bar used to hold. On phones it opens as a bottom sheet. */
-export function GameMenu({ sessions, currentId, onSession, scale, onScale, pins, fullscreen, onExit }: GameMenuProps) {
+export function GameMenu({ sessions, currentId, onSession, scale, onScale, pins, fullscreen, stream, onExit }: GameMenuProps) {
   return (
     <div className="game-menu" role="menu" aria-label="Menu mode game">
       <h2 className="game-menu-title">Menu mode game</h2>
@@ -195,7 +197,30 @@ export function GameMenu({ sessions, currentId, onSession, scale, onScale, pins,
             Tombol pintas & macro
           </button>
         )}
+        {stream && (
+          <button type="button" className="game-btn" role="menuitemcheckbox" aria-checked={stream.stats} aria-pressed={stream.stats} onClick={stream.toggleStats}>
+            Statistik stream
+          </button>
+        )}
       </div>
+      {stream && (
+        <>
+          <div className="game-menu-label">Kualitas gambar</div>
+          <div className="game-menu-grid game-menu-grid-3">
+            {(
+              [
+                ['high', 'Tinggi'],
+                ['medium', 'Sedang'],
+                ['low', 'Hemat'],
+              ] as const
+            ).map(([q, label]) => (
+              <button key={q} type="button" className="game-btn" role="menuitemradio" aria-checked={stream.quality === q} aria-pressed={stream.quality === q} onClick={() => stream.onQuality(q)}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
       {IOS && !STANDALONE && (
         <p className="game-menu-tip">
           iPhone: Safari tidak punya layar penuh untuk halaman web. Ketuk <b>Bagikan</b>, lalu <b>Tambahkan ke Layar Utama</b>, dan buka dashboard dari ikon itu agar bar

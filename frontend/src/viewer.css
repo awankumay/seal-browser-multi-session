@@ -246,3 +246,11 @@ body.trackpad-on > canvas { display: none !important; }
 .game-backdrop { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, 0.6); display: flex; align-items: flex-end; justify-content: center; }
 .game-backdrop .game-pop { width: min(560px, 100%); max-height: 90dvh; overflow-y: auto; border-radius: 16px 16px 0 0; border-width: 1px 0 0; padding: 16px; padding-bottom: max(16px, env(safe-area-inset-bottom, 0px)); position: relative; }
 .game-sheet-close { position: absolute; top: 12px; right: 12px; }
+
+/* stream statistics overlay: top-left of the game, clicks pass through to the game */
+.stream-stats { position: absolute; top: 6px; left: 6px; z-index: 3; display: flex; flex-wrap: wrap; gap: 2px 10px; max-width: calc(100% - 12px); padding: 3px 8px; border-radius: 6px; background: rgba(10, 11, 13, 0.72); color: var(--x-text); font-family: var(--x-mono); font-size: 0.72rem; line-height: 1.5; pointer-events: none; }
+.stream-stats b { font-weight: 600; color: var(--x-ok); }
+.stream-stats .stats-warn b { color: var(--x-warn); }
+.stream-stats .stats-bad b { color: var(--x-danger); }
+.game-menu-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.game-menu-grid-3 .game-btn:last-child:nth-child(odd) { grid-column: auto; }
