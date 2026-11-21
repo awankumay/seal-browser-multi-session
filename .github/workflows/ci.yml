@@ -24,6 +24,15 @@ jobs:
       - run: npm ci
       - name: Playwright Chromium
         run: npx playwright install --with-deps chromium
+      # Ubuntu 24.04 blocks unprivileged user namespaces, so Chromium's sandbox
+      # fails without an AppArmor profile. Install the same profile setup.sh
+      # ships (deploy/apparmor), pointed at the runner's Playwright cache.
+      - name: AppArmor profile for Playwright Chromium (deploy/apparmor)
+        run: |
+          sed "s#/opt/seal-msb/ms-playwright#$HOME/.cache/ms-playwright#" deploy/apparmor/seal-msb-chromium \
+            | sudo tee /etc/apparmor.d/seal-msb-chromium >/dev/null
+          sudo apparmor_parser -r /etc/apparmor.d/seal-msb-chromium
+          ls -d "$HOME"/.cache/ms-playwright/chromium-*/chrome-linux*/chrome
       - run: npm run lint
       - run: shellcheck -x -S warning scripts/*.sh scripts/lib/common.sh
       - run: npm run typecheck
