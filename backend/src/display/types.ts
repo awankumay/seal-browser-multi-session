@@ -4,6 +4,8 @@ export interface DisplayStartOptions {
   width: number;
   height: number;
   depth: number;
+  /** Cap on frames per second sent to viewers (package setting); absent = x11vnc default. */
+  fps?: number;
   /** Private per-session runtime directory (mode 0700). */
   runtimeDir: string;
   timeoutMs: number;

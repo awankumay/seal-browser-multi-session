@@ -85,6 +85,22 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX audit_log_at ON audit_log(at DESC);
   `,
+  // 2: package slots (docs/saas/infra-capacity.md §7). Plans themselves come from configuration.
+  `
+  CREATE TABLE slots (
+    id uuid PRIMARY KEY,
+    tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    plan_id text NOT NULL,
+    status text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'revoked')),
+    trial boolean NOT NULL DEFAULT false,
+    starts_at timestamptz NOT NULL DEFAULT now(),
+    expires_at timestamptz NOT NULL,
+    session_id text UNIQUE,
+    created_by text,
+    created_at timestamptz NOT NULL DEFAULT now()
+  );
+  CREATE INDEX slots_tenant ON slots(tenant_id)
+  `,
 ];
 
 export async function migrate(db: Db): Promise<number> {

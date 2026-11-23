@@ -10,6 +10,8 @@ import { ViewerPage } from './pages/ViewerPage';
 import { SystemPage } from './pages/SystemPage';
 import { AcceptInvitePage, ForgotPasswordPage, RegisterPage, ResetPasswordPage, VerifyEmailPage } from './pages/AccountPages';
 import { AdminApp } from './pages/AdminPage';
+import { PlansPage } from './pages/PlansPage';
+import { DeployModeContext } from './deployMode';
 import type { DeployMode } from '@seal-msb/shared';
 
 const PUBLIC_PAGES: Record<string, () => ReactElement> = {
@@ -73,20 +75,28 @@ export function App() {
   if (session) sessionId = session.id;
 
   // The viewer is full-screen without the dashboard chrome to maximise space on phones.
-  if (viewerId) return <ViewerPage key={viewerId} id={viewerId} />;
+  if (viewerId)
+    return (
+      <DeployModeContext.Provider value={mode}>
+        <ViewerPage key={viewerId} id={viewerId} />
+      </DeployModeContext.Provider>
+    );
 
   let page;
   if (sessionId) page = <SessionPage key={sessionId} id={sessionId} />;
   // Settings became the Konfigurasi tab of Sistem; the old address still works.
   else if (mode === 'saas' && (path === '/system' || path === '/settings')) page = <ErrorAlert error="Halaman Sistem hanya untuk operator server." />;
+  else if (mode === 'saas' && path === '/plans') page = <PlansPage />;
   else if (path === '/settings') page = <SystemPage key="config" initialTab="config" />;
   else if (path === '/system') page = <SystemPage key="status" />;
   else if (path === '/' || path === '/login') page = <DashboardPage />;
   else page = <ErrorAlert error="Halaman tidak ditemukan." />;
 
   return (
-    <Layout username={user} onLoggedOut={() => setUser(null)} showSystem={mode === 'single'}>
-      {page}
-    </Layout>
+    <DeployModeContext.Provider value={mode}>
+      <Layout username={user} onLoggedOut={() => setUser(null)} showSystem={mode === 'single'} showPlans={mode === 'saas'}>
+        {page}
+      </Layout>
+    </DeployModeContext.Provider>
   );
 }
