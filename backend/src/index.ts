@@ -37,7 +37,10 @@ async function main(): Promise<void> {
   }
 
   const pods = config.sessionRuntime === 'container' ? new ContainerSessionDriver(config.container, config) : null;
-  if (pods) logger.info({ image: config.container.image, network: config.container.network }, 'sessions run in containers (SESSION_RUNTIME=container)');
+  if (pods) logger.info({ image: config.container.image, network: config.container.network, egressProxy: config.container.egressProxy ?? null }, 'sessions run in containers (SESSION_RUNTIME=container)');
+  if (pods && config.mode === 'saas' && !config.container.egressProxy) {
+    logger.warn('SESSION_EGRESS_PROXY is not set: session pods can reach any address their network allows (see deploy/egress)');
+  }
   const instance = await buildApp({
     config,
     logger,

@@ -21,6 +21,7 @@ import type {
   DisplayHandle,
   DisplayStartOptions,
 } from "../display/types.js";
+import { ProfileVault } from "./profileVault.js";
 import { ManagedProcess, waitForSpawn } from "../util/managedProcess.js";
 import { pathExists } from "../util/fsx.js";
 import { safeUrl } from "../util/redact.js";
@@ -135,6 +136,7 @@ export function podChromiumArgs(
     BrowserLaunchOptions,
     "width" | "height" | "webglMode" | "startUrl"
   >,
+  egressProxy?: string,
 ): string[] {
   const args = buildChromiumArgs(browser, opts);
   args.push(
@@ -143,9 +145,20 @@ export function podChromiumArgs(
     "--disable-backgrounding-occluded-windows",
   );
   args.push(`--user-data-dir=${POD_PROFILE}`);
+  // The profile may live on a tmpfs (encrypted profiles): keep the HTTP cache bounded.
+  args.push("--disk-cache-size=104857600");
   // Chromium's own sandbox needs user namespaces, which the default seccomp profile and
   // no-new-privileges refuse; the pod (no capabilities, own namespaces) takes its place.
   args.push("--no-sandbox");
+  if (egressProxy) {
+    // The pod network has no route out: everything goes through the allowlist proxy.
+    // Chromium sends host names to the proxy, so no DNS is needed inside the pod.
+    args.push(
+      `--proxy-server=${egressProxy}`,
+      "--proxy-bypass-list=<-loopback>",
+      "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+    );
+  }
   args.push(opts.startUrl);
   return args;
 }
@@ -158,6 +171,10 @@ interface Pending {
   ready: boolean;
   stopping: boolean;
   stopped: Promise<void> | null;
+  /** Plaintext profile of this run (runtime dir, tmpfs) when profiles are encrypted. */
+  workDir: string | null;
+  sessionDir: string | null;
+  sealTimer: NodeJS.Timeout | null;
 }
 
 /**
@@ -170,6 +187,7 @@ interface Pending {
  */
 export class ContainerSessionDriver {
   private readonly pods = new Map<string, Pending>();
+  private readonly vault: ProfileVault | null;
   readonly display: DisplayDriver;
   readonly browser: BrowserDriver;
 
@@ -179,6 +197,7 @@ export class ContainerSessionDriver {
     private readonly run: (args: string[]) => Promise<string> = async (args) =>
       (await execFileAsync(cfg.cli, args, { timeout: 30_000 })).stdout,
   ) {
+    this.vault = cfg.profileKey ? new ProfileVault(cfg.profileKey) : null;
     this.display = { start: (o, e) => this.prepare(o, e) };
     this.browser = { launch: (o, e) => this.launch(o, e) };
   }
@@ -214,6 +233,9 @@ export class ContainerSessionDriver {
       ready: false,
       stopping: false,
       stopped: null,
+      workDir: null,
+      sessionDir: null,
+      sealTimer: null,
     };
     this.pods.set(opts.sessionId, pod);
     return {
@@ -244,11 +266,19 @@ export class ContainerSessionDriver {
       );
 
     const { uid, gid } = this.user();
-    await fs.mkdir(opts.profileDir, { recursive: true, mode: 0o700 });
-    await clearStaleProfileLock(opts.profileDir, events);
-    await clearRestorableTabs(opts.profileDir);
+    let profileDir = opts.profileDir;
+    if (this.vault) {
+      // Only the sealed file is on disk; the plaintext profile lives in the runtime dir.
+      pod.sessionDir = path.dirname(opts.profileDir);
+      pod.workDir = path.join(pod.opts.runtimeDir, "profile");
+      await this.vault.open(pod.sessionDir, opts.profileDir, pod.workDir);
+      profileDir = pod.workDir;
+    }
+    await fs.mkdir(profileDir, { recursive: true, mode: 0o700 });
+    await clearStaleProfileLock(profileDir, events);
+    await clearRestorableTabs(profileDir);
     if ((process.getuid?.() ?? -1) === 0) {
-      await chownTree(opts.profileDir, uid, gid);
+      await chownTree(profileDir, uid, gid);
       await fs.chown(pod.opts.runtimeDir, uid, gid);
     }
 
@@ -256,7 +286,7 @@ export class ContainerSessionDriver {
     const gpuGroup = spec?.render === "gpu" ? await renderGroup() : undefined;
     const args = buildRunArgs(this.cfg, {
       sessionId: opts.sessionId,
-      profileDir: path.resolve(opts.profileDir),
+      profileDir: path.resolve(profileDir),
       runtimeDir: path.resolve(pod.opts.runtimeDir),
       width: opts.width,
       height: opts.height,
@@ -265,7 +295,11 @@ export class ContainerSessionDriver {
       spec,
       user: `${uid}:${gid}`,
       ...(gpuGroup !== undefined ? { gpuGroup } : {}),
-      chromiumArgs: podChromiumArgs(this.appConfig.browser, opts),
+      chromiumArgs: podChromiumArgs(
+        this.appConfig.browser,
+        opts,
+        this.cfg.egressProxy,
+      ),
     });
 
     const proc = new ManagedProcess(
@@ -299,6 +333,17 @@ export class ContainerSessionDriver {
     ])
       .then((out) => Number(out.trim()) || null)
       .catch(() => null);
+
+    if (this.vault && this.cfg.sealIntervalMs > 0) {
+      // A periodic sealed copy limits what a backend crash or power loss can lose.
+      pod.sealTimer = setInterval(() => {
+        if (pod.workDir && pod.sessionDir && !pod.stopping)
+          void this.vault!.seal(pod.sessionDir, pod.workDir).catch((err: Error) =>
+            events.onLog("warn", `Periodic profile seal failed: ${err.message}`),
+          );
+      }, this.cfg.sealIntervalMs);
+      pod.sealTimer.unref();
+    }
 
     void proc.exited.then(({ code }) => {
       pod.ready = false;
@@ -345,6 +390,7 @@ export class ContainerSessionDriver {
   ): Promise<void> {
     pod.stopping = true;
     pod.ready = false;
+    if (pod.sealTimer) clearInterval(pod.sealTimer);
     const name = containerName(sessionId);
     if (pod.proc?.running) {
       await this.run([
@@ -358,6 +404,15 @@ export class ContainerSessionDriver {
     await this.run(["rm", "-f", name]).catch(() => undefined);
     if (pod.proc?.running) await pod.proc.stop(1000);
     await fs.rm(path.join(pod.opts.runtimeDir, "vnc.sock"), { force: true });
+    if (this.vault && pod.workDir && pod.sessionDir) {
+      try {
+        await this.vault.seal(pod.sessionDir, pod.workDir);
+        await fs.rm(pod.workDir, { recursive: true, force: true });
+      } catch (err) {
+        // Keep the plaintext copy: the next start seals it before anything else.
+        pod.events.onLog("error", `Profile could not be sealed: ${(err as Error).message}`);
+      }
+    }
     if (this.pods.get(sessionId) === pod) this.pods.delete(sessionId);
   }
 }

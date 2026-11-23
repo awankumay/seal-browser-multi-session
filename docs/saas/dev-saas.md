@@ -51,6 +51,21 @@ Isi pod hanya Xvfb, xfwm4, x11vnc, dan Chromium; tidak ada kode backend atau rah
 
 Di mode ini Chromium selalu mode Manual (tanpa kanal otomasi), dan hanya Chromium. `SESSION_CGROUP_ROOT` diabaikan karena batas datang dari container engine.
 
+### Akses keluar hanya ke domain game (`deploy/egress`)
+Pod ditaruh di network `--internal` (tanpa rute ke internet, host, atau LAN). Satu-satunya jalan keluar adalah container `msb-egress`, proxy yang hanya mengizinkan domain di `EGRESS_ALLOW` (dan subdomainnya), port 443/80, dan menolak nama yang mengarah ke IP privat, loopback, link-local, atau metadata cloud. IP langsung selalu ditolak. Log proxy hanya mencatat host yang ditolak, tanpa path.
+
+```
+docker build -f deploy/egress/Dockerfile -t seal-msb-egress .
+EGRESS_ALLOW=game.example.com,challenges.cloudflare.com sh deploy/egress/setup-network.sh
+# lalu di env backend:
+SESSION_CONTAINER_NETWORK=msb-sessions
+SESSION_EGRESS_PROXY=http://msb-egress:3128
+```
+Domain tambahan yang dibutuhkan game (CDN, login, Cloudflare challenge) terlihat di `docker logs msb-egress` sebagai `deny`; tambahkan ke `EGRESS_ALLOW` lalu jalankan ulang skrip. Pod di network yang sama masih bisa saling menyapa di level IP, tetapi tidak ada yang mendengarkan port di pod (X dan VNC hanya socket unix).
+
+### Profil terenkripsi (`PROFILE_MASTER_KEY`)
+Set `PROFILE_MASTER_KEY` (32 byte, `openssl rand -hex 32`) atau `PROFILE_MASTER_KEY_FILE`. Profil di disk lalu hanya berupa `sessions/<id>/profile.sealed`: tar profil dienkripsi AES-256-GCM dengan kunci acak per profil, dan kunci itu dibungkus kunci master. Saat sesi berjalan, profil terbuka di folder runtime, jadi `RUNTIME_DIR` harus di tmpfs (misalnya `/run/seal-msb`) supaya plaintext hanya ada di RAM. Profil disegel saat stop dan tiap `PROFILE_SEAL_INTERVAL_MINUTES` (default 10). Cache Chromium tidak ikut disegel. Profil lama yang masih plaintext dienkripsi dan dihapus pada start berikutnya. Kunci master hilang = semua profil tidak bisa dibuka (simpan cadangannya di tempat aman). KMS/Vault dan kunci per tenant belum: kunci master saat ini satu per node.
+
 ## Yang dijamin dan diuji (`backend/test/unit/saas.test.ts`, `tenantIsolation.test.ts`)
 - Password pelanggan: HMAC dengan `PASSWORD_PEPPER`, lalu argon2id. Token e-mail disimpan sebagai hash SHA-256, sekali pakai, berbatas waktu.
 - Registrasi, login, dan lupa password menjawab sama untuk e-mail yang ada maupun tidak.
@@ -63,7 +78,7 @@ Di mode ini Chromium selalu mode Manual (tanpa kanal otomasi), dan hanya Chromiu
 - MFA (TOTP/Passkey), batas percobaan login per akun, cek password bocor (HIBP).
 - Login disimpan di memori (Redis belum); restart = semua logout.
 - ID sesi masih global (1.4); RLS PostgreSQL (1.16) belum karena sesi masih di `sessions.json`.
-- Sisa Tahap 2: UID per tenant (pod semua tenant masih memakai UID yang sama), egress allowlist proxy, enkripsi profil + KMS, sandbox Chromium di dalam pod (seccomp khusus), node-agent untuk banyak server.
+- Sisa Tahap 2: UID per tenant (pod semua tenant masih memakai UID yang sama), KMS/Vault untuk kunci master, sandbox Chromium di dalam pod (seccomp khusus), node-agent untuk banyak server.
 - Owner belum bisa mengundang anggota tenant sendiri (saat ini lewat Super Admin).
 - Pembayaran (Midtrans/Xendit) untuk membeli slot sendiri: Tahap 4.5. Saat ini slot diberikan Super Admin.
 - Multi-node (pool node high/medium/low): Tahap 5.1; sekarang semua paket berjalan di satu server.
