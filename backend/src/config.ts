@@ -79,6 +79,18 @@ const envSchema = z.object({
 
   VIEWER_TOKEN_TTL_SECONDS: int(60, 10, 3600),
 
+  /** "single": one administrator (self-hosted, default). "saas": customer accounts in PostgreSQL; ADMIN_* becomes the Super Admin. */
+  DEPLOY_MODE: z.enum(['single', 'saas']).default('single'),
+  DATABASE_URL: optionalString,
+  /** Public address of the dashboard, used in e-mailed links (https://msb.example.com). */
+  PUBLIC_URL: optionalString,
+  /** smtp(s)://user:pass@host:port; without it, links are written to the server log (development only). */
+  SMTP_URL: optionalString,
+  MAIL_FROM: z.string().default('Seal MSB <no-reply@localhost>'),
+  /** Secret mixed into every customer password hash (HMAC before argon2id); keep it outside the database. */
+  PASSWORD_PEPPER: optionalString,
+  ARGON2_MEMORY_KIB: int(65536, 1024, 1048576),
+
   AUTOMATION_ENABLED: bool(false),
   AUTOMATION_ALLOWED_ROUTINES: optionalString,
 });
@@ -133,6 +145,15 @@ export interface AppConfig {
   resources: { sampleIntervalMs: number; memoryWarnPercent: number; cpuWarnPercent: number; autoStopOnMemoryPercent: number | null };
   viewer: { tokenTtlMs: number };
   automation: { enabled: boolean; allowedRoutines: string[] };
+  mode: 'single' | 'saas';
+  saas: {
+    databaseUrl: string | null;
+    publicUrl: string;
+    smtpUrl: string | null;
+    mailFrom: string;
+    pepper: string;
+    argon2MemoryKib: number;
+  };
 }
 
 export class ConfigError extends Error {
@@ -177,6 +198,19 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, version = '0.1.
   if (e.DISPLAY_BASE + HARD_MAX_SESSIONS > 65535) issues.push('DISPLAY_BASE too large');
 
   const automationRoutines = splitList(e.AUTOMATION_ALLOWED_ROUTINES);
+  if (e.DEPLOY_MODE === 'saas') {
+    if (!e.DATABASE_URL) issues.push('DATABASE_URL is required when DEPLOY_MODE=saas');
+    if (!e.PUBLIC_URL) issues.push('PUBLIC_URL is required when DEPLOY_MODE=saas (used in e-mailed links)');
+    if (!e.PASSWORD_PEPPER || e.PASSWORD_PEPPER.length < 32) issues.push('PASSWORD_PEPPER (at least 32 characters, `openssl rand -hex 32`) is required when DEPLOY_MODE=saas');
+    if (e.NODE_ENV === 'production' && !e.SMTP_URL) issues.push('SMTP_URL is required in production when DEPLOY_MODE=saas');
+  }
+  if (e.PUBLIC_URL) {
+    try {
+      new URL(e.PUBLIC_URL);
+    } catch {
+      issues.push('PUBLIC_URL is not a valid URL');
+    }
+  }
   if (issues.length) throw new ConfigError(issues);
 
   let trustProxy: boolean | string = e.TRUST_PROXY;
@@ -253,6 +287,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, version = '0.1.
     },
     viewer: { tokenTtlMs: e.VIEWER_TOKEN_TTL_SECONDS * 1000 },
     automation: { enabled: e.AUTOMATION_ENABLED, allowedRoutines: automationRoutines },
+    mode: e.DEPLOY_MODE,
+    saas: {
+      databaseUrl: e.DATABASE_URL ?? null,
+      publicUrl: (e.PUBLIC_URL ?? `http://localhost:${e.PORT}`).replace(/\/+$/, ''),
+      smtpUrl: e.SMTP_URL ?? null,
+      mailFrom: e.MAIL_FROM,
+      pepper: e.PASSWORD_PEPPER ?? '',
+      argon2MemoryKib: e.ARGON2_MEMORY_KIB,
+    },
   };
 }
 

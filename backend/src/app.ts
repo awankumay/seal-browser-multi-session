@@ -16,6 +16,13 @@ import type { BrowserDriver } from './browser/types.js';
 import type { DisplayDriver } from './display/types.js';
 import { HttpError } from './errors.js';
 import { authRoutes } from './routes/auth.js';
+import { accountRoutes } from './routes/accounts.js';
+import { adminRoutes } from './routes/admin.js';
+import { AccountError, AccountService } from './accounts/accounts.js';
+import { PasswordHasher } from './accounts/passwordHash.js';
+import { connectPostgres, migrate, type Db } from './db/db.js';
+import { logMailer, smtpMailer, type Mailer } from './mail/mailer.js';
+import type { SuperAdminPrincipal } from './auth/plugin.js';
 import { sessionRoutes } from './routes/sessions.js';
 import { systemRoutes } from './routes/system.js';
 import { SessionError, SessionManager, type SessionErrorCode } from './sessions/manager.js';
@@ -44,7 +51,13 @@ export interface AppDeps {
   browsers?: BrowserRegistry;
   /** Disable the periodic sampler in unit tests. */
   startMonitor?: boolean;
+  /** SaaS mode: database (tests pass PGlite); default connects to DATABASE_URL. */
+  db?: Db;
+  /** SaaS mode: outgoing mail (tests capture it). */
+  mailer?: Mailer;
 }
+
+const ACCOUNT_ERROR_STATUS: Record<AccountError['code'], number> = { INVALID_TOKEN: 400, EMAIL_TAKEN: 409, NOT_FOUND: 404, INVALID: 400 };
 
 export interface RoutePolicy {
   method: string;
@@ -79,6 +92,19 @@ export async function buildApp(deps: AppDeps): Promise<App> {
   const monitor = new ResourceMonitor(config, manager, logger);
   const adminSessions = new AdminSessionStore(config.auth.sessionTtlMs);
   const tokens = new ViewerTokenStore(config.viewer.tokenTtlMs);
+
+  // SaaS mode: customer accounts live in PostgreSQL; the env admin becomes the Super Admin.
+  let db: Db | null = null;
+  let accounts: AccountService | null = null;
+  let superAdmins: AdminSessionStore<SuperAdminPrincipal> | undefined;
+  if (config.mode === 'saas') {
+    db = deps.db ?? connectPostgres(config.saas.databaseUrl!);
+    const applied = await migrate(db);
+    if (applied) logger.info({ applied }, 'database migrations applied');
+    const mailer = deps.mailer ?? (config.saas.smtpUrl ? smtpMailer(config.saas.smtpUrl, config.saas.mailFrom) : logMailer(logger));
+    accounts = new AccountService({ db, hasher: new PasswordHasher(config.saas.pepper, config.saas.argon2MemoryKib), mailer, publicUrl: config.saas.publicUrl, logger });
+    superAdmins = new AdminSessionStore<SuperAdminPrincipal>(config.auth.sessionTtlMs);
+  }
 
   const app = Fastify({
     loggerInstance: logger as unknown as FastifyBaseLogger,
@@ -130,7 +156,7 @@ export async function buildApp(deps: AppDeps): Promise<App> {
     if (!r.url.startsWith('/api/')) return;
     for (const method of Array.isArray(r.method) ? r.method : [r.method]) routes.push({ method, url: r.url, policy: r.config?.policy as Action });
   });
-  registerAuth(app, config, adminSessions, { sessionTenant: (id) => manager.tenantOf(id) });
+  registerAuth(app, config, adminSessions, { sessionTenant: (id) => manager.tenantOf(id), superAdmins });
 
   // Audit log: every state-changing call and every failure; routine polling only at debug.
   app.addHook('onResponse', async (req, reply) => {
@@ -146,6 +172,9 @@ export async function buildApp(deps: AppDeps): Promise<App> {
     if (err instanceof HttpError) {
       status = err.statusCode;
       body = { error: err.code, message: err.message, details: err.details };
+    } else if (err instanceof AccountError) {
+      status = ACCOUNT_ERROR_STATUS[err.code];
+      body = { error: err.code, message: err.message };
     } else if (err instanceof SessionError) {
       status = SESSION_ERROR_STATUS[err.code];
       body = { error: err.code, message: err.message };
@@ -185,7 +214,11 @@ export async function buildApp(deps: AppDeps): Promise<App> {
     logger,
   );
 
-  authRoutes(app, config, adminSessions);
+  authRoutes(app, config, adminSessions, accounts);
+  if (accounts && superAdmins) {
+    accountRoutes(app, config, accounts, adminSessions);
+    adminRoutes(app, { config, accounts, superAdmins, logins: adminSessions, manager });
+  }
   sessionRoutes(app, { config, manager, logs, tokens, proxy, cgroupCpu: new CgroupCpu() });
   systemRoutes(app, { config, manager, monitor });
 
@@ -249,6 +282,7 @@ export async function buildApp(deps: AppDeps): Promise<App> {
       await manager.shutdown();
       await app.close();
       await logs.close();
+      if (db && !deps.db) await db.close();
     },
   };
 }

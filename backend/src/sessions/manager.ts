@@ -101,6 +101,14 @@ export class SessionManager extends EventEmitter {
       .map((r) => this.toInfo(r));
   }
 
+  /** Sessions created by one user (used to stop them when the user is suspended). */
+  idsOwnedBy(userId: string): string[] {
+    return this.deps.store
+      .list()
+      .filter((r) => r.ownerUserId === userId)
+      .map((r) => r.id);
+  }
+
   /** Owning tenant of a session, or null when it does not exist. */
   tenantOf(id: string): string | null {
     const r = this.deps.store.get(id);

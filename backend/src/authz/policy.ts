@@ -38,6 +38,11 @@ export const ACTIONS = [
   'automation.read',
   'system.read',
   'system.manage',
+  /** Super Admin realm (/api/admin/*): a separate login that never reaches customer sessions. */
+  'admin.self',
+  'admin.users.read',
+  'admin.users.write',
+  'admin.logs.read',
 ] as const;
 export type Action = (typeof ACTIONS)[number];
 
@@ -60,6 +65,9 @@ const ROLE_ACTIONS: Record<Role, ReadonlySet<Action>> = {
 
 const OPERATOR_ACTIONS: ReadonlySet<Action> = new Set(['system.read', 'system.manage']);
 
+/** Super Admin permissions. Deliberately no session.* action: see docs/saas/plan-saas.md §4A. */
+export const ADMIN_ACTIONS: ReadonlySet<Action> = new Set(['admin.self', 'admin.users.read', 'admin.users.write', 'admin.logs.read']);
+
 export function isAction(value: unknown): value is Action {
   return typeof value === 'string' && (ACTIONS as readonly string[]).includes(value);
 }
@@ -68,6 +76,7 @@ export function isAction(value: unknown): value is Action {
 export function authorize(p: Principal | null, action: Action): boolean {
   if (action === 'public') return true;
   if (!p) return false;
+  if (ADMIN_ACTIONS.has(action)) return false; // customer logins never get admin actions
   if (OPERATOR_ACTIONS.has(action)) return p.operator;
   return ROLE_ACTIONS[p.role].has(action);
 }
@@ -86,6 +95,9 @@ export function assertRoutePolicy(method: string, url: string, policy: unknown):
   if (!url.startsWith('/api/')) return;
   const where = `${method} ${url}`;
   if (!isAction(policy)) throw new Error(`Route ${where} has no valid authorization policy (config.policy)`);
+  const adminRoute = url.startsWith('/api/admin/');
+  if (adminRoute && policy !== 'public' && !ADMIN_ACTIONS.has(policy)) throw new Error(`Route ${where} is in the Super Admin realm but uses customer action ${policy}`);
+  if (!adminRoute && ADMIN_ACTIONS.has(policy)) throw new Error(`Route ${where} uses admin action ${policy} outside /api/admin/`);
   const scoped = url.startsWith('/api/sessions/:id');
   if (RESOURCE_ACTIONS.has(policy) && !scoped) throw new Error(`Route ${where} uses resource action ${policy} but has no /api/sessions/:id parameter`);
   if (scoped && !RESOURCE_ACTIONS.has(policy)) throw new Error(`Route ${where} targets one session but its policy ${policy} skips the ownership check`);
