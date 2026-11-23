@@ -3,6 +3,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { readFileSync } from 'node:fs';
 import { BROWSER_KINDS, BROWSER_MODES, PLAN_TIERS, type BrowserKind, type BrowserMode, type Plan } from '@seal-msb/shared';
+import { parseMasterKey } from './runtime/profileVault.js';
 
 const bool = (def: boolean) =>
   z
@@ -74,6 +75,10 @@ const envSchema = z.object({
     .refine((v) => v !== 'host', 'SESSION_CONTAINER_NETWORK=host would put every session in the host network namespace')
     .default('bridge'),
   SESSION_CONTAINER_OCI_RUNTIME: optionalString,
+  PROFILE_MASTER_KEY: optionalString,
+  PROFILE_MASTER_KEY_FILE: optionalString,
+  PROFILE_SEAL_INTERVAL_MINUTES: int(10, 0, 24 * 60),
+  SESSION_EGRESS_PROXY: optionalString.refine((v) => v === undefined || /^http:\/\/[A-Za-z0-9_.-]+:\d{1,5}$/.test(v), 'SESSION_EGRESS_PROXY must look like http://msb-egress:3128'),
   SESSION_CONTAINER_SECCOMP: optionalString,
   SESSION_CONTAINER_USER: z.string().regex(/^(\d+(:\d+)?)?$/, 'SESSION_CONTAINER_USER must be uid or uid:gid').default(''),
 
@@ -182,6 +187,11 @@ export interface AppConfig {
     image: string;
     network: string;
     ociRuntime: string | undefined;
+    /** Master key that wraps per-profile data keys (PROFILE_MASTER_KEY[_FILE]); null = profiles stored in plaintext. */
+    profileKey: Buffer | null;
+    sealIntervalMs: number;
+    /** Allowlist proxy (deploy/egress) that is the pods' only way out; unset = pods use their network directly. */
+    egressProxy: string | undefined;
     seccompProfile: string | undefined;
     user: string;
   };
@@ -380,6 +390,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, version = '0.1.
       image: e.SESSION_IMAGE,
       network: e.SESSION_CONTAINER_NETWORK,
       ociRuntime: e.SESSION_CONTAINER_OCI_RUNTIME,
+      egressProxy: e.SESSION_EGRESS_PROXY,
+      profileKey: loadProfileKey(e.PROFILE_MASTER_KEY, e.PROFILE_MASTER_KEY_FILE),
+      sealIntervalMs: e.PROFILE_SEAL_INTERVAL_MINUTES * 60_000,
       seccompProfile: e.SESSION_CONTAINER_SECCOMP,
       user: e.SESSION_CONTAINER_USER,
     },
@@ -420,6 +433,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, version = '0.1.
       cgroupRoot: e.SESSION_CGROUP_ROOT ? path.resolve(e.SESSION_CGROUP_ROOT) : null,
     },
   };
+}
+
+function loadProfileKey(value: string | undefined, file: string | undefined): Buffer | null {
+  if (value && file) throw new Error('Set PROFILE_MASTER_KEY or PROFILE_MASTER_KEY_FILE, not both');
+  const raw = file ? readFileSync(file, 'utf8') : value;
+  return raw ? parseMasterKey(raw) : null;
 }
 
 export function isAllowedStartUrl(config: AppConfig, url: string): boolean {
