@@ -148,21 +148,15 @@ export interface GameMenuProps {
   sessions: SessionInfo[];
   currentId: string;
   onSession: (id: string) => void;
-  scale: boolean;
-  onScale: () => void;
-  pins?: { on: boolean; toggle: () => void };
-  fullscreen: { supported: boolean; on: boolean; enter: () => void };
-  /** Phones: switch to landscape (or back) without the phone's auto-rotate. */
-  orientation?: { landscape: boolean; toggle: () => void };
-  /** Stream statistics overlay and picture quality, shared with the viewer bar. */
-  stream?: { stats: boolean; toggleStats: () => void; quality: 'high' | 'medium' | 'low'; onQuality: (q: 'high' | 'medium' | 'low') => void };
+  /** The shared viewer settings list (ViewerSettings). */
+  children: ReactNode;
   onExit: () => void;
 }
 
 /** Everything that the hidden viewer bar used to hold. On phones it opens as a bottom sheet. */
-export function GameMenu({ sessions, currentId, onSession, scale, onScale, pins, fullscreen, orientation, stream, onExit }: GameMenuProps) {
+export function GameMenu({ sessions, currentId, onSession, children, onExit }: GameMenuProps) {
   return (
-    <div className="game-menu" role="menu" aria-label="Menu mode game">
+    <div className="game-menu" aria-label="Menu mode game">
       <h2 className="game-menu-title">Menu mode game</h2>
       <div className="game-menu-label">Pindah sesi</div>
       <div className="game-menu-sessions">
@@ -172,8 +166,7 @@ export function GameMenu({ sessions, currentId, onSession, scale, onScale, pins,
             <button
               key={s.id}
               type="button"
-              role="menuitemradio"
-              aria-checked={current}
+              aria-current={current ? 'page' : undefined}
               className="game-menu-session"
               disabled={s.state !== 'RUNNING' && !current}
               title={s.state === 'RUNNING' ? s.label : `${s.label}: ${s.state === 'STARTING' ? 'memulai' : 'tidak berjalan'}`}
@@ -186,56 +179,14 @@ export function GameMenu({ sessions, currentId, onSession, scale, onScale, pins,
           );
         })}
       </div>
-      <div className="game-menu-grid">
-        <button type="button" className="game-btn" role="menuitem" onClick={onScale}>
-          {scale ? 'Ukuran asli 1:1' : 'Pas layar'}
-        </button>
-        {fullscreen.supported && !fullscreen.on && (
-          <button type="button" className="game-btn" role="menuitem" onClick={fullscreen.enter}>
-            Layar penuh
-          </button>
-        )}
-        {orientation && (
-          <button type="button" className="game-btn" role="menuitem" onClick={orientation.toggle}>
-            {orientation.landscape ? 'Kembali ke portrait' : 'Putar ke landscape'}
-          </button>
-        )}
-        {pins && (
-          <button type="button" className="game-btn" role="menuitemcheckbox" aria-checked={pins.on} aria-pressed={pins.on} onClick={pins.toggle}>
-            Tombol pintas & macro
-          </button>
-        )}
-        {stream && (
-          <button type="button" className="game-btn" role="menuitemcheckbox" aria-checked={stream.stats} aria-pressed={stream.stats} onClick={stream.toggleStats}>
-            Statistik stream
-          </button>
-        )}
-      </div>
-      {stream && (
-        <>
-          <div className="game-menu-label">Kualitas gambar</div>
-          <div className="game-menu-grid game-menu-grid-3">
-            {(
-              [
-                ['high', 'Tinggi'],
-                ['medium', 'Sedang'],
-                ['low', 'Hemat'],
-              ] as const
-            ).map(([q, label]) => (
-              <button key={q} type="button" className="game-btn" role="menuitemradio" aria-checked={stream.quality === q} aria-pressed={stream.quality === q} onClick={() => stream.onQuality(q)}>
-                {label}
-              </button>
-            ))}
-          </div>
-        </>
-      )}
+      {children}
       {IOS && !STANDALONE && (
         <p className="game-menu-tip">
           iPhone: Safari tidak punya layar penuh untuk halaman web. Ketuk <b>Bagikan</b>, lalu <b>Tambahkan ke Layar Utama</b>, dan buka dashboard dari ikon itu agar bar
           Safari hilang (login sekali lagi).
         </p>
       )}
-      <button type="button" className="game-btn game-btn-exit" role="menuitem" onClick={onExit}>
+      <button type="button" className="game-btn game-btn-exit" onClick={onExit}>
         Keluar dari mode game
       </button>
     </div>
@@ -272,8 +223,10 @@ export function GameHandle({ open, onToggle, alert, children }: { open: boolean;
   }, []);
 
   const xy = drag ?? handleXY(pos, W, H);
+  const menuTop = Math.max(8, Math.min(xy.top - 12, H - 560));
   const menuStyle = {
-    top: Math.max(8, Math.min(xy.top - 12, H - 260)),
+    top: menuTop,
+    maxHeight: H - menuTop - 8,
     ...(pos.side === 'right' ? { right: W - xy.left + 8 } : { left: xy.left + 52 }),
   };
 

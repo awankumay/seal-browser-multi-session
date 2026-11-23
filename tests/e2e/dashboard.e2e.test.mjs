@@ -368,6 +368,18 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
 
     await p.waitForTimeout(800);
     await p.screenshot({ path: path.join(shots, '08-mobile-trackpad.png') });
+    // settings and the session list open as bottom sheets on a phone
+    await p.getByRole('button', { name: 'Tampilan', exact: true }).tap();
+    await p.getByTestId('viewer-settings').waitFor();
+    await p.waitForTimeout(500); // let the sheet finish sliding in
+    await p.screenshot({ path: path.join(shots, '08b-mobile-tampilan.png') });
+    await p.keyboard.press('Escape');
+    await p.getByTestId('viewer-settings').waitFor({ state: 'detached' });
+    await p.getByRole('button', { name: /^Pindah sesi/ }).tap();
+    await p.getByRole('listitem').filter({ hasText: 'Session B' }).waitFor();
+    await p.waitForTimeout(500); // let the sheet finish sliding in
+    await p.screenshot({ path: path.join(shots, '08c-mobile-pindah-sesi.png') });
+    await p.keyboard.press('Escape');
     await phone.close();
   });
 
@@ -532,6 +544,12 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
 
     assert.equal((await apiSession(page, 'B')).pageTitle, bTitle, 'a hotkey reached session B');
     await page.screenshot({ path: path.join(shots, '15-viewer-hotkeys.png') });
+    await page.getByRole('button', { name: 'Tampilan', exact: true }).click();
+    await page.getByTestId('viewer-settings').waitFor();
+    await page.waitForTimeout(500); // let the sheet finish sliding in
+    await page.screenshot({ path: path.join(shots, '15b-viewer-tampilan.png') });
+    await page.keyboard.press('Escape');
+    await page.getByTestId('viewer-settings').waitFor({ state: 'detached' });
   });
 
   await t.test('a recorded macro replays the same clicks and keys once, to the open session only', async () => {
@@ -590,12 +608,12 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
 
     // the floating button opens the menu; Tombol Pintas float over the game
     await page.getByRole('button', { name: 'Menu kontrol' }).click();
-    await page.getByRole('menuitemcheckbox', { name: /Tombol pintas/ }).click();
+    await page.getByRole('switch', { name: /Tombol pintas/ }).click();
     await page.getByRole('toolbar', { name: 'Tombol Pintas' }).getByRole('button', { name: 'Alt+1', exact: true }).click();
     await waitUntil(async () => (await title()) === 'key:Alt+1', 15_000, 'Tombol Pintas in game mode did not reach A');
     await page.screenshot({ path: path.join(shots, '18-game-desktop.png') });
 
-    await page.getByRole('menuitem', { name: 'Keluar dari mode game' }).click();
+    await page.getByRole('button', { name: 'Keluar dari mode game' }).click();
     await page.locator('.viewer-bar').waitFor();
     assert.equal((await apiSession(page, 'B')).pageTitle, bTitle, 'game-mode input reached session B');
   });
@@ -736,11 +754,11 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
     assert.ok(Math.abs(dx - 120 / scale) <= 4, `finger down 120px should move ${Math.round(120 / scale)}px right in the game, moved ${dx}`);
     assert.ok(Math.abs(dy - 60 / scale) <= 4, `finger left 60px should move ${Math.round(60 / scale)}px down in the game, moved ${dy}`);
 
-    // the menu opens inside the turned view, and "Kembali ke portrait" turns it back
+    // the menu opens inside the turned view, and its Landscape switch turns it back
     await p.locator('.game-rail-left button[aria-label="Menu"]').tap();
-    await p.getByRole('menuitem', { name: 'Kembali ke portrait' }).waitFor();
+    await p.getByRole('switch', { name: /^Landscape/ }).waitFor();
     await p.screenshot({ path: path.join(shots, '26-game-iphone15-rotated-menu.png') });
-    await p.getByRole('menuitem', { name: 'Kembali ke portrait' }).tap();
+    await p.getByRole('switch', { name: /^Landscape/ }).tap();
     await p.locator('.game-dock').waitFor();
     assert.equal(await p.locator('.viewer-rotated').count(), 0, 'view stayed turned');
     await iphone.close();

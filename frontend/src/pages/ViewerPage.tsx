@@ -2,15 +2,16 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import RFB from '@novnc/novnc';
 import type { SessionInfo } from '@seal-msb/shared';
 import { api } from '../api';
-import { ChevronLeftIcon, ChevronRightIcon, EllipsisIcon, KeyboardIcon, Maximize2Icon, MoveIcon, PauseIcon, PlayIcon, RotateCwIcon, XIcon } from 'lucide-react';
+import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, EllipsisIcon, HandIcon, KeyboardIcon, Maximize2Icon, MousePointer2Icon, MoveIcon, PanelRightIcon, PauseIcon, PlayIcon, RotateCwIcon, SlidersHorizontalIcon, SquareMousePointerIcon, XIcon, ZapIcon } from 'lucide-react';
 import { usePageHidden, usePolling, useStoredState } from '../hooks';
 import { useRouter } from '../router';
-import { Dot, SessionId, STATE_META } from '@/components/common';
-import { Badge } from '@/components/ui/badge';
+import { Dot, SessionId } from '@/components/common';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { TrackpadPanel } from '../components/TrackpadPanel';
+import { ViewerSettings, type Quality } from '../components/ViewerSettings';
+import { MenuOverlay, SessionSwitcher, type ConnState } from '../components/ViewerMenus';
 import { HotkeyBar } from '../components/HotkeyBar';
 import { KeyboardPanel } from '../components/KeyboardPanel';
 import { LivePreview, openRfb } from '../components/LivePreview';
@@ -19,13 +20,9 @@ import { DirectTouchLayer, GameConnCard, GameHandle, GameMenu, GamePad, HoldKey,
 import { lockLandscape, patchRects, setRotatedRoot, unlockOrientation } from '../rotation';
 import { loadGameControl, loadGameFlag, saveGameControl, saveGameFlag, type GameControl, type GameLayout } from '../gameMode';
 
-type ConnState = 'connecting' | 'connected' | 'disconnected' | 'error';
-const CONN_TEXT: Record<ConnState, string> = { connecting: 'Menghubungkan…', connected: 'Terhubung', disconnected: 'Terputus', error: 'Terputus' };
-const CONN_DOT: Record<ConnState, string> = { connecting: 'bg-warn', connected: 'bg-ok', disconnected: 'bg-idle', error: 'bg-bad' };
 
 type Panel = 'trackpad' | 'keyboard' | null;
 /** noVNC JPEG quality (0-9) per choice: lower sends smaller frames, which arrive sooner over a slow or distant link. */
-type Quality = 'high' | 'medium' | 'low';
 const QUALITY_LEVEL: Record<Quality, number> = { high: 6, medium: 4, low: 2 };
 const PANEL_KEY = 'msb.viewer.panel';
 const OLD_TRACKPAD_KEY = 'msb.viewer.trackpad';
@@ -296,22 +293,25 @@ export function ViewerPage({ id }: { id: string }) {
     setCtl(next);
     saveGameControl(next);
   };
-  const menuEl = (
-    <GameMenu
-      sessions={all.length ? all : current ? [current] : []}
-      currentId={id}
-      onSession={(sid) => {
-        setMenu(false);
-        switchSession(sid);
-      }}
+  const settingsFor = (inGame: boolean) => (
+    <ViewerSettings
       scale={scale}
-      onScale={() => setScale((v) => !v)}
-      pins={touch && !landscape ? undefined : { on: pins, toggle: () => setPins((v) => !v) }}
-      fullscreen={{ supported: FS_SUPPORTED, on: isFs, enter: requestFs }}
-      orientation={
-        touch
+      onScale={setScale}
+      quality={prefs.quality}
+      onQuality={(q) => setPrefs({ quality: q })}
+      stats={{ on: prefs.stats, toggle: () => setPrefs({ stats: !prefs.stats }) }}
+      pins={
+        inGame
+          ? touch && !landscape
+            ? undefined
+            : { on: pins, toggle: () => setPins((v) => !v) }
+          : { on: prefs.hotkeys, toggle: () => setPrefs({ hotkeys: !prefs.hotkeys }) }
+      }
+      rail={!inGame && wide && others.length > 0 ? { on: prefs.rail, toggle: () => setPrefs({ rail: !prefs.rail }) } : undefined}
+      landscape={
+        inGame && touch
           ? {
-              landscape,
+              on: landscape,
               toggle: () => {
                 setMenu(false);
                 if (landscape) goPortrait();
@@ -320,9 +320,45 @@ export function ViewerPage({ id }: { id: string }) {
             }
           : undefined
       }
-      stream={{ stats: prefs.stats, toggleStats: () => setPrefs({ stats: !prefs.stats }), quality: prefs.quality, onQuality: (q) => setPrefs({ quality: q }) }}
-      onExit={exitGame}
+      fullscreen={inGame && FS_SUPPORTED && !isFs ? requestFs : undefined}
     />
+  );
+  const settings = settingsFor(false);
+  const menuEl = (
+    <GameMenu
+      sessions={all.length ? all : current ? [current] : []}
+      currentId={id}
+      onSession={(sid) => {
+        setMenu(false);
+        switchSession(sid);
+      }}
+      onExit={exitGame}
+    >
+      {settingsFor(true)}
+    </GameMenu>
+  );
+  /** Mouse (Sentuh on phones), Trackpad or Keyboard: in the top bar on wide screens, above the panel on phones. */
+  const inputPicker = (compact: boolean) => (
+    <ToggleGroup
+      type="single"
+      value={panel ?? 'mouse'}
+      onValueChange={(v) => v && choosePanel(v === 'mouse' ? null : (v as Panel))}
+      aria-label="Mode input"
+      className={compact ? '' : 'grid w-full grid-cols-3'}
+    >
+      {(
+        [
+          ['mouse', COARSE_POINTER ? 'Sentuh' : 'Mouse', COARSE_POINTER ? <HandIcon key="i" /> : <MousePointer2Icon key="i" />],
+          ['trackpad', 'Trackpad', <SquareMousePointerIcon key="i" />],
+          ['keyboard', 'Keyboard', <KeyboardIcon key="i" />],
+        ] as const
+      ).map(([v, label, icon]) => (
+        <ToggleGroupItem key={v} value={v} aria-label={label} title={label}>
+          {icon}
+          <span className={compact ? 'hidden xl:inline' : ''}>{label}</span>
+        </ToggleGroupItem>
+      ))}
+    </ToggleGroup>
   );
   const reconnect = () => {
     setConn('connecting');
@@ -392,73 +428,63 @@ export function ViewerPage({ id }: { id: string }) {
       data-testid={game ? 'game-mode' : undefined}
     >
       {!game && (
-        <header className="viewer-bar flex flex-wrap items-center gap-2.5 border-b bg-background px-3 py-2">
-          <Button variant="ghost" onClick={() => navigate(`/sessions/${encodeURIComponent(id)}`)}>
+        <header className="viewer-bar flex items-center gap-1.5 border-b bg-background px-2 py-1.5 md:gap-2 md:px-3 md:py-2">
+          <Button variant="ghost" className="px-2 md:px-3" aria-label="Detail sesi" title="Detail sesi" onClick={() => navigate(`/sessions/${encodeURIComponent(id)}`)}>
             <ChevronLeftIcon data-icon="inline-start" />
-            Detail sesi
+            <span className="hidden md:inline">Detail sesi</span>
           </Button>
-          <Separator orientation="vertical" className="hidden sm:block" />
-          <nav aria-label="Pindah sesi" className="flex flex-wrap gap-0.5">
-            {all.map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-md border border-transparent px-2 text-[13px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50 aria-[current=page]:border-border aria-[current=page]:bg-card aria-[current=page]:text-foreground pointer-coarse:h-11"
-                aria-current={s.id === id ? 'page' : undefined}
-                disabled={s.state !== 'RUNNING' && s.id !== id}
-                title={s.state === 'RUNNING' ? s.label : `${s.label}: ${STATE_META[s.state].label.toLowerCase()}`}
-                onClick={() => s.id !== id && switchSession(s.id)}
-              >
-                <SessionId id={s.id} className="h-6 min-w-6 text-xs" />
-                <span className={s.id === id ? 'hidden md:inline' : 'hidden 2xl:inline'}>{s.label}</span>
-              </button>
-            ))}
-          </nav>
-          <Badge className={`conn-${conn}`}>
-            <Dot className={CONN_DOT[conn]} />
-            {CONN_TEXT[conn]}
-          </Badge>
+          <Separator orientation="vertical" className="hidden md:block" />
+          <SessionSwitcher
+            sessions={all.length ? all : current ? [current] : []}
+            currentId={id}
+            conn={conn}
+            onSwitch={switchSession}
+            onDetail={() => navigate(`/sessions/${encodeURIComponent(id)}`)}
+          />
           <span className="flex-1" />
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="hidden text-xs text-muted-foreground 2xl:inline">Skala</span>
-            <ToggleGroup type="single" value={scale ? 'fit' : 'one'} onValueChange={(v) => v && setScale(v === 'fit')} aria-label="Skala layar">
-              <ToggleGroupItem value="fit">Pas layar</ToggleGroupItem>
-              <ToggleGroupItem value="one">1:1</ToggleGroupItem>
-            </ToggleGroup>
-            <span className="hidden text-xs text-muted-foreground 2xl:inline">Input</span>
-            <ToggleGroup type="single" value={panel ?? 'mouse'} onValueChange={(v) => v && choosePanel(v === 'mouse' ? null : (v as Panel))} aria-label="Panel input">
-              <ToggleGroupItem value="mouse">Mouse</ToggleGroupItem>
-              <ToggleGroupItem value="trackpad">Trackpad</ToggleGroupItem>
-              <ToggleGroupItem value="keyboard">Keyboard</ToggleGroupItem>
-            </ToggleGroup>
-            <span className="hidden text-xs text-muted-foreground 2xl:inline">Kualitas</span>
-            <ToggleGroup
-              type="single"
-              value={prefs.quality}
-              onValueChange={(v) => v && setPrefs({ quality: v as Quality })}
-              aria-label="Kualitas gambar stream"
-              title="Kualitas lebih rendah = gambar lebih kecil, lebih lancar di koneksi lambat"
-            >
-              <ToggleGroupItem value="high">Tinggi</ToggleGroupItem>
-              <ToggleGroupItem value="medium">Sedang</ToggleGroupItem>
-              <ToggleGroupItem value="low">Hemat</ToggleGroupItem>
-            </ToggleGroup>
-            <Button variant="outline" aria-pressed={prefs.stats} title="FPS stream, ping, bandwidth dan CPU server di pojok layar" onClick={() => setPrefs({ stats: !prefs.stats })}>
-              Statistik
-            </Button>
-            <Button variant="outline" aria-pressed={prefs.hotkeys} title="Tombol berlabel untuk kombinasi seperti Ctrl+V atau Alt+1, plus macro" onClick={() => setPrefs({ hotkeys: !prefs.hotkeys })}>
-              Tombol pintas
-            </Button>
-            {wide && others.length > 0 && (
-              <Button variant="outline" aria-pressed={prefs.rail} onClick={() => setPrefs({ rail: !prefs.rail })}>
-                Sesi lain
+          <div className="hidden md:contents">{inputPicker(true)}</div>
+          <Separator orientation="vertical" className="hidden md:block" />
+          <Button
+            variant="outline"
+            size="icon"
+            className="hidden aria-pressed:border-pick aria-pressed:bg-pick-bg aria-pressed:text-primary md:inline-flex"
+            aria-label="Tombol pintas"
+            aria-pressed={prefs.hotkeys}
+            title="Tombol pintas & macro"
+            onClick={() => setPrefs({ hotkeys: !prefs.hotkeys })}
+          >
+            <ZapIcon />
+          </Button>
+          <MenuOverlay
+            title="Tampilan"
+            trigger={
+              <Button variant="outline" className="px-2.5" aria-label="Tampilan" title="Skala, kualitas, statistik, panel">
+                <SlidersHorizontalIcon data-icon="inline-start" />
+                <span className="hidden md:inline">Tampilan</span>
+                <ChevronDownIcon className="hidden text-muted-foreground md:block" />
               </Button>
-            )}
-            <Button onClick={enterGame} title="Hanya game di layar, kontrol kecil di tepi">
-              <Maximize2Icon data-icon="inline-start" />
-              Mode game
+            }
+          >
+            {() => settings}
+          </MenuOverlay>
+          {wide && others.length > 0 && (
+            <Button
+              variant="outline"
+              size="icon"
+              className="aria-pressed:border-pick aria-pressed:bg-pick-bg aria-pressed:text-primary"
+              aria-label="Sesi lain"
+              aria-pressed={prefs.rail}
+              title="Panel sesi lain"
+              onClick={() => setPrefs({ rail: !prefs.rail })}
+            >
+              <PanelRightIcon />
             </Button>
-          </div>
+          )}
+          <Button className="px-3" aria-label="Mode game" onClick={enterGame} title="Hanya game di layar, kontrol kecil di tepi">
+            <Maximize2Icon data-icon="inline-start" />
+            <span className="md:hidden">Main</span>
+            <span className="hidden md:inline">Mode game</span>
+          </Button>
         </header>
       )}
       <div className="viewer-row">
@@ -483,6 +509,7 @@ export function ViewerPage({ id }: { id: string }) {
         )}
         <div className={`viewer-body${!game && panel ? ' with-panel' : ''}`}>
           {stage}
+          {!game && <div className="border-t bg-background p-1.5 md:hidden">{inputPicker(false)}</div>}
           {!game && panel === 'trackpad' && conn === 'connected' && <TrackpadPanel key={`${id}-${attempt}`} stageRef={stageRef} cursorRef={cursorRef} />}
           {!game && panel === 'keyboard' && conn === 'connected' && <KeyboardPanel key={`${id}-${attempt}`} getRfb={getRfb} />}
           {game && touch && !landscape && (
