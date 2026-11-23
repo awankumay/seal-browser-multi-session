@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { InfoIcon } from 'lucide-react';
 import { RemoteMouse } from '../remoteMouse';
+import { toView } from '../rotation';
 import type { MouseButtonName } from '../trackpad';
 
 const SPEEDS = [0.75, 1, 1.5, 2, 3];
@@ -89,9 +91,14 @@ export function TrackpadSurface({
         e.preventDefault();
         e.currentTarget.setPointerCapture(e.pointerId);
         mouseRef.current?.refresh();
-        mouseRef.current?.gestures.down(e.pointerId, e.clientX, e.clientY, e.timeStamp);
+        const p = toView(e.clientX, e.clientY);
+        mouseRef.current?.gestures.down(e.pointerId, p.x, p.y, e.timeStamp);
       }}
-      onPointerMove={(e) => mouseRef.current?.gestures.move(e.pointerId, e.clientX, e.clientY, e.timeStamp)}
+      onPointerMove={(e) => {
+        // rotated landscape: a swipe along the screen must move the cursor along the turned picture
+        const p = toView(e.clientX, e.clientY);
+        mouseRef.current?.gestures.move(e.pointerId, p.x, p.y, e.timeStamp);
+      }}
       onPointerUp={(e) => mouseRef.current?.gestures.up(e.pointerId, e.timeStamp)}
       onPointerCancel={(e) => mouseRef.current?.gestures.cancel(e.pointerId)}
       onContextMenu={(e) => e.preventDefault()}
@@ -109,6 +116,18 @@ export function TrackpadSurface({
  * remote screen instead of clicking where it lands, with Klik Kiri / Klik
  * Kanan buttons below it.
  */
+const HINT_KEY = 'msb.viewer.trackpadHint';
+/** The how-to line shows the first 3 times the trackpad opens; after that an ⓘ button brings it back. */
+function shouldShowHint(): boolean {
+  try {
+    const n = Number(localStorage.getItem(HINT_KEY)) || 0;
+    localStorage.setItem(HINT_KEY, String(n + 1));
+    return n < 3;
+  } catch {
+    return true;
+  }
+}
+
 export function TrackpadPanel({
   stageRef,
   cursorRef,
@@ -117,14 +136,19 @@ export function TrackpadPanel({
   cursorRef: RefObject<HTMLDivElement | null>;
 }) {
   const { mouseRef, held, speed, cycleSpeed } = useRemoteMouse(stageRef, cursorRef);
+  const [hint, setHint] = useState(shouldShowHint);
   return (
     <div className="trackpad" data-testid="trackpad">
       <TrackpadSurface mouseRef={mouseRef} speed={speed} onSpeed={cycleSpeed}>
-        <span className="trackpad-hint">
-          Geser = gerak kursor · Ketuk = klik
-          <br />2 jari: ketuk = klik kanan, geser = scroll
-          <br />Ketuk 2× lalu tahan = drag
-        </span>
+        {hint ? (
+          <span className="trackpad-hint">
+            Geser = kursor · ketuk = klik · 2 jari = klik kanan / scroll
+          </span>
+        ) : (
+          <button type="button" className="trackpad-info" aria-label="Cara pakai trackpad" title="Cara pakai trackpad" onPointerDown={(e) => e.stopPropagation()} onClick={() => setHint(true)}>
+            <InfoIcon aria-hidden="true" className="size-4" />
+          </button>
+        )}
       </TrackpadSurface>
       <div className="trackpad-buttons">
         <MouseButton name="left" label="Klik Kiri" held={Boolean(held & 1)} mouseRef={mouseRef} />
