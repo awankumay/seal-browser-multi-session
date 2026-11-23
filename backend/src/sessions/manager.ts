@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { BROWSER_NAMES, type BrowserKind, type BrowserMode, type CreateSessionRequest, type ResourceUsage, type SessionHealth, type SessionInfo, type SessionState, type UpdateSessionRequest } from '@seal-msb/shared';
 import { HARD_MAX_SESSIONS, isAllowedStartUrl, type AppConfig } from '../config.js';
+import { DEFAULT_TENANT } from '../authz/policy.js';
 import { BrowserRegistry } from '../browser/registry.js';
 import type { BrowserDriver, BrowserHandle } from '../browser/types.js';
 import type { DisplayDriver, DisplayHandle } from '../display/types.js';
@@ -88,8 +89,22 @@ export class SessionManager extends EventEmitter {
 
   // ---------------------------------------------------------------- queries
 
+  /** All sessions on this host. API routes must use listForTenant instead. */
   list(): SessionInfo[] {
     return this.deps.store.list().map((r) => this.toInfo(r));
+  }
+
+  listForTenant(tenantId: string): SessionInfo[] {
+    return this.deps.store
+      .list()
+      .filter((r) => (r.tenantId ?? DEFAULT_TENANT) === tenantId)
+      .map((r) => this.toInfo(r));
+  }
+
+  /** Owning tenant of a session, or null when it does not exist. */
+  tenantOf(id: string): string | null {
+    const r = this.deps.store.get(id);
+    return r ? (r.tenantId ?? DEFAULT_TENANT) : null;
   }
 
   get(id: string): SessionInfo {
@@ -154,7 +169,7 @@ export class SessionManager extends EventEmitter {
 
   // ---------------------------------------------------------------- CRUD
 
-  async create(req: CreateSessionRequest): Promise<SessionInfo> {
+  async create(req: CreateSessionRequest, owner: { tenantId: string; userId: string } = { tenantId: DEFAULT_TENANT, userId: 'admin' }): Promise<SessionInfo> {
     const { store } = this.deps;
     if (store.get(req.id)) throw new SessionError('ALREADY_EXISTS', `Session ${req.id} already exists`);
     if (store.list().length >= this.config.maxSessions) {
@@ -178,6 +193,8 @@ export class SessionManager extends EventEmitter {
 
     const record: SessionRecord = {
       id: req.id,
+      tenantId: owner.tenantId,
+      ownerUserId: owner.userId,
       label: req.label ?? `Session ${req.id}`,
       startUrl,
       autoStart: req.autoStart ?? false,

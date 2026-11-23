@@ -10,6 +10,7 @@ import type { AppConfig } from './config.js';
 import type { Logger } from './logger.js';
 import { AdminSessionStore } from './auth/adminSessions.js';
 import { adminSessionFromRaw, originMatches, registerAuth } from './auth/plugin.js';
+import { authorize, ownsResource, type Action } from './authz/policy.js';
 import { BrowserRegistry } from './browser/registry.js';
 import type { BrowserDriver } from './browser/types.js';
 import type { DisplayDriver } from './display/types.js';
@@ -45,8 +46,16 @@ export interface AppDeps {
   startMonitor?: boolean;
 }
 
+export interface RoutePolicy {
+  method: string;
+  url: string;
+  policy: Action;
+}
+
 export interface App {
   app: FastifyInstance;
+  /** Every /api route with its declared authorization action. */
+  routes: RoutePolicy[];
   manager: SessionManager;
   monitor: ResourceMonitor;
   proxy: VncProxy;
@@ -115,7 +124,13 @@ export async function buildApp(deps: AppDeps): Promise<App> {
   });
   await app.register(rateLimit, { global: true, max: config.auth.apiRateLimitPerMinute, timeWindow: 60_000 });
 
-  registerAuth(app, config, adminSessions);
+  // Every /api route registered below must declare a policy (see authz/policy.ts); collected for tests.
+  const routes: RoutePolicy[] = [];
+  app.addHook('onRoute', (r) => {
+    if (!r.url.startsWith('/api/')) return;
+    for (const method of Array.isArray(r.method) ? r.method : [r.method]) routes.push({ method, url: r.url, policy: r.config?.policy as Action });
+  });
+  registerAuth(app, config, adminSessions, { sessionTenant: (id) => manager.tenantOf(id) });
 
   // Audit log: every state-changing call and every failure; routine polling only at debug.
   app.addHook('onResponse', async (req, reply) => {
@@ -152,7 +167,15 @@ export async function buildApp(deps: AppDeps): Promise<App> {
     manager,
     tokens,
     {
-      adminSessionFromRequest: (req) => adminSessionFromRaw(app, config, adminSessions, req),
+      holderFromRequest: (req) => {
+        const login = adminSessionFromRaw(app, config, adminSessions, req);
+        return login ? { loginId: login.id, tenantId: login.principal.tenantId, userId: login.principal.userId } : null;
+      },
+      mayView: (holder, sessionId) => {
+        const login = adminSessions.get(holder.loginId);
+        if (!login || login.principal.tenantId !== holder.tenantId || login.principal.userId !== holder.userId) return false;
+        return ownsResource(login.principal, manager.tenantOf(sessionId)) && authorize(login.principal, 'session.view');
+      },
       originAllowed: (req) => {
         const origin = req.headers.origin;
         // Browsers always send Origin on WebSocket upgrades; require it.
@@ -192,7 +215,7 @@ export async function buildApp(deps: AppDeps): Promise<App> {
 
   adminSessions.onDestroy((sid) => {
     proxy.closeAdmin(sid);
-    tokens.revokeForAdmin(sid);
+    tokens.revokeForLogin(sid);
   });
   app.server.on('upgrade', (req, socket, head) => {
     // An exception here is outside Fastify and would kill the process before any auth check.
@@ -213,6 +236,7 @@ export async function buildApp(deps: AppDeps): Promise<App> {
   let closed = false;
   return {
     app,
+    routes,
     manager,
     monitor,
     proxy,

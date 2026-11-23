@@ -1,8 +1,11 @@
 import { randomBytes } from 'node:crypto';
+import type { Principal } from '../authz/policy.js';
 
 export interface AdminSession {
   id: string;
   username: string;
+  /** Who this login acts as: tenant, user, role. Fixed for the lifetime of the login. */
+  principal: Principal;
   csrfToken: string;
   createdAt: number;
   expiresAt: number;
@@ -24,12 +27,13 @@ export class AdminSessionStore {
     private readonly now: () => number = Date.now,
   ) {}
 
-  create(username: string): AdminSession {
+  create(username: string, principal: Principal): AdminSession {
     this.prune();
     const t = this.now();
     const session: AdminSession = {
       id: randomBytes(32).toString('base64url'),
       username,
+      principal: { ...principal },
       csrfToken: randomBytes(32).toString('base64url'),
       createdAt: t,
       expiresAt: t + this.ttlMs,

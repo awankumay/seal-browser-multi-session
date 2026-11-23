@@ -12,6 +12,10 @@ export interface SessionRecord {
   browserMode?: BrowserMode;
   /** Absent in records written before browser selection existed (= chromium). */
   browser?: BrowserKind;
+  /** Owning tenant. Absent in records written before multi-tenancy (= DEFAULT_TENANT). */
+  tenantId?: string;
+  /** User who created the session. Absent in older records. */
+  ownerUserId?: string;
   /** Display slot 1..HARD_MAX; display number = DISPLAY_BASE + slot. */
   slot: number;
   createdAt: string;

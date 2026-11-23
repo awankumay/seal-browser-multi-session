@@ -18,27 +18,37 @@ describe('redaction', () => {
 });
 
 describe('viewer tokens', () => {
+  const h = (loginId: string, tenantId = 'default', userId = 'admin') => ({ loginId, tenantId, userId });
   it('are single use and bound to session and login', () => {
     let now = 1000;
     const store = new ViewerTokenStore(60_000, () => now);
-    const a = store.issue('A', 'admin1');
-    expect(store.consume(a.token, 'B', 'admin1')).toBe(false); // wrong session, and now consumed
-    expect(store.consume(a.token, 'A', 'admin1')).toBe(false);
-    const b = store.issue('A', 'admin1');
-    expect(store.consume(b.token, 'A', 'admin2')).toBe(false);
-    const c = store.issue('A', 'admin1');
-    expect(store.consume(c.token, 'A', 'admin1')).toBe(true);
-    expect(store.consume(c.token, 'A', 'admin1')).toBe(false);
-    const d = store.issue('A', 'admin1');
+    const a = store.issue('A', h('admin1'));
+    expect(store.consume(a.token, 'B', h('admin1'))).toBe(false); // wrong session, and now consumed
+    expect(store.consume(a.token, 'A', h('admin1'))).toBe(false);
+    const b = store.issue('A', h('admin1'));
+    expect(store.consume(b.token, 'A', h('admin2'))).toBe(false);
+    const c = store.issue('A', h('admin1'));
+    expect(store.consume(c.token, 'A', h('admin1'))).toBe(true);
+    expect(store.consume(c.token, 'A', h('admin1'))).toBe(false);
+    const d = store.issue('A', h('admin1'));
     now += 61_000;
-    expect(store.consume(d.token, 'A', 'admin1')).toBe(false);
-    expect(store.consume(undefined, 'A', 'admin1')).toBe(false);
+    expect(store.consume(d.token, 'A', h('admin1'))).toBe(false);
+    expect(store.consume(undefined, 'A', h('admin1'))).toBe(false);
+  });
+  it('are bound to the tenant and user behind the login', () => {
+    const store = new ViewerTokenStore(60_000);
+    const a = store.issue('A', h('l1', 't1', 'u1'));
+    expect(store.consume(a.token, 'A', h('l1', 't2', 'u1'))).toBe(false);
+    const b = store.issue('A', h('l1', 't1', 'u1'));
+    expect(store.consume(b.token, 'A', h('l1', 't1', 'u2'))).toBe(false);
+    const c = store.issue('A', h('l1', 't1', 'u1'));
+    expect(store.consume(c.token, 'A', h('l1', 't1', 'u1'))).toBe(true);
   });
   it('are revoked on logout', () => {
     const store = new ViewerTokenStore(60_000);
-    const t = store.issue('A', 'admin1');
-    store.revokeForAdmin('admin1');
-    expect(store.consume(t.token, 'A', 'admin1')).toBe(false);
+    const t = store.issue('A', h('admin1'));
+    store.revokeForLogin('admin1');
+    expect(store.consume(t.token, 'A', h('admin1'))).toBe(false);
   });
 });
 
@@ -48,7 +58,7 @@ describe('admin sessions', () => {
     const store = new AdminSessionStore(1000, () => now);
     const destroyed: string[] = [];
     store.onDestroy((id) => destroyed.push(id));
-    const s = store.create('admin');
+    const s = store.create('admin', { tenantId: 'default', userId: 'admin', role: 'owner', operator: true });
     expect(store.get(s.id)?.username).toBe('admin');
     now = 1001;
     expect(store.get(s.id)).toBeNull();
