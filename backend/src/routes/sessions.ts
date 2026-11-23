@@ -10,6 +10,7 @@ import type { ViewerTokenStore } from '../viewer/tokens.js';
 import type { VncProxy } from '../viewer/vncProxy.js';
 import { ROUTINES, runRoutine } from '../automation/routines.js';
 import type { Action } from '../authz/policy.js';
+import type { PlanService } from '../plans/plans.js';
 
 const policy = (p: Action) => ({ config: { policy: p } });
 const HIDDEN_SERVER_STATS: StreamStats['server'] = { cpuPercent: null, cpuLimitCores: null, throttledPercent: null };
@@ -22,9 +23,9 @@ const routineParams = z.object({ id: sessionIdSchema, routine: z.string().regex(
 
 export function sessionRoutes(
   app: FastifyInstance,
-  deps: { config: AppConfig; manager: SessionManager; logs: SessionLogRegistry; tokens: ViewerTokenStore; proxy: VncProxy; cgroupCpu: CgroupCpu },
+  deps: { config: AppConfig; manager: SessionManager; logs: SessionLogRegistry; tokens: ViewerTokenStore; proxy: VncProxy; cgroupCpu: CgroupCpu; plans?: PlanService | null },
 ): void {
-  const { config, manager, logs, tokens, proxy, cgroupCpu } = deps;
+  const { config, manager, logs, tokens, proxy, cgroupCpu, plans } = deps;
   const id = (params: unknown) => parseOrThrow(idParams, params).id;
   // Ownership is already checked by the auth hook (other tenants' sessions answer 404 there);
   // this only covers a session deleted between that check and the handler.
@@ -38,8 +39,19 @@ export function sessionRoutes(
   app.post('/api/sessions', policy('session.create'), async (req, reply) => {
     const body = parseOrThrow(createSessionSchema, req.body ?? {});
     const { tenantId, userId } = req.adminSession!.principal;
-    const info = await manager.create(body, { tenantId, userId });
-    return reply.code(201).send(info);
+    if (!plans) {
+      const { planSlotId: _ignored, ...rest } = body;
+      return reply.code(201).send(await manager.create(rest, { tenantId, userId }));
+    }
+    // SaaS: every session runs in one of the tenant's package slots.
+    if (manager.has(body.id)) throw new HttpError(409, 'ALREADY_EXISTS', `Session ${body.id} already exists`);
+    await plans.bind(tenantId, body.planSlotId, body.id);
+    try {
+      return reply.code(201).send(await manager.create(body, { tenantId, userId }));
+    } catch (err) {
+      await plans.unbind(body.id);
+      throw err;
+    }
   });
 
   app.get('/api/sessions/:id', policy('session.read'), async (req) => manager.get(requireExists(id(req.params))));
@@ -52,7 +64,10 @@ export function sessionRoutes(
   app.delete('/api/sessions/:id', policy('session.delete'), async (req) => {
     const sid = requireExists(id(req.params));
     const q = parseOrThrow(deleteQuery, req.query ?? {});
-    return manager.remove(sid, { deleteProfile: q.deleteProfile === 'true' });
+    const out = await manager.remove(sid, { deleteProfile: q.deleteProfile === 'true' });
+    // The slot becomes free for a new session.
+    await plans?.unbind(sid);
+    return out;
   });
 
   app.post('/api/sessions/:id/start', policy('session.control'), async (req) => manager.start(requireExists(id(req.params))));

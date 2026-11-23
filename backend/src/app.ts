@@ -29,6 +29,10 @@ import { SessionError, SessionManager, type SessionErrorCode } from './sessions/
 import { SessionLogRegistry } from './sessions/sessionLogs.js';
 import { SessionStore } from './sessions/store.js';
 import { CgroupCpu } from './system/cgroupCpu.js';
+import { CapacityManager } from './capacity/capacity.js';
+import { SessionCgroups } from './capacity/sessionCgroups.js';
+import { PlanError, PlanService } from './plans/plans.js';
+import { planRoutes } from './routes/plans.js';
 import { ResourceMonitor } from './system/resourceMonitor.js';
 import { ViewerTokenStore } from './viewer/tokens.js';
 import { VncProxy } from './viewer/vncProxy.js';
@@ -40,7 +44,13 @@ const SESSION_ERROR_STATUS: Record<SessionErrorCode, number> = {
   INVALID: 400,
   CONFLICT: 409,
   START_FAILED: 500,
+  CAPACITY: 409,
+  PLAN_INACTIVE: 409,
 };
+const PLAN_ERROR_STATUS: Record<PlanError['code'], number> = { NOT_FOUND: 404, INVALID: 400, CONFLICT: 409 };
+
+/** How often running SaaS sessions are checked for an expired or revoked slot. */
+const SLOT_SWEEP_MS = 60_000;
 
 export interface AppDeps {
   config: AppConfig;
@@ -73,6 +83,9 @@ export interface App {
   monitor: ResourceMonitor;
   proxy: VncProxy;
   adminSessions: AdminSessionStore;
+  capacity: CapacityManager;
+  /** Stop sessions whose slot expired or was revoked (runs every minute in SaaS mode). */
+  sweepSlots(): Promise<void>;
   /** Graceful shutdown: close viewers, stop browsers (desired state kept), close HTTP. */
   close(): Promise<void>;
 }
@@ -87,11 +100,6 @@ export async function buildApp(deps: AppDeps): Promise<App> {
   const browsers = deps.browsers ?? new BrowserRegistry(config.browser);
   const found = await browsers.scan();
   logger.info({ browsers: found.filter((b) => b.path).map((b) => `${b.kind}=${b.path}`) }, 'browsers detected');
-  const manager = new SessionManager({ config, store, logs, displayDriver: deps.displayDriver, browserDriver: deps.browserDriver, browsers, logger });
-  await manager.init();
-  const monitor = new ResourceMonitor(config, manager, logger);
-  const adminSessions = new AdminSessionStore(config.auth.sessionTtlMs);
-  const tokens = new ViewerTokenStore(config.viewer.tokenTtlMs);
 
   // SaaS mode: customer accounts live in PostgreSQL; the env admin becomes the Super Admin.
   let db: Db | null = null;
@@ -105,6 +113,25 @@ export async function buildApp(deps: AppDeps): Promise<App> {
     accounts = new AccountService({ db, hasher: new PasswordHasher(config.saas.pepper, config.saas.argon2MemoryKib), mailer, publicUrl: config.saas.publicUrl, logger });
     superAdmins = new AdminSessionStore<SuperAdminPrincipal>(config.auth.sessionTtlMs);
   }
+  const capacity = new CapacityManager(config.capacity);
+  const plans =
+    db && accounts
+      ? new PlanService({
+          db,
+          plans: config.plans,
+          capacity,
+          cgroups: config.capacity.cgroupRoot ? new SessionCgroups(config.capacity.cgroupRoot, logger) : null,
+          accounts,
+          trialHours: config.saas.trialHours,
+          logger,
+        })
+      : null;
+
+  const manager = new SessionManager({ config, store, logs, displayDriver: deps.displayDriver, browserDriver: deps.browserDriver, browsers, logger, ...(plans ? { gate: plans } : {}) });
+  await manager.init();
+  const monitor = new ResourceMonitor(config, manager, logger);
+  const adminSessions = new AdminSessionStore(config.auth.sessionTtlMs);
+  const tokens = new ViewerTokenStore(config.viewer.tokenTtlMs);
 
   const app = Fastify({
     loggerInstance: logger as unknown as FastifyBaseLogger,
@@ -175,6 +202,9 @@ export async function buildApp(deps: AppDeps): Promise<App> {
     } else if (err instanceof AccountError) {
       status = ACCOUNT_ERROR_STATUS[err.code];
       body = { error: err.code, message: err.message };
+    } else if (err instanceof PlanError) {
+      status = PLAN_ERROR_STATUS[err.code];
+      body = { error: err.code, message: err.message };
     } else if (err instanceof SessionError) {
       status = SESSION_ERROR_STATUS[err.code];
       body = { error: err.code, message: err.message };
@@ -215,11 +245,12 @@ export async function buildApp(deps: AppDeps): Promise<App> {
   );
 
   authRoutes(app, config, adminSessions, accounts);
-  if (accounts && superAdmins) {
-    accountRoutes(app, config, accounts, adminSessions);
-    adminRoutes(app, { config, accounts, superAdmins, logins: adminSessions, manager });
+  if (accounts && superAdmins && plans) {
+    accountRoutes(app, config, accounts, adminSessions, plans);
+    adminRoutes(app, { config, accounts, superAdmins, logins: adminSessions, manager, plans, capacity });
+    planRoutes(app, plans);
   }
-  sessionRoutes(app, { config, manager, logs, tokens, proxy, cgroupCpu: new CgroupCpu() });
+  sessionRoutes(app, { config, manager, logs, tokens, proxy, cgroupCpu: new CgroupCpu(), plans });
   systemRoutes(app, { config, manager, monitor });
 
   const dist = config.paths.frontendDist;
@@ -266,6 +297,16 @@ export async function buildApp(deps: AppDeps): Promise<App> {
 
   if (deps.startMonitor !== false) monitor.start();
 
+  // SaaS: stop sessions whose package slot expired or was revoked.
+  const sweepSlots = async () => {
+    if (!plans) return;
+    for (const id of await plans.inactiveSessionIds(manager.runningIds())) {
+      await manager.stop(id, 'Masa paket habis').catch(() => undefined);
+    }
+  };
+  const slotSweep = plans && deps.startMonitor !== false ? setInterval(() => void sweepSlots().catch((err: Error) => logger.warn({ err: err.message }, 'slot sweep failed')), SLOT_SWEEP_MS) : null;
+  slotSweep?.unref();
+
   let closed = false;
   return {
     app,
@@ -274,9 +315,12 @@ export async function buildApp(deps: AppDeps): Promise<App> {
     monitor,
     proxy,
     adminSessions,
+    capacity,
+    sweepSlots,
     close: async () => {
       if (closed) return;
       closed = true;
+      if (slotSweep) clearInterval(slotSweep);
       monitor.stop();
       proxy.closeAll();
       await manager.shutdown();

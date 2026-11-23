@@ -13,6 +13,8 @@ import { CreateSessionSheet } from '@/components/CreateSessionSheet';
 import { LivePreview, type PreviewQuality } from '@/components/LivePreview';
 import { useSessionAction } from '@/components/SessionActions';
 import { useMedia } from '@/components/GameControls';
+import { useDeployMode } from '@/deployMode';
+import { RENDER_LABEL, TIER_LABEL } from '@/plans';
 import { Dot, ErrorAlert, Meter, SessionId, StatusBadge, browserName, meterTone } from '@/components/common';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -32,7 +34,11 @@ const viewerPath = (id: string) => `/viewer/${encodeURIComponent(id)}`;
 
 export function DashboardPage() {
   const sessions = usePolling(() => api.sessions(), 3000);
-  const resources = usePolling(() => api.resources(), 5000);
+  const saas = useDeployMode() === 'saas';
+  // Host-wide numbers are for operators; SaaS customers see their package slots instead.
+  const resources = usePolling(() => (saas ? Promise.resolve(null) : api.resources()), 5000);
+  const slots = usePolling(() => (saas ? api.slots() : Promise.resolve(null)), 15000);
+  const freeSlots = (slots.data?.slots ?? []).filter((s) => s.status === 'active' && !s.sessionId).length;
   const list = sessions.data?.sessions ?? [];
   const max = sessions.data?.max ?? 0;
   const [prefs, setPrefs] = useStoredState('msb.monitor', {
@@ -57,7 +63,7 @@ export function DashboardPage() {
   const togglePick = (id: string, on: boolean) => setPicked((p) => (on ? [...p.filter((x) => x !== id), id] : p.filter((x) => x !== id)));
   const [creating, setCreating] = useState(false);
   const running = list.filter((s) => s.state === 'RUNNING').length;
-  const full = !!sessions.data && list.length >= max;
+  const full = saas ? !!slots.data && freeSlots === 0 : !!sessions.data && list.length >= max;
   const refresh = () => void sessions.refresh();
   const focus = prefs.layout === 'focus' && !phone;
 
@@ -66,13 +72,21 @@ export function DashboardPage() {
       <div className="flex flex-wrap items-end gap-4">
         <div className="min-w-[200px] flex-1">
           <h1 className="m-0 text-[22px] font-semibold tracking-tight sm:text-2xl">Sesi</h1>
-          {sessions.data && (
+          {sessions.data && saas && (
+            <p className="m-0 mt-0.5 text-[13px] text-muted-foreground sm:text-sm">
+              <span className="font-mono">{running}</span> berjalan, <span className="font-mono">{freeSlots}</span> slot paket kosong ·{' '}
+              <Link to="/plans" className="text-primary">
+                Lihat paket
+              </Link>
+            </p>
+          )}
+          {sessions.data && !saas && (
             <p className="m-0 mt-0.5 text-[13px] text-muted-foreground sm:text-sm">
               <span className="font-mono">{running}</span> berjalan, <span className="font-mono">{list.length}</span> dari <span className="font-mono">{max}</span> slot terpakai
             </p>
           )}
         </div>
-        <Button onClick={() => setCreating(true)} disabled={full} title={full ? `Batas sesi tercapai (MAX_SESSIONS=${max})` : undefined}>
+        <Button onClick={() => setCreating(true)} disabled={full} title={full ? (saas ? 'Tidak ada slot paket kosong' : `Batas sesi tercapai (MAX_SESSIONS=${max})`) : undefined}>
           <PlusIcon data-icon="inline-start" />
           Sesi baru
         </Button>
@@ -155,7 +169,7 @@ export function DashboardPage() {
         </div>
       )}
 
-      {full && list.length > 0 && (
+      {full && !saas && list.length > 0 && (
         <p className="m-0 text-[13px] text-muted-foreground">
           Batas sesi tercapai (MAX_SESSIONS={max}). Naikkan di file environment setelah mengecek sumber daya di halaman{' '}
           <Link to="/system" className="text-primary">
@@ -170,7 +184,15 @@ export function DashboardPage() {
         </p>
       )}
 
-      <CreateSessionSheet open={creating} onOpenChange={setCreating} existing={list.map((s) => s.id)} onCreated={refresh} />
+      <CreateSessionSheet
+        open={creating}
+        onOpenChange={setCreating}
+        existing={list.map((s) => s.id)}
+        onCreated={() => {
+          refresh();
+          void slots.refresh();
+        }}
+      />
     </>
   );
 }
@@ -462,7 +484,15 @@ function SessionTile({ s, main, onFocus, override, pauseAll, side, autoPause, on
             {s.label}
           </Link>
           <div className="truncate text-xs text-muted-foreground" title={s.currentUrl ?? undefined}>
-            {browserName(s.browser)} · {s.browserMode === 'manual' ? 'Manual' : 'Playwright'} · <span className="font-mono">:{s.display}</span>
+            {s.spec ? (
+              <>
+                Paket {TIER_LABEL[s.spec.tier]} · {RENDER_LABEL[s.spec.render]} · <span className="font-mono">{s.spec.fps} fps</span>
+              </>
+            ) : (
+              <>
+                {browserName(s.browser)} · {s.browserMode === 'manual' ? 'Manual' : 'Playwright'} · <span className="font-mono">:{s.display}</span>
+              </>
+            )}
             {s.pageTitle ? ` · ${s.pageTitle}` : ''}
           </div>
         </div>

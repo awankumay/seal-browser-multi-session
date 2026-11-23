@@ -54,6 +54,8 @@ export const createSessionSchema = z
     browserMode: z.enum(BROWSER_MODES).optional(),
     /** Defaults to DEFAULT_BROWSER from the server configuration. */
     browser: z.enum(BROWSER_KINDS).optional(),
+    /** SaaS mode: the package slot this session runs in (required there, ignored in single mode). */
+    planSlotId: z.uuid().optional(),
   })
   .strict();
 export type CreateSessionRequest = z.infer<typeof createSessionSchema>;
@@ -127,6 +129,89 @@ export const adminUpdateUserSchema = z
   .strict();
 export type AdminUpdateUserRequest = z.infer<typeof adminUpdateUserSchema>;
 
+// ---------------------------------------------------------------- SaaS packages (plans) and slots
+
+export const PLAN_TIERS = ['low', 'medium', 'high'] as const;
+export type PlanTier = (typeof PLAN_TIERS)[number];
+/** none: always software WebGL; preferred: GPU when a GPU slot is free; required: refuse to start without one. */
+export type PlanGpu = 'none' | 'preferred' | 'required';
+export type RenderClass = 'gpu' | 'software';
+
+/** A package: the resources one session gets. Sold as slots (one running session per slot). */
+export interface Plan {
+  id: string;
+  name: string;
+  tier: PlanTier;
+  cpuCores: number;
+  memoryMb: number;
+  gpu: PlanGpu;
+  width: number;
+  height: number;
+  fps: number;
+  /** Guaranteed: admitted only when its full share is free. Otherwise the host may overcommit it. */
+  guaranteed: boolean;
+  /** Given automatically once per tenant after e-mail verification. */
+  trial: boolean;
+}
+
+export type SlotStatus = 'active' | 'expired' | 'revoked';
+
+export interface PlanSlot {
+  id: string;
+  planId: string;
+  /** Null when the plan was removed from the catalog. */
+  plan: Plan | null;
+  status: SlotStatus;
+  trial: boolean;
+  startsAt: string;
+  expiresAt: string;
+  /** Session bound to this slot, if any (customer view only; the Super Admin never gets it). */
+  sessionId: string | null;
+}
+
+/** Super Admin view of a slot: no session id or label. */
+export type AdminSlot = Omit<PlanSlot, 'sessionId'> & { inUse: boolean };
+
+export const adminGrantSlotSchema = z
+  .object({
+    planId: z.string().regex(/^[a-z0-9-]{1,32}$/),
+    days: z.number().int().min(1).max(366),
+  })
+  .strict();
+export type AdminGrantSlotRequest = z.infer<typeof adminGrantSlotSchema>;
+
+export const adminUpdateSlotSchema = z
+  .object({
+    planId: z.string().regex(/^[a-z0-9-]{1,32}$/).optional(),
+    extendDays: z.number().int().min(1).max(366).optional(),
+  })
+  .strict()
+  .refine((v) => v.planId !== undefined || v.extendDays !== undefined, 'Isi paket baru atau tambahan hari');
+export type AdminUpdateSlotRequest = z.infer<typeof adminUpdateSlotSchema>;
+
+/** What a running session actually got from its plan. */
+export interface SessionSpec {
+  planId: string;
+  tier: PlanTier;
+  render: RenderClass;
+  cpuCores: number;
+  memoryMb: number;
+  width: number;
+  height: number;
+  fps: number;
+  guaranteed: boolean;
+}
+
+/** Host capacity in numbers only (Super Admin): no tenant, session or screen information. */
+export interface CapacityStatus {
+  cpu: { budgetCores: number; reservedCores: number };
+  memory: { budgetMb: number; reservedMb: number };
+  gpu: { slots: number; used: number };
+  running: Record<PlanTier, number>;
+  overcommitRatio: number;
+  cgroupEnforced: boolean;
+}
+
 export interface AuthConfig {
   mode: DeployMode;
 }
@@ -157,6 +242,8 @@ export interface AdminTenant {
   status: 'active' | 'suspended';
   createdAt: string;
   memberCount: number;
+  /** Package slots that are active now. */
+  activeSlots: number;
   /** Count only: the Super Admin never sees which sessions or what they show. */
   sessionCount: number;
 }
@@ -225,6 +312,10 @@ export interface SessionInfo {
   uptimeSeconds: number | null;
   resources: ResourceUsage | null;
   viewerAvailable: boolean;
+  /** SaaS mode: package slot of this session. */
+  planSlotId: string | null;
+  /** While running in SaaS mode: what the session got from its package. */
+  spec: SessionSpec | null;
 }
 
 export interface SessionLogEntry {

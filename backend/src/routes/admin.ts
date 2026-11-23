@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { adminInviteSchema, adminUpdateUserSchema, loginSchema, type AdminAuthStatus, type AdminTenant } from '@seal-msb/shared';
+import { adminGrantSlotSchema, adminInviteSchema, adminUpdateSlotSchema, adminUpdateUserSchema, loginSchema, type AdminAuthStatus, type AdminTenant } from '@seal-msb/shared';
 import type { AppConfig } from '../config.js';
 import { HttpError, parseOrThrow } from '../errors.js';
 import type { AccountService } from '../accounts/accounts.js';
@@ -8,8 +8,12 @@ import type { AdminSessionStore } from '../auth/adminSessions.js';
 import { safeEqual, verifyPassword } from '../auth/password.js';
 import { adminCookieName, clearSessionCookie, setSessionCookie, type SuperAdminPrincipal } from '../auth/plugin.js';
 import type { SessionManager } from '../sessions/manager.js';
+import type { CapacityManager } from '../capacity/capacity.js';
+import type { PlanService } from '../plans/plans.js';
 
 const userParams = z.object({ userId: z.uuid() }).strict();
+const tenantParams = z.object({ tenantId: z.uuid() }).strict();
+const slotParams = z.object({ slotId: z.uuid() }).strict();
 const usersQuery = z.object({ q: z.string().trim().max(100).optional() }).strict();
 const logsQuery = z.object({ limit: z.coerce.number().int().min(1).max(500).default(100), before: z.coerce.number().int().positive().optional() }).strict();
 
@@ -20,9 +24,9 @@ const logsQuery = z.object({ limit: z.coerce.number().int().min(1).max(500).defa
  */
 export function adminRoutes(
   app: FastifyInstance,
-  deps: { config: AppConfig; accounts: AccountService; superAdmins: AdminSessionStore<SuperAdminPrincipal>; logins: AdminSessionStore; manager: SessionManager },
+  deps: { config: AppConfig; accounts: AccountService; superAdmins: AdminSessionStore<SuperAdminPrincipal>; logins: AdminSessionStore; manager: SessionManager; plans: PlanService; capacity: CapacityManager },
 ): void {
-  const { config, accounts, superAdmins, logins, manager } = deps;
+  const { config, accounts, superAdmins, logins, manager, plans, capacity } = deps;
   const cookie = adminCookieName(config);
   const actor = (req: { superAdmin: { username: string } | null; ip: string }) => ({ name: req.superAdmin!.username, ip: req.ip });
 
@@ -58,7 +62,8 @@ export function adminRoutes(
   app.get('/api/admin/users', { config: { policy: 'admin.users.read' } }, async (req) => ({ users: await accounts.listUsers(parseOrThrow(usersQuery, req.query ?? {}).q) }));
 
   app.get('/api/admin/tenants', { config: { policy: 'admin.users.read' } }, async () => {
-    const tenants: AdminTenant[] = (await accounts.listTenants()).map((t) => ({ ...t, sessionCount: manager.listForTenant(t.id).length }));
+    const slots = await plans.activeCounts();
+    const tenants: AdminTenant[] = (await accounts.listTenants()).map((t) => ({ ...t, activeSlots: slots.get(t.id) ?? 0, sessionCount: manager.listForTenant(t.id).length }));
     return { tenants };
   });
 
@@ -83,6 +88,34 @@ export function adminRoutes(
     await accounts.adminSendReset(parseOrThrow(userParams, req.params).userId, actor(req));
     return reply.code(202).send({ ok: true });
   });
+
+  // Packages: the Super Admin grants, changes and revokes slots. Slots never reveal sessions.
+  app.get('/api/admin/plans', { config: { policy: 'admin.users.read' } }, async () => ({ plans: plans.catalog() }));
+
+  app.get('/api/admin/tenants/:tenantId/slots', { config: { policy: 'admin.users.read' } }, async (req) => ({
+    slots: await plans.listForAdmin(parseOrThrow(tenantParams, req.params).tenantId),
+  }));
+
+  app.post('/api/admin/tenants/:tenantId/slots', { config: { policy: 'admin.users.write' } }, async (req, reply) => {
+    const { tenantId } = parseOrThrow(tenantParams, req.params);
+    const body = parseOrThrow(adminGrantSlotSchema, req.body ?? {});
+    const slot = await plans.grant(tenantId, body.planId, body.days * 24 * 3600_000, { actorType: 'superadmin', actor: req.superAdmin!.username, ip: req.ip });
+    return reply.code(201).send(slot);
+  });
+
+  app.patch('/api/admin/slots/:slotId', { config: { policy: 'admin.users.write' } }, async (req) => {
+    const { slotId } = parseOrThrow(slotParams, req.params);
+    return plans.update(slotId, parseOrThrow(adminUpdateSlotSchema, req.body ?? {}), actor(req));
+  });
+
+  app.delete('/api/admin/slots/:slotId', { config: { policy: 'admin.users.write' } }, async (req) => {
+    const sessionId = await plans.revoke(parseOrThrow(slotParams, req.params).slotId, actor(req));
+    // Stop the browser that used the slot, without the Super Admin learning which one it was.
+    if (sessionId && manager.has(sessionId)) await manager.stop(sessionId, 'Slot paket dicabut').catch(() => undefined);
+    return { ok: true };
+  });
+
+  app.get('/api/admin/capacity', { config: { policy: 'admin.capacity.read' } }, async () => capacity.status());
 
   app.get('/api/admin/logs', { config: { policy: 'admin.logs.read' } }, async (req) => {
     const q = parseOrThrow(logsQuery, req.query ?? {});

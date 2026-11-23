@@ -16,6 +16,8 @@ export interface SessionRecord {
   tenantId?: string;
   /** User who created the session. Absent in older records. */
   ownerUserId?: string;
+  /** SaaS package slot (plans/plans.ts). Absent in single mode. */
+  planSlotId?: string;
   /** Display slot 1..HARD_MAX; display number = DISPLAY_BASE + slot. */
   slot: number;
   createdAt: string;

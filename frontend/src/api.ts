@@ -1,6 +1,12 @@
 import type {
   AdminAuditEntry,
   AdminAuthStatus,
+  AdminGrantSlotRequest,
+  AdminSlot,
+  AdminUpdateSlotRequest,
+  CapacityStatus,
+  Plan,
+  PlanSlot,
   AdminInviteRequest,
   AdminTenant,
   AdminUpdateUserRequest,
@@ -104,6 +110,9 @@ export const api = {
   rescanBrowsers: () => request<BrowsersResponse>('POST', '/api/system/browsers/rescan'),
   routines: () => request<{ enabled: boolean; routines: AutomationRoutineInfo[] }>('GET', '/api/automation/routines'),
   runRoutine: (id: string, routine: string) => request<AutomationResult>('POST', `/api/sessions/${encodeURIComponent(id)}/automation/${routine}`),
+  // SaaS packages
+  plans: () => request<{ plans: Plan[] }>('GET', '/api/plans'),
+  slots: () => request<{ slots: PlanSlot[] }>('GET', '/api/slots'),
 
   // SaaS self-service (public)
   authConfig: () => request<AuthConfig>('GET', '/api/auth/config'),
@@ -136,4 +145,10 @@ export const adminApi = {
   updateUser: (id: string, req: AdminUpdateUserRequest) => request<AdminUser>('PATCH', `/api/admin/users/${encodeURIComponent(id)}`, req),
   sendReset: (id: string) => request<{ ok: true }>('POST', `/api/admin/users/${encodeURIComponent(id)}/password-reset`),
   logs: (limit = 100) => request<{ entries: AdminAuditEntry[] }>('GET', `/api/admin/logs?limit=${limit}`),
+  plans: () => request<{ plans: Plan[] }>('GET', '/api/admin/plans'),
+  tenantSlots: (tenantId: string) => request<{ slots: AdminSlot[] }>('GET', `/api/admin/tenants/${encodeURIComponent(tenantId)}/slots`),
+  grantSlot: (tenantId: string, req: AdminGrantSlotRequest) => request<AdminSlot>('POST', `/api/admin/tenants/${encodeURIComponent(tenantId)}/slots`, req),
+  updateSlot: (slotId: string, req: AdminUpdateSlotRequest) => request<AdminSlot>('PATCH', `/api/admin/slots/${encodeURIComponent(slotId)}`, req),
+  revokeSlot: (slotId: string) => request<{ ok: true }>('DELETE', `/api/admin/slots/${encodeURIComponent(slotId)}`),
+  capacity: () => request<CapacityStatus>('GET', '/api/admin/capacity'),
 };

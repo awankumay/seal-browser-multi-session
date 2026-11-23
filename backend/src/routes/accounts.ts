@@ -4,9 +4,10 @@ import type { AppConfig } from '../config.js';
 import { parseOrThrow } from '../errors.js';
 import type { AccountService } from '../accounts/accounts.js';
 import type { AdminSessionStore } from '../auth/adminSessions.js';
+import type { PlanService } from '../plans/plans.js';
 
 /** SaaS self-service: register, verify e-mail, forgot/reset password, accept invite. All public and rate limited. */
-export function accountRoutes(app: FastifyInstance, config: AppConfig, accounts: AccountService, logins: AdminSessionStore): void {
+export function accountRoutes(app: FastifyInstance, config: AppConfig, accounts: AccountService, logins: AdminSessionStore, plans: PlanService): void {
   const limited = { policy: 'public' as const, rateLimit: { max: config.auth.loginRateLimitMax, timeWindow: config.auth.loginRateLimitWindowMs } };
 
   app.post('/api/auth/register', { config: limited }, async (req, reply) => {
@@ -16,7 +17,9 @@ export function accountRoutes(app: FastifyInstance, config: AppConfig, accounts:
   });
 
   app.post('/api/auth/verify-email', { config: limited }, async (req) => {
-    await accounts.verifyEmail(parseOrThrow(tokenSchema, req.body ?? {}).token, req.ip);
+    const { tenantId } = await accounts.verifyEmail(parseOrThrow(tokenSchema, req.body ?? {}).token, req.ip);
+    // New tenants start with one Trial slot (TRIAL_HOURS); given once per tenant.
+    if (tenantId) await plans.grantTrial(tenantId);
     return { ok: true };
   });
 

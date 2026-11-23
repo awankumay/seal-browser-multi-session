@@ -133,4 +133,8 @@ export const SAAS_ENV = {
   PUBLIC_URL: 'https://msb.test',
   PASSWORD_PEPPER: 'p'.repeat(40),
   ARGON2_MEMORY_KIB: '1024',
+  // Fixed host budget so admission does not depend on the test machine: 8 cores and 6 GB usable.
+  HOST_CPU_CORES: '10',
+  HOST_MEMORY_MB: '9216',
+  GPU_SESSION_SLOTS: '1',
 };

@@ -162,11 +162,14 @@ export class AccountService {
     });
   }
 
-  async verifyEmail(token: string, ip: string): Promise<void> {
-    await this.db.tx(async (q) => {
+  /** Returns the user's tenant (so a Trial slot can be given). */
+  async verifyEmail(token: string, ip: string): Promise<{ userId: string; tenantId: string | null }> {
+    return this.db.tx(async (q) => {
       const userId = await this.consumeToken(q, token, 'verify_email');
       await q.query("UPDATE users SET email_verified_at = now(), status = CASE WHEN status = 'pending' THEN 'active' ELSE status END WHERE id = $1", [userId]);
       await this.audit({ actorType: 'user', actor: userId, action: 'auth.verify_email', target: `user:${userId}`, ip }, q);
+      const m = await q.query<{ tenant_id: string }>('SELECT tenant_id FROM memberships WHERE user_id = $1', [userId]);
+      return { userId, tenantId: m[0]?.tenant_id ?? null };
     });
   }
 
@@ -267,7 +270,7 @@ export class AccountService {
     };
   }
 
-  async listTenants(): Promise<Omit<AdminTenant, 'sessionCount'>[]> {
+  async listTenants(): Promise<Omit<AdminTenant, 'sessionCount' | 'activeSlots'>[]> {
     const rows = await this.db.query<{ id: string; name: string; status: string; created_at: Date | string; members: string | number }>(
       'SELECT t.id, t.name, t.status, t.created_at, count(m.user_id) AS members FROM tenants t LEFT JOIN memberships m ON m.tenant_id = t.id GROUP BY t.id ORDER BY t.created_at DESC',
     );

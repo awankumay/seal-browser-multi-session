@@ -13,6 +13,8 @@ export interface BrowserLaunchOptions {
   env: Record<string, string>;
   width: number;
   height: number;
+  /** Per-session override of WEBGL_MODE (package render class). */
+  webglMode?: 'auto' | 'swiftshader' | 'gpu';
   startTimeoutMs: number;
   navigationTimeoutMs: number;
 }

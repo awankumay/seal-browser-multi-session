@@ -1,7 +1,8 @@
 import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
-import { BROWSER_KINDS, BROWSER_MODES, type BrowserKind, type BrowserMode } from '@seal-msb/shared';
+import { readFileSync } from 'node:fs';
+import { BROWSER_KINDS, BROWSER_MODES, PLAN_TIERS, type BrowserKind, type BrowserMode, type Plan } from '@seal-msb/shared';
 
 const bool = (def: boolean) =>
   z
@@ -91,6 +92,25 @@ const envSchema = z.object({
   PASSWORD_PEPPER: optionalString,
   ARGON2_MEMORY_KIB: int(65536, 1024, 1048576),
 
+  /** SaaS packages: JSON file with an array of plans; without it the built-in Trial/Low/Medium/High are used. */
+  PLANS_FILE: optionalString,
+  /** Hours of the Trial slot given once per tenant after e-mail verification; 0 turns it off. */
+  TRIAL_HOURS: int(24, 0, 24 * 366),
+  /** Host budget for sessions. Defaults: all cores / all memory of this machine. */
+  HOST_CPU_CORES: z.coerce.number().positive().max(1024).optional(),
+  HOST_MEMORY_MB: z.coerce.number().int().positive().optional(),
+  /** Kept free for the OS, Nginx, Docker, other sites and this backend. */
+  HOST_RESERVED_CPU: z.coerce.number().min(0).max(1024).default(2),
+  HOST_RESERVED_MEMORY_MB: int(3072, 0, 16 * 1024 * 1024),
+  /** How many sessions may render WebGL on the GPU at once (0: no GPU sessions). */
+  GPU_SESSION_SLOTS: int(0, 0, 64),
+  /** Counted against memory for GPU sessions (iGPUs such as the 680M use system RAM). */
+  GPU_MEMORY_MB_PER_SESSION: int(512, 0, 65536),
+  /** CPU of non-guaranteed plans is counted divided by this (1 = no overcommit). */
+  CPU_OVERCOMMIT: z.coerce.number().min(1).max(8).default(1.5),
+  /** Delegated cgroup v2 directory; when set, each session gets cpu.max / memory.max / pids.max there. */
+  SESSION_CGROUP_ROOT: optionalString,
+
   AUTOMATION_ENABLED: bool(false),
   AUTOMATION_ALLOWED_ROUTINES: optionalString,
 });
@@ -153,7 +173,61 @@ export interface AppConfig {
     mailFrom: string;
     pepper: string;
     argon2MemoryKib: number;
+    trialHours: number;
   };
+  plans: Plan[];
+  capacity: {
+    cpuCores: number;
+    memoryMb: number;
+    reservedCpu: number;
+    reservedMemoryMb: number;
+    gpuSlots: number;
+    gpuMemoryMb: number;
+    overcommit: number;
+    cgroupRoot: string | null;
+  };
+}
+
+const planSchema = z
+  .object({
+    id: z.string().regex(/^[a-z0-9-]{1,32}$/),
+    name: z.string().min(1).max(40),
+    tier: z.enum(PLAN_TIERS),
+    cpuCores: z.number().positive().max(64),
+    memoryMb: z.number().int().min(256).max(65536),
+    gpu: z.enum(['none', 'preferred', 'required']),
+    width: z.number().int().min(640).max(3840),
+    height: z.number().int().min(480).max(2160),
+    fps: z.number().int().min(1).max(60),
+    guaranteed: z.boolean(),
+    trial: z.boolean().default(false),
+  })
+  .strict();
+
+/** Starting values; measure on the real server (docs/saas/infra-capacity.md §7) and override with PLANS_FILE. */
+export const DEFAULT_PLANS: Plan[] = [
+  { id: 'trial', name: 'Trial', tier: 'low', cpuCores: 2, memoryMb: 1024, gpu: 'none', width: 1280, height: 720, fps: 15, guaranteed: false, trial: true },
+  { id: 'low', name: 'Low', tier: 'low', cpuCores: 2, memoryMb: 1024, gpu: 'none', width: 1280, height: 720, fps: 15, guaranteed: false, trial: false },
+  { id: 'medium', name: 'Medium', tier: 'medium', cpuCores: 3, memoryMb: 1536, gpu: 'preferred', width: 1280, height: 720, fps: 30, guaranteed: true, trial: false },
+  { id: 'high', name: 'High', tier: 'high', cpuCores: 2, memoryMb: 2048, gpu: 'required', width: 1600, height: 900, fps: 30, guaranteed: true, trial: false },
+];
+
+function loadPlans(file: string | undefined, issues: string[]): Plan[] {
+  if (!file) return DEFAULT_PLANS;
+  try {
+    const parsed = z.array(planSchema).min(1).safeParse(JSON.parse(readFileSync(file, 'utf8')));
+    if (!parsed.success) {
+      issues.push(`PLANS_FILE: ${parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`);
+      return [];
+    }
+    const ids = new Set(parsed.data.map((p) => p.id));
+    if (ids.size !== parsed.data.length) issues.push('PLANS_FILE: plan ids must be unique');
+    if (parsed.data.filter((p) => p.trial).length > 1) issues.push('PLANS_FILE: at most one plan may have trial=true');
+    return parsed.data;
+  } catch (err) {
+    issues.push(`PLANS_FILE: cannot read ${file} (${(err as Error).message.split('\n')[0]})`);
+    return [];
+  }
 }
 
 export class ConfigError extends Error {
@@ -211,6 +285,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, version = '0.1.
       issues.push('PUBLIC_URL is not a valid URL');
     }
   }
+  const plans = e.DEPLOY_MODE === 'saas' ? loadPlans(e.PLANS_FILE, issues) : DEFAULT_PLANS;
   if (issues.length) throw new ConfigError(issues);
 
   let trustProxy: boolean | string = e.TRUST_PROXY;
@@ -295,6 +370,18 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, version = '0.1.
       mailFrom: e.MAIL_FROM,
       pepper: e.PASSWORD_PEPPER ?? '',
       argon2MemoryKib: e.ARGON2_MEMORY_KIB,
+      trialHours: e.TRIAL_HOURS,
+    },
+    plans,
+    capacity: {
+      cpuCores: e.HOST_CPU_CORES ?? os.cpus().length,
+      memoryMb: e.HOST_MEMORY_MB ?? Math.floor(os.totalmem() / 1048576),
+      reservedCpu: e.HOST_RESERVED_CPU,
+      reservedMemoryMb: e.HOST_RESERVED_MEMORY_MB,
+      gpuSlots: e.GPU_SESSION_SLOTS,
+      gpuMemoryMb: e.GPU_MEMORY_MB_PER_SESSION,
+      overcommit: e.CPU_OVERCOMMIT,
+      cgroupRoot: e.SESSION_CGROUP_ROOT ? path.resolve(e.SESSION_CGROUP_ROOT) : null,
     },
   };
 }
