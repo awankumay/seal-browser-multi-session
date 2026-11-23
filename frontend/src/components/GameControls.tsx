@@ -5,6 +5,7 @@ import { HeldKeys, type KeySink } from '../hotkeys';
 import { sessionInitials } from '../format';
 import { HANDLE_KEY, handleXY, isTap, parseHandle, snapHandle, type HandlePos } from '../gameMode';
 import { MouseButton, TrackpadSurface, useRemoteMouse } from './TrackpadPanel';
+import { toView } from '../rotation';
 
 /** True while the media query matches; follows rotation. */
 export function useMedia(query: string): boolean {
@@ -151,13 +152,15 @@ export interface GameMenuProps {
   onScale: () => void;
   pins?: { on: boolean; toggle: () => void };
   fullscreen: { supported: boolean; on: boolean; enter: () => void };
+  /** Phones: switch to landscape (or back) without the phone's auto-rotate. */
+  orientation?: { landscape: boolean; toggle: () => void };
   /** Stream statistics overlay and picture quality, shared with the viewer bar. */
   stream?: { stats: boolean; toggleStats: () => void; quality: 'high' | 'medium' | 'low'; onQuality: (q: 'high' | 'medium' | 'low') => void };
   onExit: () => void;
 }
 
 /** Everything that the hidden viewer bar used to hold. On phones it opens as a bottom sheet. */
-export function GameMenu({ sessions, currentId, onSession, scale, onScale, pins, fullscreen, stream, onExit }: GameMenuProps) {
+export function GameMenu({ sessions, currentId, onSession, scale, onScale, pins, fullscreen, orientation, stream, onExit }: GameMenuProps) {
   return (
     <div className="game-menu" role="menu" aria-label="Menu mode game">
       <h2 className="game-menu-title">Menu mode game</h2>
@@ -190,6 +193,11 @@ export function GameMenu({ sessions, currentId, onSession, scale, onScale, pins,
         {fullscreen.supported && !fullscreen.on && (
           <button type="button" className="game-btn" role="menuitem" onClick={fullscreen.enter}>
             Layar penuh
+          </button>
+        )}
+        {orientation && (
+          <button type="button" className="game-btn" role="menuitem" onClick={orientation.toggle}>
+            {orientation.landscape ? 'Kembali ke portrait' : 'Putar ke landscape'}
           </button>
         )}
         {pins && (
@@ -374,7 +382,9 @@ export function DirectTouchLayer({ stageRef }: { stageRef: RefObject<HTMLDivElem
   const send = (type: 'mousedown' | 'mousemove' | 'mouseup', clientX: number, clientY: number, buttons: number) => {
     const canvas = stageRef.current?.querySelector('canvas');
     if (!canvas) return;
-    canvas.dispatchEvent(new MouseEvent(type, { clientX, clientY, button: 0, buttons, bubbles: true, cancelable: true, view: window }));
+    // rotated landscape: noVNC reads the canvas box unrotated, so hand it the point in the same space
+    const p = toView(clientX, clientY);
+    canvas.dispatchEvent(new MouseEvent(type, { clientX: p.x, clientY: p.y, button: 0, buttons, bubbles: true, cancelable: true, view: window }));
   };
   const end = (e: { pointerId: number; clientX: number; clientY: number }) => {
     if (active.current !== e.pointerId) return;

@@ -113,7 +113,7 @@ after(async () => {
   fixture?.close();
 });
 
-test('operator flow: login, two sessions, remote control, isolation, crash, restart', { skip, timeout: 240_000 }, async (t) => {
+test('operator flow: login, two sessions, remote control, isolation, crash, restart', { skip, timeout: 300_000 }, async (t) => {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 860 } });
   const page = await ctx.newPage();
 
@@ -668,7 +668,7 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
     await phone.close();
   });
 
-  await t.test('game mode on iPhone 15 landscape (Safari size): game fills the height, menu explains Add to Home Screen', async () => {
+  await t.test('game mode on iPhone 15 (Safari size): landscape fills the height, the Landscape button turns the view with the phone upright', async () => {
     // Chromium with the iPhone 15 landscape viewport (Safari bars included) and user agent; not real Safari.
     const iphone = await browser.newContext({ ...devices['iPhone 15 landscape'], defaultBrowserType: undefined });
     const p = await iphone.newPage();
@@ -691,6 +691,58 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
     await p.locator('.game-rail-left button[aria-label="Menu"]').tap();
     await p.getByText('Tambahkan ke Layar Utama', { exact: false }).first().waitFor();
     await p.screenshot({ path: path.join(shots, '23-game-iphone15-menu.png') });
+    await p.getByRole('button', { name: 'Tutup menu' }).tap();
+
+    // Landscape button with the phone held upright: iPhone Safari cannot lock the screen,
+    // so the viewer turns itself 90° while the phone stays in portrait.
+    await p.evaluate(() => document.fullscreenElement && document.exitFullscreen()); // Chromium only; Safari has none
+    await p.setViewportSize(devices['iPhone 15'].viewport);
+    await p.locator('.game-dock').waitFor();
+    await p.screenshot({ path: path.join(shots, '24-game-iphone15-portrait-rotate-button.png') });
+    await p.getByRole('button', { name: 'Landscape', exact: true }).tap();
+    await p.locator('.viewer-rotated .game-rail-right').waitFor();
+    await p.waitForTimeout(800);
+    const pv = p.viewportSize();
+    // on screen the turned picture runs top-to-bottom and fills the phone's width (its height in the view)
+    const pic = await p.getByTestId('viewer-screen').locator('canvas').boundingBox();
+    assert.ok(pic.height > pic.width, `game picture is not turned (${pic.width}x${pic.height})`);
+    // Safari's own bars take part of the long side, so the turned picture is a bit narrower than the phone here
+    assert.ok(pic.width >= pv.width * 0.7, `turned game picture is too small (${pic.width} of ${pv.width})`);
+    // the button rails (left/right of the turned view = top/bottom of the screen) stay off the picture
+    const railL = await p.locator('.game-rail-left').boundingBox();
+    const railR = await p.locator('.game-rail-right').boundingBox();
+    assert.ok(railL.y + railL.height <= pic.y + 1, `left rail covers the turned game (${railL.y + railL.height} > ${pic.y})`);
+    assert.ok(railR.y >= pic.y + pic.height - 1, `right rail covers the turned game (${railR.y} < ${pic.y + pic.height})`);
+    await p.screenshot({ path: path.join(shots, '25-game-iphone15-rotated.png') });
+
+    // a finger moved down the screen moves right in the game, moved left moves down; 1280x720 remote screen
+    const scale = pic.height / 1280;
+    const at = async (x, y) => {
+      const before = await (await apiSession(p, 'A')).pageTitle;
+      await p.touchscreen.tap(x, y);
+      await waitUntil(async () => {
+        const t = (await apiSession(p, 'A')).pageTitle ?? '';
+        return t.startsWith('clicked:') && t !== before;
+      }, 15_000, 'direct touch in the turned view did not click A');
+      const [cx, cy] = (await apiSession(p, 'A')).pageTitle.slice('clicked:'.length).split(',').map(Number);
+      return { cx, cy };
+    };
+    const x0 = pic.x + pic.width * 0.6;
+    const y0 = pic.y + pic.height * 0.4;
+    const a = await at(x0, y0);
+    const b = await at(x0 - 60, y0 + 120);
+    const dx = b.cx - a.cx;
+    const dy = b.cy - a.cy;
+    assert.ok(Math.abs(dx - 120 / scale) <= 4, `finger down 120px should move ${Math.round(120 / scale)}px right in the game, moved ${dx}`);
+    assert.ok(Math.abs(dy - 60 / scale) <= 4, `finger left 60px should move ${Math.round(60 / scale)}px down in the game, moved ${dy}`);
+
+    // the menu opens inside the turned view, and "Kembali ke portrait" turns it back
+    await p.locator('.game-rail-left button[aria-label="Menu"]').tap();
+    await p.getByRole('menuitem', { name: 'Kembali ke portrait' }).waitFor();
+    await p.screenshot({ path: path.join(shots, '26-game-iphone15-rotated-menu.png') });
+    await p.getByRole('menuitem', { name: 'Kembali ke portrait' }).tap();
+    await p.locator('.game-dock').waitFor();
+    assert.equal(await p.locator('.viewer-rotated').count(), 0, 'view stayed turned');
     await iphone.close();
   });
 

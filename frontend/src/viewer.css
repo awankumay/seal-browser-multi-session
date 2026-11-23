@@ -254,3 +254,14 @@ body.trackpad-on > canvas { display: none !important; }
 .stream-stats .stats-bad b { color: var(--x-danger); }
 .game-menu-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .game-menu-grid-3 .game-btn:last-child:nth-child(odd) { grid-column: auto; }
+
+/* Landscape without the phone's auto-rotate (iPhone, or Android when the screen lock is refused):
+   the whole viewer is turned 90° while the phone stays in portrait. Its width is the screen height.
+   The phone's top edge (notch, status bar) becomes the left side, the home bar the right side. */
+.viewer.viewer-rotated { inset: auto; top: 0; left: 0; width: 100vh; width: 100dvh; height: 100vw; transform-origin: 0 0; transform: translateX(100vw) rotate(90deg); }
+.viewer-rotated.viewer-game { padding: 0; }
+.viewer-rotated.game-landscape { --rail-l: calc(max(4px, env(safe-area-inset-top, 0px)) + 60px); --rail-r: calc(max(4px, env(safe-area-inset-bottom, 0px)) + 60px); }
+.viewer-rotated .game-rail-left { left: max(4px, env(safe-area-inset-top, 0px)); }
+.viewer-rotated .game-rail-right { right: max(4px, env(safe-area-inset-bottom, 0px)); }
+.viewer-rotated .game-float .kb { max-height: 62vw; }
+.viewer-rotated .game-backdrop .game-pop { max-height: 90vw; padding-bottom: 16px; }
