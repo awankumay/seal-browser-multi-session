@@ -120,7 +120,8 @@ export async function buildApp(deps: AppDeps): Promise<App> {
           db,
           plans: config.plans,
           capacity,
-          cgroups: config.capacity.cgroupRoot ? new SessionCgroups(config.capacity.cgroupRoot, logger) : null,
+          // Session containers get their limits from the container engine.
+          cgroups: config.capacity.cgroupRoot && config.sessionRuntime === 'process' ? new SessionCgroups(config.capacity.cgroupRoot, logger) : null,
           accounts,
           trialHours: config.saas.trialHours,
           logger,

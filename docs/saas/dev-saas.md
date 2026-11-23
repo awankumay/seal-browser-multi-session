@@ -35,6 +35,22 @@ Status: branch `feat/saas-dev`. Belum untuk produksi (lihat "Belum ada" di bawah
 - Slot habis atau dicabut → sesinya dihentikan (cek tiap menit) dan tidak bisa di-start lagi. Profil tetap tersimpan.
 - Super Admin melihat kapasitas (angka saja) di tab Kapasitas, dan slot hanya "Dipakai/Belum dipakai", tanpa nama sesi.
 
+## Container per sesi (`SESSION_RUNTIME=container`)
+Default `process`: Xvfb dan Chromium jalan sebagai anak proses backend (cocok untuk mode single). Untuk pelanggan SaaS pakai `container`: setiap sesi punya container sendiri (session pod).
+
+1. Build image pod: `docker build -f deploy/session/Dockerfile -t seal-msb-session .` (Podman juga bisa, set `SESSION_CONTAINER_CLI=podman`).
+2. Set `SESSION_RUNTIME=container`. User layanan backend harus boleh menjalankan `docker` (Docker rootless atau Podman rootless lebih aman daripada grup `docker`, yang setara root).
+3. Opsional: `SESSION_CONTAINER_OCI_RUNTIME=runsc` (gVisor), `SESSION_CONTAINER_SECCOMP=<file>`, `SESSION_CONTAINER_NETWORK=<network>` (default `bridge`; `host` ditolak).
+
+Isi pod hanya Xvfb, xfwm4, x11vnc, dan Chromium; tidak ada kode backend atau rahasia. Setiap pod:
+- jalan sebagai user non-root (user backend, atau 10001 bila backend root; `SESSION_CONTAINER_USER` untuk mengganti), `--cap-drop ALL`, `no-new-privileges`, root filesystem read-only, `/tmp` tmpfs, IPC dan network namespace sendiri, maks 1024 proses;
+- hanya melihat dua folder: profil sesinya (`/profile`) dan folder runtime-nya (`/run/session`, berisi socket VNC). Profil sesi lain, data backend, dan socket X sesi lain tidak terlihat;
+- dibatasi oleh paketnya: `--cpus`, `--memory` (tanpa swap), `--cpu-shares` (dijamin 2048, lainnya 512), `/dev/dri` hanya untuk render GPU;
+- membawa Chromium policy (`deploy/session/policy.json`): password manager, autofill, sync, sign-in, dan download mati;
+- dibuang saat sesi berhenti (`--rm`). Stop mengirim SIGINT ke Chromium dulu supaya cookie login game tersimpan.
+
+Di mode ini Chromium selalu mode Manual (tanpa kanal otomasi), dan hanya Chromium. `SESSION_CGROUP_ROOT` diabaikan karena batas datang dari container engine.
+
 ## Yang dijamin dan diuji (`backend/test/unit/saas.test.ts`, `tenantIsolation.test.ts`)
 - Password pelanggan: HMAC dengan `PASSWORD_PEPPER`, lalu argon2id. Token e-mail disimpan sebagai hash SHA-256, sekali pakai, berbatas waktu.
 - Registrasi, login, dan lupa password menjawab sama untuk e-mail yang ada maupun tidak.
@@ -47,7 +63,7 @@ Status: branch `feat/saas-dev`. Belum untuk produksi (lihat "Belum ada" di bawah
 - MFA (TOTP/Passkey), batas percobaan login per akun, cek password bocor (HIBP).
 - Login disimpan di memori (Redis belum); restart = semua logout.
 - ID sesi masih global (1.4); RLS PostgreSQL (1.16) belum karena sesi masih di `sessions.json`.
-- Isolasi runtime (container per sesi, enkripsi profil) = Tahap 2.
+- Sisa Tahap 2: UID per tenant (pod semua tenant masih memakai UID yang sama), egress allowlist proxy, enkripsi profil + KMS, sandbox Chromium di dalam pod (seccomp khusus), node-agent untuk banyak server.
 - Owner belum bisa mengundang anggota tenant sendiri (saat ini lewat Super Admin).
 - Pembayaran (Midtrans/Xendit) untuk membeli slot sendiri: Tahap 4.5. Saat ini slot diberikan Super Admin.
 - Multi-node (pool node high/medium/low): Tahap 5.1; sekarang semua paket berjalan di satu server.

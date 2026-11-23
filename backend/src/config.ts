@@ -65,6 +65,18 @@ const envSchema = z.object({
   BROWSER_PATH_BRAVE: optionalString,
   BROWSER_PATH_OPERA: optionalString,
 
+  SESSION_RUNTIME: z.enum(['process', 'container']).default('process'),
+  SESSION_IMAGE: z.string().default('seal-msb-session:latest'),
+  SESSION_CONTAINER_CLI: z.string().default('docker'),
+  SESSION_CONTAINER_NETWORK: z
+    .string()
+    .regex(/^[A-Za-z0-9_.-]+$/)
+    .refine((v) => v !== 'host', 'SESSION_CONTAINER_NETWORK=host would put every session in the host network namespace')
+    .default('bridge'),
+  SESSION_CONTAINER_OCI_RUNTIME: optionalString,
+  SESSION_CONTAINER_SECCOMP: optionalString,
+  SESSION_CONTAINER_USER: z.string().regex(/^(\d+(:\d+)?)?$/, 'SESSION_CONTAINER_USER must be uid or uid:gid').default(''),
+
   BROWSER_START_TIMEOUT_MS: int(30000, 1000, 600000),
   NAVIGATION_TIMEOUT_MS: int(45000, 1000, 600000),
   SESSION_SHUTDOWN_TIMEOUT_MS: int(15000, 1000, 600000),
@@ -162,6 +174,16 @@ export interface AppConfig {
     startTimeoutMs: number;
     navigationTimeoutMs: number;
     shutdownTimeoutMs: number;
+  };
+  /** process = Xvfb/Chromium as backend children; container = one session pod per session. */
+  sessionRuntime: 'process' | 'container';
+  container: {
+    cli: string;
+    image: string;
+    network: string;
+    ociRuntime: string | undefined;
+    seccompProfile: string | undefined;
+    user: string;
   };
   recovery: { enabled: boolean; maxAttempts: number; backoffMs: number; bootStaggerMs: number };
   resources: { sampleIntervalMs: number; memoryWarnPercent: number; cpuWarnPercent: number; autoStopOnMemoryPercent: number | null };
@@ -340,7 +362,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, version = '0.1.
       executablePath: e.CHROMIUM_EXECUTABLE_PATH,
       extraArgs: (e.CHROMIUM_EXTRA_ARGS ?? '').split(/\s+/).filter(Boolean),
       webglMode: e.WEBGL_MODE,
-      defaultMode: e.BROWSER_MODE,
+      // Session containers have no automation channel.
+      defaultMode: e.SESSION_RUNTIME === 'container' ? 'manual' : e.BROWSER_MODE,
       defaultBrowser: e.DEFAULT_BROWSER,
       paths: {
         ...(e.BROWSER_PATH_CHROME ? { chrome: e.BROWSER_PATH_CHROME } : {}),
@@ -350,6 +373,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, version = '0.1.
       startTimeoutMs: e.BROWSER_START_TIMEOUT_MS,
       navigationTimeoutMs: e.NAVIGATION_TIMEOUT_MS,
       shutdownTimeoutMs: e.SESSION_SHUTDOWN_TIMEOUT_MS,
+    },
+    sessionRuntime: e.SESSION_RUNTIME,
+    container: {
+      cli: e.SESSION_CONTAINER_CLI,
+      image: e.SESSION_IMAGE,
+      network: e.SESSION_CONTAINER_NETWORK,
+      ociRuntime: e.SESSION_CONTAINER_OCI_RUNTIME,
+      seccompProfile: e.SESSION_CONTAINER_SECCOMP,
+      user: e.SESSION_CONTAINER_USER,
     },
     recovery: {
       enabled: e.AUTO_RECOVERY,
