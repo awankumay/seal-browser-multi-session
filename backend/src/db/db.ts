@@ -1,0 +1,120 @@
+import pg from 'pg';
+
+/** The small part of a SQL client the app uses; implemented by node-postgres and, in tests, by PGlite. */
+export interface Queryable {
+  query<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T[]>;
+}
+
+export interface Db extends Queryable {
+  /** Runs fn in one transaction; rolled back when fn throws. */
+  tx<T>(fn: (q: Queryable) => Promise<T>): Promise<T>;
+  close(): Promise<void>;
+}
+
+export function connectPostgres(url: string): Db {
+  const pool = new pg.Pool({ connectionString: url, max: 10 });
+  return {
+    async query<T>(sql: string, params: unknown[] = []) {
+      return (await pool.query(sql, params)).rows as T[];
+    },
+    async tx<T>(fn: (q: Queryable) => Promise<T>) {
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const q: Queryable = { query: async <R>(sql: string, params: unknown[] = []) => (await client.query(sql, params)).rows as R[] };
+        const out = await fn(q);
+        await client.query('COMMIT');
+        return out;
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        throw err;
+      } finally {
+        client.release();
+      }
+    },
+    close: () => pool.end(),
+  };
+}
+
+/** Ordered schema migrations; never edit a released one, append a new one instead. */
+const MIGRATIONS: string[] = [
+  `
+  CREATE TABLE tenants (
+    id uuid PRIMARY KEY,
+    name text NOT NULL CHECK (length(name) BETWEEN 1 AND 80),
+    status text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'suspended')),
+    created_at timestamptz NOT NULL DEFAULT now()
+  );
+  CREATE TABLE users (
+    id uuid PRIMARY KEY,
+    email text NOT NULL UNIQUE CHECK (email = lower(email)),
+    display_name text NOT NULL DEFAULT '',
+    password_hash text,
+    status text NOT NULL CHECK (status IN ('pending', 'active', 'suspended')),
+    email_verified_at timestamptz,
+    last_login_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now()
+  );
+  CREATE TABLE memberships (
+    tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    role text NOT NULL CHECK (role IN ('owner', 'player', 'viewer')),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (tenant_id, user_id)
+  );
+  CREATE UNIQUE INDEX memberships_one_tenant_per_user ON memberships(user_id);
+  CREATE TABLE auth_tokens (
+    token_hash text PRIMARY KEY,
+    purpose text NOT NULL CHECK (purpose IN ('verify_email', 'reset_password', 'invite')),
+    user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at timestamptz NOT NULL,
+    used_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now()
+  );
+  CREATE INDEX auth_tokens_user ON auth_tokens(user_id, purpose);
+  CREATE TABLE audit_log (
+    id bigserial PRIMARY KEY,
+    at timestamptz NOT NULL DEFAULT now(),
+    tenant_id uuid,
+    actor_type text NOT NULL CHECK (actor_type IN ('user', 'superadmin', 'system', 'anonymous')),
+    actor text,
+    action text NOT NULL,
+    target text,
+    ip text,
+    result text NOT NULL CHECK (result IN ('ok', 'denied', 'failed'))
+  );
+  CREATE INDEX audit_log_at ON audit_log(at DESC);
+  `,
+  // 2: package slots (docs/saas/infra-capacity.md §7). Plans themselves come from configuration.
+  `
+  CREATE TABLE slots (
+    id uuid PRIMARY KEY,
+    tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    plan_id text NOT NULL,
+    status text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'revoked')),
+    trial boolean NOT NULL DEFAULT false,
+    starts_at timestamptz NOT NULL DEFAULT now(),
+    expires_at timestamptz NOT NULL,
+    session_id text UNIQUE,
+    created_by text,
+    created_at timestamptz NOT NULL DEFAULT now()
+  );
+  CREATE INDEX slots_tenant ON slots(tenant_id)
+  `,
+];
+
+export async function migrate(db: Db): Promise<number> {
+  await db.query('CREATE TABLE IF NOT EXISTS schema_migrations (version int PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())');
+  const done = new Set((await db.query<{ version: number }>('SELECT version FROM schema_migrations')).map((r) => Number(r.version)));
+  let applied = 0;
+  for (let i = 0; i < MIGRATIONS.length; i += 1) {
+    const version = i + 1;
+    if (done.has(version)) continue;
+    await db.tx(async (q) => {
+      for (const stmt of MIGRATIONS[i]!.split(';').map((s) => s.trim()).filter(Boolean)) await q.query(stmt);
+      await q.query('INSERT INTO schema_migrations(version) VALUES ($1)', [version]);
+    });
+    applied += 1;
+  }
+  return applied;
+}

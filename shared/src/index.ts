@@ -54,6 +54,8 @@ export const createSessionSchema = z
     browserMode: z.enum(BROWSER_MODES).optional(),
     /** Defaults to DEFAULT_BROWSER from the server configuration. */
     browser: z.enum(BROWSER_KINDS).optional(),
+    /** SaaS mode: the package slot this session runs in (required there, ignored in single mode). */
+    planSlotId: z.uuid().optional(),
   })
   .strict();
 export type CreateSessionRequest = z.infer<typeof createSessionSchema>;
@@ -73,11 +75,210 @@ export type UpdateSessionRequest = z.infer<typeof updateSessionSchema>;
 
 export const loginSchema = z
   .object({
-    username: z.string().min(1).max(64),
+    /** Single mode: the admin user name. SaaS mode: the e-mail address. */
+    username: z.string().min(1).max(254),
     password: z.string().min(1).max(256),
   })
   .strict();
 export type LoginRequest = z.infer<typeof loginSchema>;
+
+// ---------------------------------------------------------------- SaaS accounts
+
+export const ROLES = ['owner', 'player', 'viewer'] as const;
+export type Role = (typeof ROLES)[number];
+export type UserStatus = 'pending' | 'active' | 'suspended';
+export type DeployMode = 'single' | 'saas';
+
+export const PASSWORD_MIN = 12;
+const password = z.string().min(PASSWORD_MIN, `Password minimal ${PASSWORD_MIN} karakter`).max(256);
+const email = z.email('E-mail tidak valid').max(254);
+const token = z.string().regex(/^[A-Za-z0-9_-]{20,100}$/, 'Link tidak valid');
+
+export const registerSchema = z
+  .object({
+    email,
+    password,
+    displayName: z.string().trim().min(1).max(80),
+    tenantName: z.string().trim().min(1).max(80),
+  })
+  .strict();
+export type RegisterRequest = z.infer<typeof registerSchema>;
+
+export const tokenSchema = z.object({ token }).strict();
+export const forgotPasswordSchema = z.object({ email }).strict();
+export const resetPasswordSchema = z.object({ token, password }).strict();
+export const acceptInviteSchema = z.object({ token, password, displayName: z.string().trim().min(1).max(80) }).strict();
+
+export const adminInviteSchema = z
+  .object({
+    email,
+    role: z.enum(ROLES),
+    displayName: z.string().trim().max(80).optional(),
+    tenantId: z.uuid().optional(),
+    tenantName: z.string().trim().min(1).max(80).optional(),
+  })
+  .strict()
+  .refine((v) => Boolean(v.tenantId) !== Boolean(v.tenantName), 'Pilih tenant yang ada atau isi nama tenant baru (salah satu)');
+export type AdminInviteRequest = z.infer<typeof adminInviteSchema>;
+
+export const adminUpdateUserSchema = z
+  .object({
+    displayName: z.string().trim().max(80).optional(),
+    status: z.enum(['active', 'suspended']).optional(),
+  })
+  .strict();
+export type AdminUpdateUserRequest = z.infer<typeof adminUpdateUserSchema>;
+
+// ---------------------------------------------------------------- SaaS packages (plans) and slots
+
+export const PLAN_TIERS = ['low', 'medium', 'high'] as const;
+export type PlanTier = (typeof PLAN_TIERS)[number];
+/** none: always software WebGL; preferred: GPU when a GPU slot is free; required: refuse to start without one. */
+export type PlanGpu = 'none' | 'preferred' | 'required';
+export type RenderClass = 'gpu' | 'software';
+
+/** A package: the resources one session gets. Sold as slots (one running session per slot). */
+export interface Plan {
+  id: string;
+  name: string;
+  tier: PlanTier;
+  cpuCores: number;
+  memoryMb: number;
+  gpu: PlanGpu;
+  width: number;
+  height: number;
+  fps: number;
+  /** Guaranteed: admitted only when its full share is free. Otherwise the host may overcommit it. */
+  guaranteed: boolean;
+  /** Given automatically once per tenant after e-mail verification. */
+  trial: boolean;
+}
+
+export type SlotStatus = 'active' | 'expired' | 'revoked';
+
+export interface PlanSlot {
+  id: string;
+  planId: string;
+  /** Null when the plan was removed from the catalog. */
+  plan: Plan | null;
+  status: SlotStatus;
+  trial: boolean;
+  startsAt: string;
+  expiresAt: string;
+  /** Session bound to this slot, if any (customer view only; the Super Admin never gets it). */
+  sessionId: string | null;
+}
+
+/** Super Admin view of a slot: no session id or label. */
+export type AdminSlot = Omit<PlanSlot, 'sessionId'> & { inUse: boolean };
+
+export const adminGrantSlotSchema = z
+  .object({
+    planId: z.string().regex(/^[a-z0-9-]{1,32}$/),
+    days: z.number().int().min(1).max(366),
+  })
+  .strict();
+export type AdminGrantSlotRequest = z.infer<typeof adminGrantSlotSchema>;
+
+export const adminUpdateSlotSchema = z
+  .object({
+    planId: z.string().regex(/^[a-z0-9-]{1,32}$/).optional(),
+    extendDays: z.number().int().min(1).max(366).optional(),
+  })
+  .strict()
+  .refine((v) => v.planId !== undefined || v.extendDays !== undefined, 'Isi paket baru atau tambahan hari');
+export type AdminUpdateSlotRequest = z.infer<typeof adminUpdateSlotSchema>;
+
+/** What a running session actually got from its plan. */
+export interface SessionSpec {
+  planId: string;
+  tier: PlanTier;
+  render: RenderClass;
+  cpuCores: number;
+  memoryMb: number;
+  width: number;
+  height: number;
+  fps: number;
+  guaranteed: boolean;
+}
+
+/** Per-plan quota of this node: how many slots are sold, running, and still fit. */
+export interface PlanQuota {
+  planId: string;
+  name: string;
+  tier: PlanTier;
+  /** Active slots of this plan (all tenants). */
+  sold: number;
+  running: number;
+  /** Slots of only this plan that would fit on an empty node (with SLOT_OVERSELL). */
+  maxPerNode: number;
+  /** More slots of this plan that can still be sold without overselling the node. */
+  sellable: number;
+  /** More sessions of this plan that could start right now. */
+  startableNow: number;
+}
+
+/** Host capacity in numbers only (Super Admin): no tenant, session or screen information. */
+export interface CapacityStatus {
+  cpu: { budgetCores: number; reservedCores: number; soldCores: number };
+  memory: { budgetMb: number; reservedMb: number; soldMb: number };
+  gpu: { slots: number; used: number; sold: number };
+  running: Record<PlanTier, number>;
+  plans: PlanQuota[];
+  overcommitRatio: number;
+  /** Sold slots may use up to budget x this (1 = every sold slot can run at the same time). */
+  slotOversell: number;
+  cgroupEnforced: boolean;
+}
+
+export interface AuthConfig {
+  mode: DeployMode;
+}
+
+export interface AdminAuthStatus {
+  authenticated: boolean;
+  username?: string;
+  csrfToken?: string;
+}
+
+/** What the Super Admin sees about a user: no browser sessions, no profile data. */
+export interface AdminUser {
+  id: string;
+  email: string;
+  displayName: string;
+  status: UserStatus;
+  emailVerified: boolean;
+  tenantId: string | null;
+  tenantName: string | null;
+  role: Role | null;
+  createdAt: string;
+  lastLoginAt: string | null;
+}
+
+export interface AdminTenant {
+  id: string;
+  name: string;
+  status: 'active' | 'suspended';
+  createdAt: string;
+  memberCount: number;
+  /** Package slots that are active now. */
+  activeSlots: number;
+  /** Count only: the Super Admin never sees which sessions or what they show. */
+  sessionCount: number;
+}
+
+/** Content-free audit record: who did what to which account, never screen, keys or URLs. */
+export interface AdminAuditEntry {
+  id: number;
+  at: string;
+  tenantId: string | null;
+  actorType: 'user' | 'superadmin' | 'system' | 'anonymous';
+  actor: string | null;
+  action: string;
+  target: string | null;
+  ip: string | null;
+  result: 'ok' | 'denied' | 'failed';
+}
 
 export interface ResourceUsage {
   /**
@@ -130,6 +331,10 @@ export interface SessionInfo {
   uptimeSeconds: number | null;
   resources: ResourceUsage | null;
   viewerAvailable: boolean;
+  /** SaaS mode: package slot of this session. */
+  planSlotId: string | null;
+  /** While running in SaaS mode: what the session got from its package. */
+  spec: SessionSpec | null;
 }
 
 export interface SessionLogEntry {
@@ -208,6 +413,9 @@ export interface AuthStatus {
   authenticated: boolean;
   username?: string;
   csrfToken?: string;
+  /** SaaS mode: the caller's tenant and role. */
+  tenantName?: string;
+  role?: Role;
 }
 
 export interface PublicSettings {

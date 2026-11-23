@@ -1,3 +1,4 @@
+import { viewRect } from './rotation';
 import { TrackpadGestures, accelerate, clamp, type MouseButtonName } from './trackpad';
 
 const BUTTON_BIT: Record<MouseButtonName, number> = { left: 1, right: 2 };
@@ -75,8 +76,8 @@ export class RemoteMouse {
   private bounds() {
     const c = this.canvas();
     if (!c) return null;
-    const s = this.stage.getBoundingClientRect();
-    const r = c.getBoundingClientRect();
+    const s = viewRect(this.stage);
+    const r = viewRect(c);
     const left = Math.max(r.left, s.left) - s.left;
     const top = Math.max(r.top, s.top) - s.top;
     const right = Math.min(r.right, s.right) - s.left - 1;

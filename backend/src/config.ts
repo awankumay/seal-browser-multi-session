@@ -1,7 +1,8 @@
 import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
-import { BROWSER_KINDS, BROWSER_MODES, type BrowserKind, type BrowserMode } from '@seal-msb/shared';
+import { readFileSync } from 'node:fs';
+import { BROWSER_KINDS, BROWSER_MODES, PLAN_TIERS, type BrowserKind, type BrowserMode, type Plan } from '@seal-msb/shared';
 
 const bool = (def: boolean) =>
   z
@@ -64,6 +65,18 @@ const envSchema = z.object({
   BROWSER_PATH_BRAVE: optionalString,
   BROWSER_PATH_OPERA: optionalString,
 
+  SESSION_RUNTIME: z.enum(['process', 'container']).default('process'),
+  SESSION_IMAGE: z.string().default('seal-msb-session:latest'),
+  SESSION_CONTAINER_CLI: z.string().default('docker'),
+  SESSION_CONTAINER_NETWORK: z
+    .string()
+    .regex(/^[A-Za-z0-9_.-]+$/)
+    .refine((v) => v !== 'host', 'SESSION_CONTAINER_NETWORK=host would put every session in the host network namespace')
+    .default('bridge'),
+  SESSION_CONTAINER_OCI_RUNTIME: optionalString,
+  SESSION_CONTAINER_SECCOMP: optionalString,
+  SESSION_CONTAINER_USER: z.string().regex(/^(\d+(:\d+)?)?$/, 'SESSION_CONTAINER_USER must be uid or uid:gid').default(''),
+
   BROWSER_START_TIMEOUT_MS: int(30000, 1000, 600000),
   NAVIGATION_TIMEOUT_MS: int(45000, 1000, 600000),
   SESSION_SHUTDOWN_TIMEOUT_MS: int(15000, 1000, 600000),
@@ -78,6 +91,39 @@ const envSchema = z.object({
   AUTO_STOP_ON_MEMORY_PERCENT: z.coerce.number().int().min(50).max(100).optional(),
 
   VIEWER_TOKEN_TTL_SECONDS: int(60, 10, 3600),
+
+  /** "single": one administrator (self-hosted, default). "saas": customer accounts in PostgreSQL; ADMIN_* becomes the Super Admin. */
+  DEPLOY_MODE: z.enum(['single', 'saas']).default('single'),
+  DATABASE_URL: optionalString,
+  /** Public address of the dashboard, used in e-mailed links (https://msb.example.com). */
+  PUBLIC_URL: optionalString,
+  /** smtp(s)://user:pass@host:port; without it, links are written to the server log (development only). */
+  SMTP_URL: optionalString,
+  MAIL_FROM: z.string().default('Seal MSB <no-reply@localhost>'),
+  /** Secret mixed into every customer password hash (HMAC before argon2id); keep it outside the database. */
+  PASSWORD_PEPPER: optionalString,
+  ARGON2_MEMORY_KIB: int(65536, 1024, 1048576),
+
+  /** SaaS packages: JSON file with an array of plans; without it the built-in Trial/Low/Medium/High are used. */
+  PLANS_FILE: optionalString,
+  /** Hours of the Trial slot given once per tenant after e-mail verification; 0 turns it off. */
+  TRIAL_HOURS: int(24, 0, 24 * 366),
+  /** Host budget for sessions. Defaults: all cores / all memory of this machine. */
+  HOST_CPU_CORES: z.coerce.number().positive().max(1024).optional(),
+  HOST_MEMORY_MB: z.coerce.number().int().positive().optional(),
+  /** Kept free for the OS, Nginx, Docker, other sites and this backend. */
+  HOST_RESERVED_CPU: z.coerce.number().min(0).max(1024).default(2),
+  HOST_RESERVED_MEMORY_MB: int(3072, 0, 16 * 1024 * 1024),
+  /** How many sessions may render WebGL on the GPU at once (0: no GPU sessions). */
+  GPU_SESSION_SLOTS: int(0, 0, 64),
+  /** Counted against memory for GPU sessions (iGPUs such as the 680M use system RAM). */
+  GPU_MEMORY_MB_PER_SESSION: int(512, 0, 65536),
+  /** CPU of non-guaranteed plans is counted divided by this (1 = no overcommit). */
+  CPU_OVERCOMMIT: z.coerce.number().min(1).max(8).default(1.5),
+  /** Slots sold per node may use up to budget x this; 1 = every sold slot can run at once. */
+  SLOT_OVERSELL: z.coerce.number().min(1).max(10).default(1),
+  /** Delegated cgroup v2 directory; when set, each session gets cpu.max / memory.max / pids.max there. */
+  SESSION_CGROUP_ROOT: optionalString,
 
   AUTOMATION_ENABLED: bool(false),
   AUTOMATION_ALLOWED_ROUTINES: optionalString,
@@ -129,10 +175,84 @@ export interface AppConfig {
     navigationTimeoutMs: number;
     shutdownTimeoutMs: number;
   };
+  /** process = Xvfb/Chromium as backend children; container = one session pod per session. */
+  sessionRuntime: 'process' | 'container';
+  container: {
+    cli: string;
+    image: string;
+    network: string;
+    ociRuntime: string | undefined;
+    seccompProfile: string | undefined;
+    user: string;
+  };
   recovery: { enabled: boolean; maxAttempts: number; backoffMs: number; bootStaggerMs: number };
   resources: { sampleIntervalMs: number; memoryWarnPercent: number; cpuWarnPercent: number; autoStopOnMemoryPercent: number | null };
   viewer: { tokenTtlMs: number };
   automation: { enabled: boolean; allowedRoutines: string[] };
+  mode: 'single' | 'saas';
+  saas: {
+    databaseUrl: string | null;
+    publicUrl: string;
+    smtpUrl: string | null;
+    mailFrom: string;
+    pepper: string;
+    argon2MemoryKib: number;
+    trialHours: number;
+  };
+  plans: Plan[];
+  capacity: {
+    cpuCores: number;
+    memoryMb: number;
+    reservedCpu: number;
+    reservedMemoryMb: number;
+    gpuSlots: number;
+    gpuMemoryMb: number;
+    overcommit: number;
+    slotOversell: number;
+    cgroupRoot: string | null;
+  };
+}
+
+const planSchema = z
+  .object({
+    id: z.string().regex(/^[a-z0-9-]{1,32}$/),
+    name: z.string().min(1).max(40),
+    tier: z.enum(PLAN_TIERS),
+    cpuCores: z.number().positive().max(64),
+    memoryMb: z.number().int().min(256).max(65536),
+    gpu: z.enum(['none', 'preferred', 'required']),
+    width: z.number().int().min(640).max(3840),
+    height: z.number().int().min(480).max(2160),
+    fps: z.number().int().min(1).max(60),
+    guaranteed: z.boolean(),
+    trial: z.boolean().default(false),
+  })
+  .strict();
+
+/** Starting values; measure on the real server (docs/saas/infra-capacity.md §7) and override with PLANS_FILE. */
+export const DEFAULT_PLANS: Plan[] = [
+  { id: 'trial', name: 'Trial', tier: 'low', cpuCores: 2, memoryMb: 1024, gpu: 'none', width: 1280, height: 720, fps: 15, guaranteed: false, trial: true },
+  { id: 'low', name: 'Low', tier: 'low', cpuCores: 2, memoryMb: 1024, gpu: 'none', width: 1280, height: 720, fps: 15, guaranteed: false, trial: false },
+  { id: 'medium', name: 'Medium', tier: 'medium', cpuCores: 3, memoryMb: 1536, gpu: 'preferred', width: 1280, height: 720, fps: 30, guaranteed: true, trial: false },
+  { id: 'high', name: 'High', tier: 'high', cpuCores: 2, memoryMb: 2048, gpu: 'required', width: 1600, height: 900, fps: 30, guaranteed: true, trial: false },
+];
+
+function loadPlans(file: string | undefined, issues: string[]): Plan[] {
+  if (!file) return DEFAULT_PLANS;
+  try {
+    const parsed = z.array(planSchema).min(1).safeParse(JSON.parse(readFileSync(file, 'utf8')));
+    if (!parsed.success) {
+      issues.push(`PLANS_FILE: ${parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`);
+      return [];
+    }
+    const ids = new Set(parsed.data.map((p) => p.id));
+    if (ids.size !== parsed.data.length) issues.push('PLANS_FILE: plan ids must be unique');
+    if (parsed.data.filter((p) => p.trial).length > 1) issues.push('PLANS_FILE: at most one plan may have trial=true');
+    return parsed.data;
+  } catch (err) {
+    issues.push(`PLANS_FILE: cannot read ${file} (${(err as Error).message.split('\n')[0]})`);
+    return [];
+  }
 }
 
 export class ConfigError extends Error {
@@ -177,6 +297,20 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, version = '0.1.
   if (e.DISPLAY_BASE + HARD_MAX_SESSIONS > 65535) issues.push('DISPLAY_BASE too large');
 
   const automationRoutines = splitList(e.AUTOMATION_ALLOWED_ROUTINES);
+  if (e.DEPLOY_MODE === 'saas') {
+    if (!e.DATABASE_URL) issues.push('DATABASE_URL is required when DEPLOY_MODE=saas');
+    if (!e.PUBLIC_URL) issues.push('PUBLIC_URL is required when DEPLOY_MODE=saas (used in e-mailed links)');
+    if (!e.PASSWORD_PEPPER || e.PASSWORD_PEPPER.length < 32) issues.push('PASSWORD_PEPPER (at least 32 characters, `openssl rand -hex 32`) is required when DEPLOY_MODE=saas');
+    if (e.NODE_ENV === 'production' && !e.SMTP_URL) issues.push('SMTP_URL is required in production when DEPLOY_MODE=saas');
+  }
+  if (e.PUBLIC_URL) {
+    try {
+      new URL(e.PUBLIC_URL);
+    } catch {
+      issues.push('PUBLIC_URL is not a valid URL');
+    }
+  }
+  const plans = e.DEPLOY_MODE === 'saas' ? loadPlans(e.PLANS_FILE, issues) : DEFAULT_PLANS;
   if (issues.length) throw new ConfigError(issues);
 
   let trustProxy: boolean | string = e.TRUST_PROXY;
@@ -228,7 +362,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, version = '0.1.
       executablePath: e.CHROMIUM_EXECUTABLE_PATH,
       extraArgs: (e.CHROMIUM_EXTRA_ARGS ?? '').split(/\s+/).filter(Boolean),
       webglMode: e.WEBGL_MODE,
-      defaultMode: e.BROWSER_MODE,
+      // Session containers have no automation channel.
+      defaultMode: e.SESSION_RUNTIME === 'container' ? 'manual' : e.BROWSER_MODE,
       defaultBrowser: e.DEFAULT_BROWSER,
       paths: {
         ...(e.BROWSER_PATH_CHROME ? { chrome: e.BROWSER_PATH_CHROME } : {}),
@@ -238,6 +373,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, version = '0.1.
       startTimeoutMs: e.BROWSER_START_TIMEOUT_MS,
       navigationTimeoutMs: e.NAVIGATION_TIMEOUT_MS,
       shutdownTimeoutMs: e.SESSION_SHUTDOWN_TIMEOUT_MS,
+    },
+    sessionRuntime: e.SESSION_RUNTIME,
+    container: {
+      cli: e.SESSION_CONTAINER_CLI,
+      image: e.SESSION_IMAGE,
+      network: e.SESSION_CONTAINER_NETWORK,
+      ociRuntime: e.SESSION_CONTAINER_OCI_RUNTIME,
+      seccompProfile: e.SESSION_CONTAINER_SECCOMP,
+      user: e.SESSION_CONTAINER_USER,
     },
     recovery: {
       enabled: e.AUTO_RECOVERY,
@@ -253,6 +397,28 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, version = '0.1.
     },
     viewer: { tokenTtlMs: e.VIEWER_TOKEN_TTL_SECONDS * 1000 },
     automation: { enabled: e.AUTOMATION_ENABLED, allowedRoutines: automationRoutines },
+    mode: e.DEPLOY_MODE,
+    saas: {
+      databaseUrl: e.DATABASE_URL ?? null,
+      publicUrl: (e.PUBLIC_URL ?? `http://localhost:${e.PORT}`).replace(/\/+$/, ''),
+      smtpUrl: e.SMTP_URL ?? null,
+      mailFrom: e.MAIL_FROM,
+      pepper: e.PASSWORD_PEPPER ?? '',
+      argon2MemoryKib: e.ARGON2_MEMORY_KIB,
+      trialHours: e.TRIAL_HOURS,
+    },
+    plans,
+    capacity: {
+      cpuCores: e.HOST_CPU_CORES ?? os.cpus().length,
+      memoryMb: e.HOST_MEMORY_MB ?? Math.floor(os.totalmem() / 1048576),
+      reservedCpu: e.HOST_RESERVED_CPU,
+      reservedMemoryMb: e.HOST_RESERVED_MEMORY_MB,
+      gpuSlots: e.GPU_SESSION_SLOTS,
+      gpuMemoryMb: e.GPU_MEMORY_MB_PER_SESSION,
+      overcommit: e.CPU_OVERCOMMIT,
+      slotOversell: e.SLOT_OVERSELL,
+      cgroupRoot: e.SESSION_CGROUP_ROOT ? path.resolve(e.SESSION_CGROUP_ROOT) : null,
+    },
   };
 }
 

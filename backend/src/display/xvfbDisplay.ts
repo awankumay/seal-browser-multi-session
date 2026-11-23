@@ -95,7 +95,7 @@ export class XvfbDisplayDriver implements DisplayDriver {
       const p = new ManagedProcess(
         'x11vnc',
         this.config.x11vncPath,
-        ['-display', display, '-auth', xauthority, '-rfbport', '0', '-unixsock', vncSocket, '-forever', '-shared', '-nopw', '-quiet', '-noxdamage', '-nobell', '-norc'],
+        ['-display', display, '-auth', xauthority, '-rfbport', '0', '-unixsock', vncSocket, '-forever', '-shared', '-nopw', '-quiet', '-noxdamage', '-nobell', '-norc', ...(opts.fps ? ['-wait', String(Math.max(5, Math.round(1000 / opts.fps))), '-defer', String(Math.max(5, Math.round(1000 / opts.fps)))] : [])],
         { env: childEnv },
       );
       vnc = p;

@@ -8,7 +8,19 @@ import { Logo, useConfirm } from './common';
 const navLink =
   'inline-flex h-8 items-center rounded-md px-3 font-medium text-muted-foreground no-underline hover:bg-muted hover:text-foreground aria-[current=page]:bg-muted aria-[current=page]:text-foreground pointer-coarse:h-11';
 
-export function Layout({ children, username, onLoggedOut }: { children: ReactNode; username: string; onLoggedOut: () => void }) {
+export function Layout({
+  children,
+  username,
+  onLoggedOut,
+  showSystem = true,
+  showPlans = false,
+}: {
+  children: ReactNode;
+  username: string;
+  onLoggedOut: () => void;
+  showSystem?: boolean;
+  showPlans?: boolean;
+}) {
   const confirm = useConfirm();
   const { navigate, path } = useRouter();
   const logout = async () => {
@@ -37,9 +49,16 @@ export function Layout({ children, username, onLoggedOut }: { children: ReactNod
           <Link to="/" active={onSessions} className={navLink}>
             Sesi
           </Link>
-          <Link to="/system" active={onSystem} className={navLink}>
-            Sistem
-          </Link>
+          {showPlans && (
+            <Link to="/plans" active={path === '/plans'} className={navLink}>
+              Paket
+            </Link>
+          )}
+          {showSystem && (
+            <Link to="/system" active={onSystem} className={navLink}>
+              Sistem
+            </Link>
+          )}
         </nav>
         <div className="ml-auto flex items-center gap-3">
           <span className="hidden text-[13px] text-muted-foreground sm:inline">{username}</span>

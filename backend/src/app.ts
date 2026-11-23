@@ -10,17 +10,29 @@ import type { AppConfig } from './config.js';
 import type { Logger } from './logger.js';
 import { AdminSessionStore } from './auth/adminSessions.js';
 import { adminSessionFromRaw, originMatches, registerAuth } from './auth/plugin.js';
+import { authorize, ownsResource, type Action } from './authz/policy.js';
 import { BrowserRegistry } from './browser/registry.js';
 import type { BrowserDriver } from './browser/types.js';
 import type { DisplayDriver } from './display/types.js';
 import { HttpError } from './errors.js';
 import { authRoutes } from './routes/auth.js';
+import { accountRoutes } from './routes/accounts.js';
+import { adminRoutes } from './routes/admin.js';
+import { AccountError, AccountService } from './accounts/accounts.js';
+import { PasswordHasher } from './accounts/passwordHash.js';
+import { connectPostgres, migrate, type Db } from './db/db.js';
+import { logMailer, smtpMailer, type Mailer } from './mail/mailer.js';
+import type { SuperAdminPrincipal } from './auth/plugin.js';
 import { sessionRoutes } from './routes/sessions.js';
 import { systemRoutes } from './routes/system.js';
 import { SessionError, SessionManager, type SessionErrorCode } from './sessions/manager.js';
 import { SessionLogRegistry } from './sessions/sessionLogs.js';
 import { SessionStore } from './sessions/store.js';
 import { CgroupCpu } from './system/cgroupCpu.js';
+import { CapacityManager } from './capacity/capacity.js';
+import { SessionCgroups } from './capacity/sessionCgroups.js';
+import { PlanError, PlanService } from './plans/plans.js';
+import { planRoutes } from './routes/plans.js';
 import { ResourceMonitor } from './system/resourceMonitor.js';
 import { ViewerTokenStore } from './viewer/tokens.js';
 import { VncProxy } from './viewer/vncProxy.js';
@@ -32,7 +44,13 @@ const SESSION_ERROR_STATUS: Record<SessionErrorCode, number> = {
   INVALID: 400,
   CONFLICT: 409,
   START_FAILED: 500,
+  CAPACITY: 409,
+  PLAN_INACTIVE: 409,
 };
+const PLAN_ERROR_STATUS: Record<PlanError['code'], number> = { NOT_FOUND: 404, INVALID: 400, CONFLICT: 409 };
+
+/** How often running SaaS sessions are checked for an expired or revoked slot. */
+const SLOT_SWEEP_MS = 60_000;
 
 export interface AppDeps {
   config: AppConfig;
@@ -43,14 +61,31 @@ export interface AppDeps {
   browsers?: BrowserRegistry;
   /** Disable the periodic sampler in unit tests. */
   startMonitor?: boolean;
+  /** SaaS mode: database (tests pass PGlite); default connects to DATABASE_URL. */
+  db?: Db;
+  /** SaaS mode: outgoing mail (tests capture it). */
+  mailer?: Mailer;
+}
+
+const ACCOUNT_ERROR_STATUS: Record<AccountError['code'], number> = { INVALID_TOKEN: 400, EMAIL_TAKEN: 409, NOT_FOUND: 404, INVALID: 400 };
+
+export interface RoutePolicy {
+  method: string;
+  url: string;
+  policy: Action;
 }
 
 export interface App {
   app: FastifyInstance;
+  /** Every /api route with its declared authorization action. */
+  routes: RoutePolicy[];
   manager: SessionManager;
   monitor: ResourceMonitor;
   proxy: VncProxy;
   adminSessions: AdminSessionStore;
+  capacity: CapacityManager;
+  /** Stop sessions whose slot expired or was revoked (runs every minute in SaaS mode). */
+  sweepSlots(): Promise<void>;
   /** Graceful shutdown: close viewers, stop browsers (desired state kept), close HTTP. */
   close(): Promise<void>;
 }
@@ -65,7 +100,35 @@ export async function buildApp(deps: AppDeps): Promise<App> {
   const browsers = deps.browsers ?? new BrowserRegistry(config.browser);
   const found = await browsers.scan();
   logger.info({ browsers: found.filter((b) => b.path).map((b) => `${b.kind}=${b.path}`) }, 'browsers detected');
-  const manager = new SessionManager({ config, store, logs, displayDriver: deps.displayDriver, browserDriver: deps.browserDriver, browsers, logger });
+
+  // SaaS mode: customer accounts live in PostgreSQL; the env admin becomes the Super Admin.
+  let db: Db | null = null;
+  let accounts: AccountService | null = null;
+  let superAdmins: AdminSessionStore<SuperAdminPrincipal> | undefined;
+  if (config.mode === 'saas') {
+    db = deps.db ?? connectPostgres(config.saas.databaseUrl!);
+    const applied = await migrate(db);
+    if (applied) logger.info({ applied }, 'database migrations applied');
+    const mailer = deps.mailer ?? (config.saas.smtpUrl ? smtpMailer(config.saas.smtpUrl, config.saas.mailFrom) : logMailer(logger));
+    accounts = new AccountService({ db, hasher: new PasswordHasher(config.saas.pepper, config.saas.argon2MemoryKib), mailer, publicUrl: config.saas.publicUrl, logger });
+    superAdmins = new AdminSessionStore<SuperAdminPrincipal>(config.auth.sessionTtlMs);
+  }
+  const capacity = new CapacityManager(config.capacity);
+  const plans =
+    db && accounts
+      ? new PlanService({
+          db,
+          plans: config.plans,
+          capacity,
+          // Session containers get their limits from the container engine.
+          cgroups: config.capacity.cgroupRoot && config.sessionRuntime === 'process' ? new SessionCgroups(config.capacity.cgroupRoot, logger) : null,
+          accounts,
+          trialHours: config.saas.trialHours,
+          logger,
+        })
+      : null;
+
+  const manager = new SessionManager({ config, store, logs, displayDriver: deps.displayDriver, browserDriver: deps.browserDriver, browsers, logger, ...(plans ? { gate: plans } : {}) });
   await manager.init();
   const monitor = new ResourceMonitor(config, manager, logger);
   const adminSessions = new AdminSessionStore(config.auth.sessionTtlMs);
@@ -115,7 +178,13 @@ export async function buildApp(deps: AppDeps): Promise<App> {
   });
   await app.register(rateLimit, { global: true, max: config.auth.apiRateLimitPerMinute, timeWindow: 60_000 });
 
-  registerAuth(app, config, adminSessions);
+  // Every /api route registered below must declare a policy (see authz/policy.ts); collected for tests.
+  const routes: RoutePolicy[] = [];
+  app.addHook('onRoute', (r) => {
+    if (!r.url.startsWith('/api/')) return;
+    for (const method of Array.isArray(r.method) ? r.method : [r.method]) routes.push({ method, url: r.url, policy: r.config?.policy as Action });
+  });
+  registerAuth(app, config, adminSessions, { sessionTenant: (id) => manager.tenantOf(id), superAdmins });
 
   // Audit log: every state-changing call and every failure; routine polling only at debug.
   app.addHook('onResponse', async (req, reply) => {
@@ -131,6 +200,12 @@ export async function buildApp(deps: AppDeps): Promise<App> {
     if (err instanceof HttpError) {
       status = err.statusCode;
       body = { error: err.code, message: err.message, details: err.details };
+    } else if (err instanceof AccountError) {
+      status = ACCOUNT_ERROR_STATUS[err.code];
+      body = { error: err.code, message: err.message };
+    } else if (err instanceof PlanError) {
+      status = PLAN_ERROR_STATUS[err.code];
+      body = { error: err.code, message: err.message };
     } else if (err instanceof SessionError) {
       status = SESSION_ERROR_STATUS[err.code];
       body = { error: err.code, message: err.message };
@@ -152,7 +227,15 @@ export async function buildApp(deps: AppDeps): Promise<App> {
     manager,
     tokens,
     {
-      adminSessionFromRequest: (req) => adminSessionFromRaw(app, config, adminSessions, req),
+      holderFromRequest: (req) => {
+        const login = adminSessionFromRaw(app, config, adminSessions, req);
+        return login ? { loginId: login.id, tenantId: login.principal.tenantId, userId: login.principal.userId } : null;
+      },
+      mayView: (holder, sessionId) => {
+        const login = adminSessions.get(holder.loginId);
+        if (!login || login.principal.tenantId !== holder.tenantId || login.principal.userId !== holder.userId) return false;
+        return ownsResource(login.principal, manager.tenantOf(sessionId)) && authorize(login.principal, 'session.view');
+      },
       originAllowed: (req) => {
         const origin = req.headers.origin;
         // Browsers always send Origin on WebSocket upgrades; require it.
@@ -162,8 +245,13 @@ export async function buildApp(deps: AppDeps): Promise<App> {
     logger,
   );
 
-  authRoutes(app, config, adminSessions);
-  sessionRoutes(app, { config, manager, logs, tokens, proxy, cgroupCpu: new CgroupCpu() });
+  authRoutes(app, config, adminSessions, accounts);
+  if (accounts && superAdmins && plans) {
+    accountRoutes(app, config, accounts, adminSessions, plans);
+    adminRoutes(app, { config, accounts, superAdmins, logins: adminSessions, manager, plans });
+    planRoutes(app, plans);
+  }
+  sessionRoutes(app, { config, manager, logs, tokens, proxy, cgroupCpu: new CgroupCpu(), plans });
   systemRoutes(app, { config, manager, monitor });
 
   const dist = config.paths.frontendDist;
@@ -192,7 +280,7 @@ export async function buildApp(deps: AppDeps): Promise<App> {
 
   adminSessions.onDestroy((sid) => {
     proxy.closeAdmin(sid);
-    tokens.revokeForAdmin(sid);
+    tokens.revokeForLogin(sid);
   });
   app.server.on('upgrade', (req, socket, head) => {
     // An exception here is outside Fastify and would kill the process before any auth check.
@@ -210,21 +298,36 @@ export async function buildApp(deps: AppDeps): Promise<App> {
 
   if (deps.startMonitor !== false) monitor.start();
 
+  // SaaS: stop sessions whose package slot expired or was revoked.
+  const sweepSlots = async () => {
+    if (!plans) return;
+    for (const id of await plans.inactiveSessionIds(manager.runningIds())) {
+      await manager.stop(id, 'Masa paket habis').catch(() => undefined);
+    }
+  };
+  const slotSweep = plans && deps.startMonitor !== false ? setInterval(() => void sweepSlots().catch((err: Error) => logger.warn({ err: err.message }, 'slot sweep failed')), SLOT_SWEEP_MS) : null;
+  slotSweep?.unref();
+
   let closed = false;
   return {
     app,
+    routes,
     manager,
     monitor,
     proxy,
     adminSessions,
+    capacity,
+    sweepSlots,
     close: async () => {
       if (closed) return;
       closed = true;
+      if (slotSweep) clearInterval(slotSweep);
       monitor.stop();
       proxy.closeAll();
       await manager.shutdown();
       await app.close();
       await logs.close();
+      if (db && !deps.db) await db.close();
     },
   };
 }

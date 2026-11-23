@@ -1,8 +1,9 @@
 import { EventEmitter } from 'node:events';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { BROWSER_NAMES, type BrowserKind, type BrowserMode, type CreateSessionRequest, type ResourceUsage, type SessionHealth, type SessionInfo, type SessionState, type UpdateSessionRequest } from '@seal-msb/shared';
+import { BROWSER_NAMES, type BrowserKind, type BrowserMode, type CreateSessionRequest, type ResourceUsage, type SessionHealth, type SessionInfo, type SessionSpec, type SessionState, type UpdateSessionRequest } from '@seal-msb/shared';
 import { HARD_MAX_SESSIONS, isAllowedStartUrl, type AppConfig } from '../config.js';
+import { DEFAULT_TENANT } from '../authz/policy.js';
 import { BrowserRegistry } from '../browser/registry.js';
 import type { BrowserDriver, BrowserHandle } from '../browser/types.js';
 import type { DisplayDriver, DisplayHandle } from '../display/types.js';
@@ -13,7 +14,19 @@ import { sleep } from '../util/time.js';
 import type { SessionLogRegistry } from './sessionLogs.js';
 import type { SessionRecord, SessionStore } from './store.js';
 
-export type SessionErrorCode = 'NOT_FOUND' | 'ALREADY_EXISTS' | 'LIMIT_REACHED' | 'INVALID' | 'CONFLICT' | 'START_FAILED';
+export type SessionErrorCode = 'NOT_FOUND' | 'ALREADY_EXISTS' | 'LIMIT_REACHED' | 'INVALID' | 'CONFLICT' | 'START_FAILED' | 'CAPACITY' | 'PLAN_INACTIVE';
+
+/**
+ * SaaS admission (plans/plans.ts): checks the session's package slot and reserves
+ * host capacity before a start; null spec = no plan (single mode, host defaults).
+ */
+export interface StartGate {
+  admit(record: SessionRecord): Promise<SessionSpec | null>;
+  /** Called after the session's processes are gone. */
+  release(sessionId: string): void;
+  /** Called once the browser runs, with its process IDs (for cgroup limits). */
+  started?(sessionId: string, spec: SessionSpec, pids: number[]): Promise<void>;
+}
 
 export class SessionError extends Error {
   constructor(
@@ -38,6 +51,7 @@ interface Runtime {
   recoveryTimer: NodeJS.Timeout | null;
   stableTimer: NodeJS.Timeout | null;
   resources: ResourceUsage | null;
+  spec: SessionSpec | null;
 }
 
 type StartReason = 'manual' | 'recovery' | 'boot' | 'restart';
@@ -54,6 +68,7 @@ export interface SessionManagerDeps {
   /** Installed-browser lookup; defaults to one built from the configuration. */
   browsers?: BrowserRegistry;
   logger: Logger;
+  gate?: StartGate;
 }
 
 /**
@@ -88,8 +103,30 @@ export class SessionManager extends EventEmitter {
 
   // ---------------------------------------------------------------- queries
 
+  /** All sessions on this host. API routes must use listForTenant instead. */
   list(): SessionInfo[] {
     return this.deps.store.list().map((r) => this.toInfo(r));
+  }
+
+  listForTenant(tenantId: string): SessionInfo[] {
+    return this.deps.store
+      .list()
+      .filter((r) => (r.tenantId ?? DEFAULT_TENANT) === tenantId)
+      .map((r) => this.toInfo(r));
+  }
+
+  /** Sessions created by one user (used to stop them when the user is suspended). */
+  idsOwnedBy(userId: string): string[] {
+    return this.deps.store
+      .list()
+      .filter((r) => r.ownerUserId === userId)
+      .map((r) => r.id);
+  }
+
+  /** Owning tenant of a session, or null when it does not exist. */
+  tenantOf(id: string): string | null {
+    const r = this.deps.store.get(id);
+    return r ? (r.tenantId ?? DEFAULT_TENANT) : null;
   }
 
   get(id: string): SessionInfo {
@@ -154,7 +191,7 @@ export class SessionManager extends EventEmitter {
 
   // ---------------------------------------------------------------- CRUD
 
-  async create(req: CreateSessionRequest): Promise<SessionInfo> {
+  async create(req: CreateSessionRequest, owner: { tenantId: string; userId: string } = { tenantId: DEFAULT_TENANT, userId: 'admin' }): Promise<SessionInfo> {
     const { store } = this.deps;
     if (store.get(req.id)) throw new SessionError('ALREADY_EXISTS', `Session ${req.id} already exists`);
     if (store.list().length >= this.config.maxSessions) {
@@ -178,6 +215,9 @@ export class SessionManager extends EventEmitter {
 
     const record: SessionRecord = {
       id: req.id,
+      tenantId: owner.tenantId,
+      ownerUserId: owner.userId,
+      ...(req.planSlotId ? { planSlotId: req.planSlotId } : {}),
       label: req.label ?? `Session ${req.id}`,
       startUrl,
       autoStart: req.autoStart ?? false,
@@ -238,7 +278,7 @@ export class SessionManager extends EventEmitter {
         throw new SessionError('CONFLICT', `Stop session ${id} before deleting it (state ${rt.state})`);
       }
       this.clearTimers(rt);
-      await this.cleanupRuntime(rt);
+      await this.cleanupRuntime(id, rt);
       let profileMovedTo: string | null = null;
       if (opts.deleteProfile) {
         const trash = path.join(this.config.paths.data, 'trash');
@@ -342,11 +382,21 @@ export class SessionManager extends EventEmitter {
     if (reason === 'manual' || reason === 'restart') rt.recoveryAttempts = 0;
     if (reason === 'manual') await this.deps.store.update(id, { desiredState: 'RUNNING' });
 
-    await this.cleanupRuntime(rt);
+    await this.cleanupRuntime(id, rt);
+    let spec: SessionSpec | null;
+    try {
+      spec = (await this.deps.gate?.admit(record)) ?? null;
+    } catch (err) {
+      if (err instanceof SessionError) this.log(id, 'warn', `Not started: ${err.message}`);
+      throw err;
+    }
+    rt.spec = spec;
     rt.generation += 1;
     const generation = rt.generation;
     this.setState(id, rt, 'STARTING');
-    this.log(id, 'info', `Starting (${reason})`);
+    this.log(id, 'info', `Starting (${reason})${spec ? `, package ${spec.planId}: ${spec.cpuCores} CPU, ${spec.memoryMb} MB, ${spec.render === 'gpu' ? 'GPU' : 'software'} WebGL, ${spec.width}x${spec.height} @ ${spec.fps} fps` : ''}`);
+    const width = spec?.width ?? this.config.display.width;
+    const height = spec?.height ?? this.config.display.height;
 
     const displayNumber = this.displayNumber(record);
     const mode = record.browserMode ?? 'playwright';
@@ -357,9 +407,10 @@ export class SessionManager extends EventEmitter {
         {
           sessionId: id,
           displayNumber,
-          width: this.config.display.width,
-          height: this.config.display.height,
+          width,
+          height,
           depth: this.config.display.depth,
+          ...(spec ? { fps: spec.fps } : {}),
           runtimeDir: path.join(this.config.paths.runtime, id),
           timeoutMs: this.config.browser.startTimeoutMs,
         },
@@ -377,8 +428,9 @@ export class SessionManager extends EventEmitter {
           profileDir: this.profileDir(id, kind),
           startUrl: record.startUrl,
           env: rt.display.env,
-          width: this.config.display.width,
-          height: this.config.display.height,
+          width,
+          height,
+          ...(spec ? { webglMode: this.webglModeFor(spec), spec } : {}),
           startTimeoutMs: this.config.browser.startTimeoutMs,
           navigationTimeoutMs: this.config.browser.navigationTimeoutMs,
         },
@@ -395,7 +447,7 @@ export class SessionManager extends EventEmitter {
     } catch (err) {
       const message = safeText((err as Error).message, 500) ?? 'Unknown start error';
       this.log(id, 'error', `Start failed: ${message}`);
-      await this.cleanupRuntime(rt);
+      await this.cleanupRuntime(id, rt);
       this.setState(id, rt, 'ERROR');
       await this.deps.store.update(id, { lastError: message });
       if (reason === 'recovery' || reason === 'boot') this.scheduleRecovery(id, rt);
@@ -416,6 +468,7 @@ export class SessionManager extends EventEmitter {
     }, STABLE_RESET_MS);
     rt.stableTimer.unref();
     this.log(id, 'info', `Running on display :${displayNumber}${rt.display?.vncSocketPath() ? ' with remote viewer' : ' (remote viewer unavailable)'}`);
+    if (spec && this.deps.gate?.started) await this.deps.gate.started(id, spec, this.sessionPids(id));
     void this.refreshTitle(id);
   }
 
@@ -432,7 +485,7 @@ export class SessionManager extends EventEmitter {
     this.setState(id, rt, 'STOPPING');
     this.emit('session-stopping', id);
     this.log(id, 'info', `${why}…`);
-    await this.cleanupRuntime(rt);
+    await this.cleanupRuntime(id, rt);
     rt.startedAt = null;
     rt.resources = null;
     this.setState(id, rt, 'STOPPED');
@@ -454,7 +507,7 @@ export class SessionManager extends EventEmitter {
     this.clearTimers(rt);
     void this.deps.store.update(id, { crashCount: record.crashCount + 1, lastError: safeText(reason, 500), lastStoppedAt: new Date().toISOString() });
     void this.exclusive(id, async () => {
-      if (rt.generation === generation) await this.cleanupRuntime(rt);
+      if (rt.generation === generation) await this.cleanupRuntime(id, rt);
     }).then(() => this.scheduleRecovery(id, rt));
   }
 
@@ -476,12 +529,22 @@ export class SessionManager extends EventEmitter {
     rt.recoveryTimer.unref();
   }
 
-  private async cleanupRuntime(rt: Runtime): Promise<void> {
+  private async cleanupRuntime(id: string, rt: Runtime): Promise<void> {
     const { browser, display } = rt;
     rt.browser = null;
     rt.display = null;
     if (browser) await browser.close(this.config.browser.shutdownTimeoutMs).catch(() => undefined);
     if (display) await display.stop().catch(() => undefined);
+    if (rt.spec) {
+      rt.spec = null;
+      this.deps.gate?.release(id);
+    }
+  }
+
+  /** GPU sessions get hardware WebGL; software sessions are kept off the GPU when the host has one. */
+  private webglModeFor(spec: SessionSpec): AppConfig['browser']['webglMode'] {
+    if (spec.render === 'gpu') return 'gpu';
+    return this.config.browser.webglMode === 'gpu' || this.config.capacity.gpuSlots > 0 ? 'swiftshader' : this.config.browser.webglMode;
   }
 
   private clearTimers(rt: Runtime): void {
@@ -530,6 +593,7 @@ export class SessionManager extends EventEmitter {
       recoveryTimer: null,
       stableTimer: null,
       resources: null,
+      spec: null,
     };
   }
 
@@ -547,6 +611,9 @@ export class SessionManager extends EventEmitter {
   }
 
   private checkBrowser(browser: BrowserKind, mode: BrowserMode): void {
+    if (this.config.sessionRuntime === 'container' && (browser !== 'chromium' || mode !== 'manual')) {
+      throw new SessionError('INVALID', 'Session containers run Chromium in manual mode only');
+    }
     try {
       this.browsers.checkSelectable(browser, mode);
     } catch (err) {
@@ -600,6 +667,8 @@ export class SessionManager extends EventEmitter {
       uptimeSeconds: rt.startedAt ? Math.round((Date.now() - rt.startedAt) / 1000) : null,
       resources: rt.state === 'RUNNING' ? rt.resources : null,
       viewerAvailable: viewer,
+      planSlotId: r.planSlotId ?? null,
+      spec: rt.state === 'RUNNING' || rt.state === 'STARTING' ? rt.spec : null,
     };
   }
 }

@@ -118,7 +118,8 @@ export class PlaywrightBrowserDriver implements BrowserDriver {
 }
 
 /** Launch flags shared by both browser modes. Remote-debugging flags are always dropped. */
-export function buildChromiumArgs(config: AppConfig['browser'], opts: Pick<BrowserLaunchOptions, 'width' | 'height'>): string[] {
+export function buildChromiumArgs(config: AppConfig['browser'], opts: Pick<BrowserLaunchOptions, 'width' | 'height' | 'webglMode'>): string[] {
+  const webglMode = opts.webglMode ?? config.webglMode;
   const args = [
     `--window-size=${opts.width},${opts.height}`,
     '--window-position=0,0',
@@ -132,9 +133,9 @@ export function buildChromiumArgs(config: AppConfig['browser'], opts: Pick<Brows
   // Chromium only falls back to software WebGL (SwiftShader) on a machine without a GPU,
   // such as Xvfb on a VPS, when --enable-unsafe-swiftshader is set. Playwright adds it on its
   // own, a plain Chromium (manual mode) does not: without it the game canvas stays black.
-  if (config.webglMode === 'auto') args.push('--enable-unsafe-swiftshader');
-  if (config.webglMode === 'swiftshader') args.push('--use-angle=swiftshader', '--enable-unsafe-swiftshader');
-  if (config.webglMode === 'gpu') args.push('--ignore-gpu-blocklist', '--enable-gpu-rasterization');
+  if (webglMode === 'auto') args.push('--enable-unsafe-swiftshader');
+  if (webglMode === 'swiftshader') args.push('--use-angle=swiftshader', '--enable-unsafe-swiftshader');
+  if (webglMode === 'gpu') args.push('--ignore-gpu-blocklist', '--enable-gpu-rasterization');
   for (const a of config.extraArgs) {
     // Never allow a debugging port to be opened through configuration.
     if (/^--remote-debugging-(port|address)/.test(a)) continue;
