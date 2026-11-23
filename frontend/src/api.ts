@@ -1,4 +1,12 @@
 import type {
+  AdminAuditEntry,
+  AdminAuthStatus,
+  AdminInviteRequest,
+  AdminTenant,
+  AdminUpdateUserRequest,
+  AdminUser,
+  AuthConfig,
+  RegisterRequest,
   ApiError,
   AuthStatus,
   AutomationResult,
@@ -28,6 +36,8 @@ export class ApiRequestError extends Error {
 
 /** The CSRF token lives only in memory; it is re-fetched from /api/auth/me after a reload. */
 let csrfToken: string | null = null;
+/** Super Admin realm has its own login and CSRF token (SaaS mode). */
+let adminCsrfToken: string | null = null;
 let onUnauthenticated: (() => void) | null = null;
 
 export function setUnauthenticatedHandler(fn: () => void): void {
@@ -39,7 +49,9 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   // Always typed: a proxy (Cloudflare) may forward a bodyless POST as chunked, which Fastify
   // rejects with 415 when there is no content type. An empty JSON body parses as no body.
   if (method !== 'GET') headers['content-type'] = 'application/json';
-  if (method !== 'GET' && csrfToken) headers['x-csrf-token'] = csrfToken;
+  const adminRealm = path.startsWith('/api/admin/');
+  const csrf = adminRealm ? adminCsrfToken : csrfToken;
+  if (method !== 'GET' && csrf) headers['x-csrf-token'] = csrf;
   let res: Response;
   try {
     res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), credentials: 'same-origin', cache: 'no-store' });
@@ -50,7 +62,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   const data = text ? (JSON.parse(text) as unknown) : undefined;
   if (!res.ok) {
     const err = (data ?? {}) as Partial<ApiError>;
-    if (res.status === 401 && path !== '/api/auth/login') {
+    if (res.status === 401 && !adminRealm && path !== '/api/auth/login') {
       csrfToken = null;
       onUnauthenticated?.();
     }
@@ -92,4 +104,36 @@ export const api = {
   rescanBrowsers: () => request<BrowsersResponse>('POST', '/api/system/browsers/rescan'),
   routines: () => request<{ enabled: boolean; routines: AutomationRoutineInfo[] }>('GET', '/api/automation/routines'),
   runRoutine: (id: string, routine: string) => request<AutomationResult>('POST', `/api/sessions/${encodeURIComponent(id)}/automation/${routine}`),
+
+  // SaaS self-service (public)
+  authConfig: () => request<AuthConfig>('GET', '/api/auth/config'),
+  register: (req: RegisterRequest) => request<{ ok: true }>('POST', '/api/auth/register', req),
+  verifyEmail: (token: string) => request<{ ok: true }>('POST', '/api/auth/verify-email', { token }),
+  forgotPassword: (email: string) => request<{ ok: true }>('POST', '/api/auth/forgot-password', { email }),
+  resetPassword: (token: string, password: string) => request<{ ok: true }>('POST', '/api/auth/reset-password', { token, password }),
+  acceptInvite: (token: string, password: string, displayName: string) => request<{ ok: true }>('POST', '/api/auth/accept-invite', { token, password, displayName }),
+};
+
+/** Super Admin API (SaaS mode). Nothing here can reach a customer's browser session. */
+export const adminApi = {
+  async me(): Promise<AdminAuthStatus> {
+    const s = await request<AdminAuthStatus>('GET', '/api/admin/auth/me');
+    adminCsrfToken = s.csrfToken ?? null;
+    return s;
+  },
+  async login(username: string, password: string): Promise<AdminAuthStatus> {
+    const s = await request<AdminAuthStatus>('POST', '/api/admin/auth/login', { username, password });
+    adminCsrfToken = s.csrfToken ?? null;
+    return s;
+  },
+  async logout(): Promise<void> {
+    await request('POST', '/api/admin/auth/logout');
+    adminCsrfToken = null;
+  },
+  users: (q?: string) => request<{ users: AdminUser[] }>('GET', `/api/admin/users${q ? `?q=${encodeURIComponent(q)}` : ''}`),
+  tenants: () => request<{ tenants: AdminTenant[] }>('GET', '/api/admin/tenants'),
+  invite: (req: AdminInviteRequest) => request<AdminUser>('POST', '/api/admin/users/invite', req),
+  updateUser: (id: string, req: AdminUpdateUserRequest) => request<AdminUser>('PATCH', `/api/admin/users/${encodeURIComponent(id)}`, req),
+  sendReset: (id: string) => request<{ ok: true }>('POST', `/api/admin/users/${encodeURIComponent(id)}/password-reset`),
+  logs: (limit = 100) => request<{ entries: AdminAuditEntry[] }>('GET', `/api/admin/logs?limit=${limit}`),
 };

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactElement } from 'react';
 import { api, setUnauthenticatedHandler } from './api';
 import { matchPath, useRouter } from './router';
 import { Layout } from './components/Layout';
@@ -8,18 +8,32 @@ import { DashboardPage } from './pages/DashboardPage';
 import { SessionPage } from './pages/SessionPage';
 import { ViewerPage } from './pages/ViewerPage';
 import { SystemPage } from './pages/SystemPage';
+import { AcceptInvitePage, ForgotPasswordPage, RegisterPage, ResetPasswordPage, VerifyEmailPage } from './pages/AccountPages';
+import { AdminApp } from './pages/AdminPage';
+import type { DeployMode } from '@seal-msb/shared';
+
+const PUBLIC_PAGES: Record<string, () => ReactElement> = {
+  '/register': RegisterPage,
+  '/verify-email': VerifyEmailPage,
+  '/forgot-password': ForgotPasswordPage,
+  '/reset-password': ResetPasswordPage,
+  '/accept-invite': AcceptInvitePage,
+};
 
 export function App() {
   const [user, setUser] = useState<string | null>(null);
+  const [mode, setMode] = useState<DeployMode>('single');
   const [checking, setChecking] = useState(true);
   const [bootError, setBootError] = useState<Error | null>(null);
   const { path, navigate } = useRouter();
 
   useEffect(() => {
     setUnauthenticatedHandler(() => setUser(null));
-    api
-      .me()
-      .then((s) => setUser(s.authenticated ? (s.username ?? 'admin') : null))
+    Promise.all([api.authConfig().catch(() => ({ mode: 'single' as const })), api.me()])
+      .then(([c, s]) => {
+        setMode(c.mode);
+        setUser(s.authenticated ? (s.username ?? 'admin') : null);
+      })
       .catch((e: Error) => setBootError(e))
       .finally(() => setChecking(false));
   }, []);
@@ -32,9 +46,17 @@ export function App() {
       </div>
     );
 
+  if (mode === 'saas') {
+    // The Super Admin console has its own login and never shares the customer's.
+    if (path === '/admin' || path.startsWith('/admin/')) return <AdminApp />;
+    const Public = PUBLIC_PAGES[path];
+    if (Public) return <Public />;
+  }
+
   if (!user) {
     return (
       <LoginPage
+        mode={mode}
         onLoggedIn={(u) => {
           setUser(u);
           if (path === '/login') navigate('/', { replace: true });
@@ -56,13 +78,14 @@ export function App() {
   let page;
   if (sessionId) page = <SessionPage key={sessionId} id={sessionId} />;
   // Settings became the Konfigurasi tab of Sistem; the old address still works.
+  else if (mode === 'saas' && (path === '/system' || path === '/settings')) page = <ErrorAlert error="Halaman Sistem hanya untuk operator server." />;
   else if (path === '/settings') page = <SystemPage key="config" initialTab="config" />;
   else if (path === '/system') page = <SystemPage key="status" />;
   else if (path === '/' || path === '/login') page = <DashboardPage />;
   else page = <ErrorAlert error="Halaman tidak ditemukan." />;
 
   return (
-    <Layout username={user} onLoggedOut={() => setUser(null)}>
+    <Layout username={user} onLoggedOut={() => setUser(null)} showSystem={mode === 'single'}>
       {page}
     </Layout>
   );

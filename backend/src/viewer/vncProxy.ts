@@ -5,13 +5,15 @@ import { WebSocketServer, type WebSocket } from 'ws';
 import { SESSION_ID_PATTERN, type StreamStats } from '@seal-msb/shared';
 import type { Logger } from '../logger.js';
 import type { SessionManager } from '../sessions/manager.js';
-import type { ViewerTokenStore } from './tokens.js';
+import type { ViewerHolder, ViewerTokenStore } from './tokens.js';
 
 export const VNC_PATH_RE = /^\/api\/sessions\/([^/]+)\/vnc$/;
 
 export interface UpgradeAuth {
-  /** Returns the admin session id for a valid dashboard cookie, else null. */
-  adminSessionFromRequest(req: IncomingMessage): string | null;
+  /** The login behind a valid dashboard cookie, else null. */
+  holderFromRequest(req: IncomingMessage): ViewerHolder | null;
+  /** Checked again at connect time: does that login (still) own the session and may it view it? */
+  mayView(holder: ViewerHolder, sessionId: string): boolean;
   originAllowed(req: IncomingMessage): boolean;
 }
 
@@ -61,9 +63,11 @@ export class VncProxy {
     };
     if (!SESSION_ID_PATTERN.test(sessionId)) return (reject(400, 'Bad Request'), true);
     if (!this.auth.originAllowed(req)) return (reject(403, 'Forbidden'), true);
-    const adminSessionId = this.auth.adminSessionFromRequest(req);
-    if (!adminSessionId) return (reject(401, 'Unauthorized'), true);
-    if (!this.tokens.consume(url.searchParams.get('token'), sessionId, adminSessionId)) return (reject(403, 'Forbidden'), true);
+    const holder = this.auth.holderFromRequest(req);
+    if (!holder) return (reject(401, 'Unauthorized'), true);
+    if (!this.tokens.consume(url.searchParams.get('token'), sessionId, holder)) return (reject(403, 'Forbidden'), true);
+    if (!this.auth.mayView(holder, sessionId)) return (reject(403, 'Forbidden'), true);
+    const adminSessionId = holder.loginId;
     const socketPath = this.manager.vncSocketPath(sessionId);
     if (!socketPath) return (reject(409, 'Conflict'), true);
 

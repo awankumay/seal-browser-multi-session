@@ -112,3 +112,25 @@ export async function waitFor(fn: () => boolean | Promise<boolean>, timeoutMs = 
   }
   throw new Error('waitFor timed out');
 }
+
+/** In-process PostgreSQL (PGlite) behind the app's Db interface, for SaaS tests. */
+export async function pgliteDb(): Promise<import('../../src/db/db.js').Db> {
+  const { PGlite } = await import('@electric-sql/pglite');
+  const pg = new PGlite();
+  const wrap = (q: { query: (sql: string, params?: unknown[]) => Promise<{ rows: unknown[] }> }) => ({
+    query: async <T>(sql: string, params: unknown[] = []) => (await q.query(sql, params)).rows as T[],
+  });
+  return {
+    ...wrap(pg),
+    tx: (fn) => pg.transaction((t) => fn(wrap(t))),
+    close: () => pg.close(),
+  };
+}
+
+export const SAAS_ENV = {
+  DEPLOY_MODE: 'saas',
+  DATABASE_URL: 'postgres://unused',
+  PUBLIC_URL: 'https://msb.test',
+  PASSWORD_PEPPER: 'p'.repeat(40),
+  ARGON2_MEMORY_KIB: '1024',
+};

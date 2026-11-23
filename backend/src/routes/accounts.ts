@@ -1,0 +1,41 @@
+import type { FastifyInstance } from 'fastify';
+import { acceptInviteSchema, forgotPasswordSchema, registerSchema, resetPasswordSchema, tokenSchema } from '@seal-msb/shared';
+import type { AppConfig } from '../config.js';
+import { parseOrThrow } from '../errors.js';
+import type { AccountService } from '../accounts/accounts.js';
+import type { AdminSessionStore } from '../auth/adminSessions.js';
+
+/** SaaS self-service: register, verify e-mail, forgot/reset password, accept invite. All public and rate limited. */
+export function accountRoutes(app: FastifyInstance, config: AppConfig, accounts: AccountService, logins: AdminSessionStore): void {
+  const limited = { policy: 'public' as const, rateLimit: { max: config.auth.loginRateLimitMax, timeWindow: config.auth.loginRateLimitWindowMs } };
+
+  app.post('/api/auth/register', { config: limited }, async (req, reply) => {
+    await accounts.register(parseOrThrow(registerSchema, req.body ?? {}), req.ip);
+    // Same answer for new and existing e-mails.
+    return reply.code(202).send({ ok: true });
+  });
+
+  app.post('/api/auth/verify-email', { config: limited }, async (req) => {
+    await accounts.verifyEmail(parseOrThrow(tokenSchema, req.body ?? {}).token, req.ip);
+    return { ok: true };
+  });
+
+  app.post('/api/auth/forgot-password', { config: limited }, async (req, reply) => {
+    await accounts.forgotPassword(parseOrThrow(forgotPasswordSchema, req.body ?? {}).email, req.ip);
+    return reply.code(202).send({ ok: true });
+  });
+
+  app.post('/api/auth/reset-password', { config: limited }, async (req) => {
+    const body = parseOrThrow(resetPasswordSchema, req.body ?? {});
+    const userId = await accounts.resetPassword(body.token, body.password, req.ip);
+    // Every device of that user is logged out; their viewer streams close with the logins.
+    logins.destroyForUser(userId);
+    return { ok: true };
+  });
+
+  app.post('/api/auth/accept-invite', { config: limited }, async (req) => {
+    const body = parseOrThrow(acceptInviteSchema, req.body ?? {});
+    await accounts.acceptInvite(body.token, body.password, body.displayName, req.ip);
+    return { ok: true };
+  });
+}

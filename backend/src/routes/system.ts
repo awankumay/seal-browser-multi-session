@@ -7,7 +7,7 @@ import type { ResourceMonitor } from '../system/resourceMonitor.js';
 export function systemRoutes(app: FastifyInstance, deps: { config: AppConfig; manager: SessionManager; monitor: ResourceMonitor }): void {
   const { config, manager, monitor } = deps;
 
-  app.get('/api/health', { config: { rateLimit: false } }, async (_req, reply) => {
+  app.get('/api/health', { config: { policy: 'public', rateLimit: false } }, async (_req, reply) => {
     const sessions = manager.list();
     const crashed = sessions.filter((s) => s.state === 'CRASHED' || s.state === 'ERROR').length;
     const body: HealthResponse = {
@@ -19,7 +19,7 @@ export function systemRoutes(app: FastifyInstance, deps: { config: AppConfig; ma
     return reply.header('cache-control', 'no-store').send(body);
   });
 
-  app.get('/api/system/resources', async () => monitor.current());
+  app.get('/api/system/resources', { config: { policy: 'system.read' } }, async () => monitor.current());
 
   const browsersBody = (): BrowsersResponse => {
     const sessions = manager.list();
@@ -29,13 +29,13 @@ export function systemRoutes(app: FastifyInstance, deps: { config: AppConfig; ma
       scannedAt: manager.browsers.scannedAt?.toISOString() ?? null,
     };
   };
-  app.get('/api/system/browsers', async () => browsersBody());
-  app.post('/api/system/browsers/rescan', async () => {
+  app.get('/api/system/browsers', { config: { policy: 'system.read' } }, async () => browsersBody());
+  app.post('/api/system/browsers/rescan', { config: { policy: 'system.manage' } }, async () => {
     await manager.browsers.scan();
     return browsersBody();
   });
 
-  app.get('/api/settings', async (): Promise<PublicSettings> => ({
+  app.get('/api/settings', { config: { policy: 'self' } }, async (): Promise<PublicSettings> => ({
     gameUrl: config.gameUrl,
     allowedStartOrigins: config.allowedStartOrigins,
     maxSessions: config.maxSessions,

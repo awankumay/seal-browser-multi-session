@@ -16,15 +16,21 @@
     "@fastify/helmet": "13.2.0",
     "@fastify/rate-limit": "11.2.1",
     "@fastify/static": "10.1.8",
+    "@node-rs/argon2": "2.2.2",
     "@seal-msb/shared": "0.1.0",
     "fastify": "5.12.7",
+    "nodemailer": "10.4.0",
+    "pg": "8.23.1",
     "pino": "10.4.0",
     "playwright": "1.63.0",
     "ws": "8.22.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.5.15",
     "@types/node": "22.20.5",
+    "@types/nodemailer": "8.0.2",
+    "@types/pg": "8.23.1",
     "@types/ws": "8.18.2",
     "tsx": "4.23.15",
     "vitest": "5.0.5"
