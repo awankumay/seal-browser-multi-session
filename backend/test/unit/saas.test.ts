@@ -392,7 +392,7 @@ describe('SaaS: packages (slots) and capacity', () => {
   });
 
   it('refuses High when the GPU is full, lets Medium fall back to software, and enforces the CPU budget', async () => {
-    const ctx = await setup({ MAX_SESSIONS: '5' });
+    const ctx = await setup({ MAX_SESSIONS: '5', SLOT_OVERSELL: '2' });
     const { who: ana, admin, tenantId } = await tenantWithAdmin(ctx);
     const ids = [await grant(ctx, admin, tenantId, 'high'), await grant(ctx, admin, tenantId, 'high'), await grant(ctx, admin, tenantId, 'medium'), await grant(ctx, admin, tenantId, 'medium')];
     for (const [i, slot] of ids.entries()) expect((await create(ctx, ana, `s${i}`, slot)).statusCode).toBe(201);
@@ -461,6 +461,30 @@ describe('SaaS: packages (slots) and capacity', () => {
 
     const actions = (await req(ctx, admin, 'GET', '/api/admin/logs')).json().entries.map((e: { action: string }) => e.action);
     expect(actions).toEqual(expect.arrayContaining(['slot.trial', 'slot.grant', 'slot.revoke', 'slot.update']));
+  });
+
+  it('does not sell more slots than the node can run, and shows the quota per plan', async () => {
+    const ctx = await setup();
+    const { admin, tenantId } = await tenantWithAdmin(ctx);
+    const trial = (await req(ctx, admin, 'GET', `/api/admin/tenants/${tenantId}/slots`)).json().slots[0].id;
+    await grant(ctx, admin, tenantId, 'high');
+    // The node has one GPU slot: a second High would never be able to run.
+    const over = await req(ctx, admin, 'POST', `/api/admin/tenants/${tenantId}/slots`, { planId: 'high', days: 30 });
+    expect([over.statusCode, over.json().error, over.json().message]).toEqual([409, 'CONFLICT', 'Kuota node untuk paket High sudah habis. Cabut slot lain, atau tambah kapasitas server.']);
+    expect((await req(ctx, admin, 'PATCH', `/api/admin/slots/${trial}`, { planId: 'high' })).statusCode).toBe(409);
+
+    const cap = (await req(ctx, admin, 'GET', '/api/admin/capacity')).json();
+    const q = Object.fromEntries(cap.plans.map((p: { planId: string }) => [p.planId, p]));
+    expect(q.high).toMatchObject({ sold: 1, maxPerNode: 1, sellable: 0 });
+    expect(q.trial).toMatchObject({ sold: 1 });
+    // Sold: High 2 cores + Trial 2/1.5 = 3.33 of 8; Medium needs 3 guaranteed cores, so one more fits.
+    expect(q.medium).toMatchObject({ sellable: 1 });
+    expect(cap).toMatchObject({ slotOversell: 1, gpu: { slots: 1, sold: 1 }, cpu: { soldCores: 3.33 } });
+
+    // Revoking frees the quota.
+    const slots = (await req(ctx, admin, 'GET', `/api/admin/tenants/${tenantId}/slots`)).json().slots;
+    await req(ctx, admin, 'DELETE', `/api/admin/slots/${slots.find((s: { planId: string }) => s.planId === 'high').id}`);
+    expect((await req(ctx, admin, 'POST', `/api/admin/tenants/${tenantId}/slots`, { planId: 'high', days: 30 })).statusCode).toBe(201);
   });
 
   it('validates admin input and keeps package routes out of reach of customers', async () => {

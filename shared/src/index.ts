@@ -202,13 +202,32 @@ export interface SessionSpec {
   guaranteed: boolean;
 }
 
+/** Per-plan quota of this node: how many slots are sold, running, and still fit. */
+export interface PlanQuota {
+  planId: string;
+  name: string;
+  tier: PlanTier;
+  /** Active slots of this plan (all tenants). */
+  sold: number;
+  running: number;
+  /** Slots of only this plan that would fit on an empty node (with SLOT_OVERSELL). */
+  maxPerNode: number;
+  /** More slots of this plan that can still be sold without overselling the node. */
+  sellable: number;
+  /** More sessions of this plan that could start right now. */
+  startableNow: number;
+}
+
 /** Host capacity in numbers only (Super Admin): no tenant, session or screen information. */
 export interface CapacityStatus {
-  cpu: { budgetCores: number; reservedCores: number };
-  memory: { budgetMb: number; reservedMb: number };
-  gpu: { slots: number; used: number };
+  cpu: { budgetCores: number; reservedCores: number; soldCores: number };
+  memory: { budgetMb: number; reservedMb: number; soldMb: number };
+  gpu: { slots: number; used: number; sold: number };
   running: Record<PlanTier, number>;
+  plans: PlanQuota[];
   overcommitRatio: number;
+  /** Sold slots may use up to budget x this (1 = every sold slot can run at the same time). */
+  slotOversell: number;
   cgroupEnforced: boolean;
 }
 

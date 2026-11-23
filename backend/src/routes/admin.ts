@@ -8,7 +8,6 @@ import type { AdminSessionStore } from '../auth/adminSessions.js';
 import { safeEqual, verifyPassword } from '../auth/password.js';
 import { adminCookieName, clearSessionCookie, setSessionCookie, type SuperAdminPrincipal } from '../auth/plugin.js';
 import type { SessionManager } from '../sessions/manager.js';
-import type { CapacityManager } from '../capacity/capacity.js';
 import type { PlanService } from '../plans/plans.js';
 
 const userParams = z.object({ userId: z.uuid() }).strict();
@@ -24,9 +23,9 @@ const logsQuery = z.object({ limit: z.coerce.number().int().min(1).max(500).defa
  */
 export function adminRoutes(
   app: FastifyInstance,
-  deps: { config: AppConfig; accounts: AccountService; superAdmins: AdminSessionStore<SuperAdminPrincipal>; logins: AdminSessionStore; manager: SessionManager; plans: PlanService; capacity: CapacityManager },
+  deps: { config: AppConfig; accounts: AccountService; superAdmins: AdminSessionStore<SuperAdminPrincipal>; logins: AdminSessionStore; manager: SessionManager; plans: PlanService },
 ): void {
-  const { config, accounts, superAdmins, logins, manager, plans, capacity } = deps;
+  const { config, accounts, superAdmins, logins, manager, plans } = deps;
   const cookie = adminCookieName(config);
   const actor = (req: { superAdmin: { username: string } | null; ip: string }) => ({ name: req.superAdmin!.username, ip: req.ip });
 
@@ -115,7 +114,7 @@ export function adminRoutes(
     return { ok: true };
   });
 
-  app.get('/api/admin/capacity', { config: { policy: 'admin.capacity.read' } }, async () => capacity.status());
+  app.get('/api/admin/capacity', { config: { policy: 'admin.capacity.read' } }, async () => plans.capacityStatus());
 
   app.get('/api/admin/logs', { config: { policy: 'admin.logs.read' } }, async (req) => {
     const q = parseOrThrow(logsQuery, req.query ?? {});

@@ -247,7 +247,7 @@ export async function buildApp(deps: AppDeps): Promise<App> {
   authRoutes(app, config, adminSessions, accounts);
   if (accounts && superAdmins && plans) {
     accountRoutes(app, config, accounts, adminSessions, plans);
-    adminRoutes(app, { config, accounts, superAdmins, logins: adminSessions, manager, plans, capacity });
+    adminRoutes(app, { config, accounts, superAdmins, logins: adminSessions, manager, plans });
     planRoutes(app, plans);
   }
   sessionRoutes(app, { config, manager, logs, tokens, proxy, cgroupCpu: new CgroupCpu(), plans });

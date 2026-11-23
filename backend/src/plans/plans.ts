@@ -93,6 +93,26 @@ export class PlanService implements StartGate {
     return rows.map((r) => this.toAdminSlot(r));
   }
 
+  /** Active slots per plan across all tenants (what this node has sold). */
+  async soldCounts(excludeSlotId?: string): Promise<Map<string, number>> {
+    const rows = await this.deps.db.query<{ plan_id: string; n: string | number }>(
+      "SELECT plan_id, count(*) AS n FROM slots WHERE status = 'active' AND expires_at > now() AND id <> $1 GROUP BY plan_id",
+      [excludeSlotId ?? '00000000-0000-0000-0000-000000000000'],
+    );
+    return new Map(rows.map((r) => [r.plan_id, Number(r.n)]));
+  }
+
+  capacityStatus() {
+    return this.soldCounts().then((sold) => this.deps.capacity.status(this.deps.plans, sold));
+  }
+
+  /** Refuse to sell a slot the node could not run (SLOT_OVERSELL sets how strict). */
+  private async assertSellable(plan: Plan, excludeSlotId?: string): Promise<void> {
+    if (this.deps.capacity.sellable(plan, this.deps.plans, await this.soldCounts(excludeSlotId)) < 1) {
+      throw new PlanError('CONFLICT', `Kuota node untuk paket ${plan.name} sudah habis. Cabut slot lain, atau tambah kapasitas server.`);
+    }
+  }
+
   async activeCounts(): Promise<Map<string, number>> {
     const rows = await this.deps.db.query<{ tenant_id: string; n: string | number }>(
       "SELECT tenant_id, count(*) AS n FROM slots WHERE status = 'active' AND expires_at > now() GROUP BY tenant_id",
@@ -101,7 +121,10 @@ export class PlanService implements StartGate {
   }
 
   async grant(tenantId: string, planId: string, durationMs: number, by: { actorType: 'superadmin' | 'system'; actor: string; ip?: string }, trial = false): Promise<AdminSlot> {
-    if (!this.plan(planId)) throw new PlanError('INVALID', `Paket ${planId} tidak ada`);
+    const plan = this.plan(planId);
+    if (!plan) throw new PlanError('INVALID', `Paket ${planId} tidak ada`);
+    // Trials are given on sign-up and are not refused; they still count against the node.
+    if (!trial) await this.assertSellable(plan);
     const tenant = await this.deps.db.query('SELECT 1 FROM tenants WHERE id = $1', [tenantId]);
     if (!tenant.length) throw new PlanError('NOT_FOUND', 'Tenant tidak ditemukan');
     const id = randomUUID();
@@ -131,7 +154,9 @@ export class PlanService implements StartGate {
 
   /** Change the plan (takes effect at the next start) and/or extend the expiry. */
   async update(slotId: string, patch: { planId?: string; extendDays?: number }, by: { name: string; ip: string }): Promise<AdminSlot> {
-    if (patch.planId && !this.plan(patch.planId)) throw new PlanError('INVALID', `Paket ${patch.planId} tidak ada`);
+    const newPlan = patch.planId ? this.plan(patch.planId) : null;
+    if (patch.planId && !newPlan) throw new PlanError('INVALID', `Paket ${patch.planId} tidak ada`);
+    if (newPlan) await this.assertSellable(newPlan, slotId);
     const row = await this.deps.db.tx(async (q) => {
       const cur = await this.row(slotId, q);
       if (!cur) throw new PlanError('NOT_FOUND', 'Slot tidak ditemukan');

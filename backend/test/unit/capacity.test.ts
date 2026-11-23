@@ -7,7 +7,7 @@ import { DEFAULT_PLANS, loadConfig } from '../../src/config.js';
 import { silentLogger, tempDir } from '../helpers/fakes.js';
 
 const plan = (id: string) => DEFAULT_PLANS.find((p) => p.id === id)!;
-const cfg = { cpuCores: 6, memoryMb: 8192, reservedCpu: 2, reservedMemoryMb: 4096, gpuSlots: 0, gpuMemoryMb: 512, overcommit: 2, cgroupRoot: null };
+const cfg = { cpuCores: 6, memoryMb: 8192, reservedCpu: 2, reservedMemoryMb: 4096, gpuSlots: 0, gpuMemoryMb: 512, overcommit: 2, slotOversell: 1, cgroupRoot: null };
 
 describe('CapacityManager', () => {
   it('overcommits only non-guaranteed plans and never memory', () => {
@@ -33,6 +33,35 @@ describe('CapacityManager', () => {
     c.reserve('x', plan('high'));
     c.reserve('x', plan('high'));
     expect(c.status().gpu.used).toBe(1);
+  });
+});
+
+describe('node quota (slots sold vs capacity)', () => {
+  const plans = DEFAULT_PLANS.filter((p) => !p.trial);
+  const node = { ...cfg, cpuCores: 10, memoryMb: 16384, gpuSlots: 2 }; // 8 cores, 12 GB, 2 GPU
+
+  it('reports per plan how many fit, are sold, and can still be sold', () => {
+    const c = new CapacityManager(node);
+    const sold = new Map([
+      ['high', 1],
+      ['low', 2],
+    ]);
+    const q = Object.fromEntries(c.status(plans, sold).plans.map((p) => [p.planId, p]));
+    expect(q.high).toMatchObject({ sold: 1, maxPerNode: 2, sellable: 1, startableNow: 2 });
+    expect(q.medium).toMatchObject({ sold: 0, maxPerNode: 2, sellable: 1 });
+    // Low is overcommitted (2 cores counted as 1): 8 per node, 4 left after 2 + High's 2 cores.
+    expect(q.low).toMatchObject({ sold: 2, maxPerNode: 8, sellable: 4 });
+    expect(c.status(plans, sold)).toMatchObject({ cpu: { soldCores: 4 }, memory: { soldMb: 2560 + 2048 }, gpu: { sold: 1 } });
+    expect(c.sellable(plan('high'), plans, new Map([['high', 2]]))).toBe(0);
+  });
+
+  it('SLOT_OVERSELL allows selling more slots than can run at once', () => {
+    const c = new CapacityManager({ ...node, slotOversell: 2 });
+    expect(c.sellable(plan('high'), plans, new Map([['high', 2]]))).toBe(2);
+    // Starting is still limited by the real node.
+    c.reserve('a', plan('high'));
+    c.reserve('b', plan('high'));
+    expect(() => c.reserve('c', plan('high'))).toThrow(/Slot GPU/);
   });
 });
 

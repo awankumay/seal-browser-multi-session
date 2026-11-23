@@ -108,6 +108,8 @@ const envSchema = z.object({
   GPU_MEMORY_MB_PER_SESSION: int(512, 0, 65536),
   /** CPU of non-guaranteed plans is counted divided by this (1 = no overcommit). */
   CPU_OVERCOMMIT: z.coerce.number().min(1).max(8).default(1.5),
+  /** Slots sold per node may use up to budget x this; 1 = every sold slot can run at once. */
+  SLOT_OVERSELL: z.coerce.number().min(1).max(10).default(1),
   /** Delegated cgroup v2 directory; when set, each session gets cpu.max / memory.max / pids.max there. */
   SESSION_CGROUP_ROOT: optionalString,
 
@@ -184,6 +186,7 @@ export interface AppConfig {
     gpuSlots: number;
     gpuMemoryMb: number;
     overcommit: number;
+    slotOversell: number;
     cgroupRoot: string | null;
   };
 }
@@ -381,6 +384,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, version = '0.1.
       gpuSlots: e.GPU_SESSION_SLOTS,
       gpuMemoryMb: e.GPU_MEMORY_MB_PER_SESSION,
       overcommit: e.CPU_OVERCOMMIT,
+      slotOversell: e.SLOT_OVERSELL,
       cgroupRoot: e.SESSION_CGROUP_ROOT ? path.resolve(e.SESSION_CGROUP_ROOT) : null,
     },
   };

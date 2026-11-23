@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { ShieldCheckIcon, UserPlusIcon } from 'lucide-react';
-import { PLAN_TIERS, ROLES, type AdminAuditEntry, type AdminSlot, type AdminTenant, type AdminUser, type CapacityStatus, type Plan, type Role } from '@seal-msb/shared';
+import { ROLES, type AdminAuditEntry, type AdminSlot, type AdminTenant, type AdminUser, type CapacityStatus, type Plan, type Role } from '@seal-msb/shared';
 import { SLOT_STATUS, TIER_CLASS, TIER_LABEL, planSpec, remaining } from '@/plans';
 import { Meter } from '@/components/common';
 import { adminApi, ApiRequestError } from '@/api';
@@ -451,35 +451,73 @@ function InviteDialog({ tenants, onClose, onInvited }: { tenants: AdminTenant[];
 }
 
 function CapacityView({ c, onRefresh }: { c: CapacityStatus; onRefresh: () => void }) {
-  const pct = (used: number, total: number) => (total > 0 ? Math.min(100, Math.round((used / total) * 100)) : 0);
-  const rows = [
-    { label: 'CPU (jatah sesi)', used: c.cpu.reservedCores, total: c.cpu.budgetCores, unit: 'core' },
-    { label: 'RAM (jatah sesi)', used: c.memory.reservedMb / 1024, total: c.memory.budgetMb / 1024, unit: 'GB' },
-    { label: 'Slot GPU', used: c.gpu.used, total: c.gpu.slots, unit: '' },
-  ];
+  const pct = (used: number, total: number) => (total > 0 ? Math.min(100, Math.round((used / total) * 100)) : used > 0 ? 100 : 0);
   const n = (v: number) => (Math.round(v * 10) / 10).toLocaleString('id-ID');
+  const k = c.slotOversell;
+  const rows = [
+    { label: 'CPU', unit: 'core', budget: c.cpu.budgetCores, running: c.cpu.reservedCores, sold: c.cpu.soldCores },
+    { label: 'RAM', unit: 'GB', budget: c.memory.budgetMb / 1024, running: c.memory.reservedMb / 1024, sold: c.memory.soldMb / 1024 },
+    { label: 'Slot GPU', unit: '', budget: c.gpu.slots, running: c.gpu.used, sold: c.gpu.sold },
+  ];
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-4">
       <div className="grid gap-3 sm:grid-cols-3">
         {rows.map((r) => (
-          <div key={r.label} className="rounded-xl border bg-card p-4">
-            <Meter label={r.label} value={`${n(r.used)} / ${n(r.total)} ${r.unit}`.trim()} percent={pct(r.used, r.total)} />
+          <div key={r.label} className="flex flex-col gap-3 rounded-xl border bg-card p-4">
+            <span className="font-medium">{r.label}</span>
+            <Meter label="Terjual (slot aktif)" value={`${n(r.sold)} / ${n(r.budget * k)} ${r.unit}`.trim()} percent={pct(r.sold, r.budget * k)} />
+            <Meter label="Dipakai sesi berjalan" value={`${n(r.running)} / ${n(r.budget)} ${r.unit}`.trim()} percent={pct(r.running, r.budget)} />
           </div>
         ))}
       </div>
-      <div className="flex flex-wrap items-center gap-2 text-[13px]">
-        <span className="text-muted-foreground">Sesi berjalan per paket:</span>
-        {PLAN_TIERS.map((t) => (
-          <Badge key={t} className={TIER_CLASS[t]}>
-            {TIER_LABEL[t]} <span className="font-mono">{c.running[t]}</span>
-          </Badge>
-        ))}
-        <Button size="sm" variant="outline" className="ml-auto" onClick={onRefresh}>
-          Muat ulang
-        </Button>
-      </div>
+
+      <section aria-labelledby="quota-h" className="flex flex-col gap-2">
+        <div className="flex items-center gap-2">
+          <h2 id="quota-h" className="m-0 text-base font-semibold">
+            Kuota node per paket
+          </h2>
+          <Button size="sm" variant="outline" className="ml-auto" onClick={onRefresh}>
+            Muat ulang
+          </Button>
+        </div>
+        <div className="overflow-x-auto rounded-xl border bg-card">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Paket</TableHead>
+                <TableHead className="text-right">Slot terjual</TableHead>
+                <TableHead className="text-right">Sedang berjalan</TableHead>
+                <TableHead className="text-right">Maks per node</TableHead>
+                <TableHead className="text-right">Sisa bisa dijual</TableHead>
+                <TableHead className="text-right">Bisa start sekarang</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {c.plans.map((p) => (
+                <TableRow key={p.planId}>
+                  <TableCell>
+                    <span className="font-medium">{p.name}</span> {p.name !== TIER_LABEL[p.tier] && <Badge className={TIER_CLASS[p.tier]}>{TIER_LABEL[p.tier]}</Badge>}
+                  </TableCell>
+                  <TableCell className="text-right font-mono">{p.sold}</TableCell>
+                  <TableCell className="text-right font-mono">{p.running}</TableCell>
+                  <TableCell className="text-right font-mono">{p.maxPerNode}</TableCell>
+                  <TableCell className="text-right">
+                    <Badge className={p.sellable === 0 ? 'border-bad-border text-bad' : p.sellable <= 1 ? 'border-warn-border text-warn' : 'border-ok/40 text-ok'}>
+                      <span className="font-mono">{p.sellable}</span>
+                      {p.sellable === 0 && ' · penuh'}
+                    </Badge>
+                  </TableCell>
+                  <TableCell className="text-right font-mono">{p.startableNow}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      </section>
+
       <p className="m-0 text-xs text-muted-foreground">
-        Angka di atas adalah jatah yang dipesan sesi (bukan pemakaian nyata). Paket yang tidak dijamin dihitung CPU-nya dibagi {c.overcommitRatio}.{' '}
+        Slot hanya bisa ditambah selama masih ada sisa kuota, jadi node tidak menjual lebih dari yang bisa ia jalankan
+        {k > 1 ? ` (SLOT_OVERSELL=${k}: slot terjual boleh sampai ${k}× kapasitas, dengan anggapan tidak semua pelanggan online bersamaan)` : ' (semua slot terjual bisa berjalan bersamaan)'}. Trial otomatis tetap diberikan dan ikut dihitung. Paket Low/Trial dihitung CPU-nya dibagi {c.overcommitRatio}; Medium dihitung tanpa GPU karena bisa turun ke CPU.{' '}
         {c.cgroupEnforced ? 'Batas CPU/RAM per sesi ditegakkan lewat cgroup.' : 'Batas per sesi belum ditegakkan (SESSION_CGROUP_ROOT belum diatur); jatah hanya dihitung saat start.'} Tidak ada informasi tenant atau isi sesi di sini.
       </p>
     </div>
@@ -490,6 +528,7 @@ function CapacityView({ c, onRefresh }: { c: CapacityStatus; onRefresh: () => vo
 function SlotsDialog({ tenant, onClose }: { tenant: AdminTenant; onClose: () => void }) {
   const [slots, setSlots] = useState<AdminSlot[] | null>(null);
   const [plans, setPlans] = useState<Plan[]>([]);
+  const [quota, setQuota] = useState<Map<string, number>>(new Map());
   const [planId, setPlanId] = useState('');
   const [days, setDays] = useState('30');
   const [busy, setBusy] = useState(false);
@@ -499,11 +538,12 @@ function SlotsDialog({ tenant, onClose }: { tenant: AdminTenant; onClose: () => 
   const toast = useToast();
   useEffect(() => {
     let live = true;
-    Promise.all([adminApi.tenantSlots(tenant.id), adminApi.plans()])
-      .then(([s, p]) => {
+    Promise.all([adminApi.tenantSlots(tenant.id), adminApi.plans(), adminApi.capacity()])
+      .then(([s, p, c]) => {
         if (!live) return;
         setSlots(s.slots);
         setPlans(p.plans);
+        setQuota(new Map(c.plans.map((q) => [q.planId, q.sellable])));
       })
       .catch((e: Error) => live && setError(e.message));
     return () => {
@@ -512,6 +552,7 @@ function SlotsDialog({ tenant, onClose }: { tenant: AdminTenant; onClose: () => 
   }, [tenant.id, reloadKey]);
   const reload = () => setReloadKey((k) => k + 1);
   const choice = planId || plans.find((p) => !p.trial)?.id || '';
+  const left = quota.get(choice);
   const run = async (fn: () => Promise<unknown>, done: string) => {
     setBusy(true);
     setError(null);
@@ -599,8 +640,9 @@ function SlotsDialog({ tenant, onClose }: { tenant: AdminTenant; onClose: () => 
                               {plans
                                 .filter((p) => p.id !== s.planId && !p.trial)
                                 .map((p) => (
-                                  <SelectItem key={p.id} value={p.id}>
+                                  <SelectItem key={p.id} value={p.id} disabled={quota.get(p.id) === 0}>
                                     {p.name}
+                                    {quota.get(p.id) === 0 ? ' (kuota habis)' : ''}
                                   </SelectItem>
                                 ))}
                             </SelectContent>
@@ -630,7 +672,7 @@ function SlotsDialog({ tenant, onClose }: { tenant: AdminTenant; onClose: () => 
               <SelectContent>
                 {plans.map((p) => (
                   <SelectItem key={p.id} value={p.id}>
-                    {p.name === TIER_LABEL[p.tier] ? p.name : `${p.name} (${TIER_LABEL[p.tier]})`}
+                    {p.name === TIER_LABEL[p.tier] ? p.name : `${p.name} (${TIER_LABEL[p.tier]})`} · sisa {quota.get(p.id) ?? '?'}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -640,9 +682,10 @@ function SlotsDialog({ tenant, onClose }: { tenant: AdminTenant; onClose: () => 
             <Label htmlFor="slot-days">Lama (hari)</Label>
             <Input id="slot-days" type="number" min={1} max={366} value={days} onChange={(e) => setDays(e.target.value)} required />
           </div>
-          <Button type="submit" disabled={busy || !choice}>
+          <Button type="submit" disabled={busy || !choice || left === 0}>
             Tambah
           </Button>
+          {left === 0 && <p className="m-0 basis-full text-xs text-bad">Kuota node untuk paket ini habis. Cabut slot lain atau tambah kapasitas server.</p>}
         </form>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
