@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { RemoteMouse } from '../remoteMouse';
+import { toView } from '../rotation';
 import type { MouseButtonName } from '../trackpad';
 
 const SPEEDS = [0.75, 1, 1.5, 2, 3];
@@ -89,9 +90,14 @@ export function TrackpadSurface({
         e.preventDefault();
         e.currentTarget.setPointerCapture(e.pointerId);
         mouseRef.current?.refresh();
-        mouseRef.current?.gestures.down(e.pointerId, e.clientX, e.clientY, e.timeStamp);
+        const p = toView(e.clientX, e.clientY);
+        mouseRef.current?.gestures.down(e.pointerId, p.x, p.y, e.timeStamp);
       }}
-      onPointerMove={(e) => mouseRef.current?.gestures.move(e.pointerId, e.clientX, e.clientY, e.timeStamp)}
+      onPointerMove={(e) => {
+        // rotated landscape: a swipe along the screen must move the cursor along the turned picture
+        const p = toView(e.clientX, e.clientY);
+        mouseRef.current?.gestures.move(e.pointerId, p.x, p.y, e.timeStamp);
+      }}
       onPointerUp={(e) => mouseRef.current?.gestures.up(e.pointerId, e.timeStamp)}
       onPointerCancel={(e) => mouseRef.current?.gestures.cancel(e.pointerId)}
       onContextMenu={(e) => e.preventDefault()}

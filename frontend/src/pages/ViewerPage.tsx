@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import RFB from '@novnc/novnc';
 import type { SessionInfo } from '@seal-msb/shared';
 import { api } from '../api';
-import { ChevronLeftIcon, ChevronRightIcon, EllipsisIcon, KeyboardIcon, Maximize2Icon, MoveIcon, PauseIcon, PlayIcon, XIcon } from 'lucide-react';
+import { ChevronLeftIcon, ChevronRightIcon, EllipsisIcon, KeyboardIcon, Maximize2Icon, MoveIcon, PauseIcon, PlayIcon, RotateCwIcon, XIcon } from 'lucide-react';
 import { usePageHidden, usePolling, useStoredState } from '../hooks';
 import { useRouter } from '../router';
 import { Dot, SessionId, STATE_META } from '@/components/common';
@@ -16,6 +16,7 @@ import { KeyboardPanel } from '../components/KeyboardPanel';
 import { LivePreview, openRfb } from '../components/LivePreview';
 import { StreamStatsOverlay } from '../components/StreamStats';
 import { DirectTouchLayer, GameConnCard, GameHandle, GameMenu, GamePad, HoldKey, IOS, STANDALONE, useFullscreen, useMedia, useWakeLock } from '../components/GameControls';
+import { lockLandscape, patchRects, setRotatedRoot, unlockOrientation } from '../rotation';
 import { loadGameControl, loadGameFlag, saveGameControl, saveGameFlag, type GameControl, type GameLayout } from '../gameMode';
 
 type ConnState = 'connecting' | 'connected' | 'disconnected' | 'error';
@@ -38,6 +39,7 @@ type KeyboardLockNavigator = Navigator & { keyboard?: { lock?: (keys?: string[])
 function leaveGame(popHistory: boolean) {
   saveGameFlag(false);
   (navigator as KeyboardLockNavigator).keyboard?.unlock?.();
+  unlockOrientation();
   if (document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
   if (popHistory && (window.history.state as { msbGame?: boolean } | null)?.msbGame) window.history.back();
 }
@@ -96,6 +98,8 @@ export function ViewerPage({ id }: { id: string }) {
         if (!screenRef.current) return;
         rfb = await openRfb(screenRef.current, id, () => cancelled);
         if (!rfb) return;
+        // rotated landscape (iPhone): noVNC must measure its screen and canvas unrotated
+        patchRects(screenRef.current.firstElementChild, screenRef.current.querySelector('canvas'));
         rfb.scaleViewport = scale;
         rfb.clipViewport = !scale;
         rfb.dragViewport = false;
@@ -172,15 +176,60 @@ export function ViewerPage({ id }: { id: string }) {
   const [ctl, setCtl] = useState<GameControl>(loadGameControl);
   const [iosHint, setIosHint] = useState(false);
   const isFs = useFullscreen();
-  const landscape = useMedia('(orientation: landscape)');
+  const portraitPhone = !useMedia('(orientation: landscape)');
+  // Landscape from a button, without the phone's auto-rotate: Android locks the screen, iPhone turns the view with CSS.
+  const [wantLand, setWantLand] = useStoredState('msb.viewer.landscape', { on: false });
+  const rotated = game && GAME_LAYOUT === 'touch' && wantLand.on && portraitPhone;
+  const landscape = !portraitPhone || rotated;
+  const rootRef = useRef<HTMLDivElement>(null);
   const wasFs = useRef(false);
   useWakeLock(game);
+
+  const goLandscape = async () => {
+    // Android Chrome: real lock (needs full screen); when refused, the CSS turn below takes over
+    if (!IOS) await lockLandscape();
+    setWantLand({ on: true });
+  };
+  const goPortrait = () => {
+    setWantLand({ on: false });
+    unlockOrientation();
+  };
+
+  useEffect(() => {
+    setRotatedRoot(rotated ? rootRef.current : null);
+    return () => setRotatedRoot(null);
+  }, [rotated]);
+
+  // After the phone turns (or the view is turned) some browsers report the new size late,
+  // and iPhone Safari can keep the page scrolled or zoomed: fit the picture again once it settles.
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const refit = () => {
+      clearTimeout(t);
+      t = setTimeout(() => {
+        window.scrollTo(0, 0);
+        const rfb = rfbRef.current;
+        if (!rfb) return;
+        const fit = rfb.scaleViewport;
+        rfb.scaleViewport = fit; // the setter measures the screen again
+      }, 300);
+    };
+    refit();
+    window.addEventListener('orientationchange', refit);
+    window.visualViewport?.addEventListener('resize', refit);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener('orientationchange', refit);
+      window.visualViewport?.removeEventListener('resize', refit);
+    };
+  }, [rotated]);
 
   const enterGame = () => {
     saveGameFlag(true);
     setGame(true);
     setMenu(false);
-    requestFs();
+    if (GAME_LAYOUT === 'touch' && wantLand.on && !IOS) void lockLandscape();
+    else requestFs();
     if (IOS && !STANDALONE) {
       setIosHint(true);
       setTimeout(() => setIosHint(false), 8000);
@@ -259,6 +308,18 @@ export function ViewerPage({ id }: { id: string }) {
       onScale={() => setScale((v) => !v)}
       pins={touch && !landscape ? undefined : { on: pins, toggle: () => setPins((v) => !v) }}
       fullscreen={{ supported: FS_SUPPORTED, on: isFs, enter: requestFs }}
+      orientation={
+        touch
+          ? {
+              landscape,
+              toggle: () => {
+                setMenu(false);
+                if (landscape) goPortrait();
+                else void goLandscape();
+              },
+            }
+          : undefined
+      }
       stream={{ stats: prefs.stats, toggleStats: () => setPrefs({ stats: !prefs.stats }), quality: prefs.quality, onQuality: (q) => setPrefs({ quality: q }) }}
       onExit={exitGame}
     />
@@ -326,7 +387,8 @@ export function ViewerPage({ id }: { id: string }) {
   // One tree for both modes: the stage element (and the noVNC canvas inside it) must survive the switch.
   return (
     <div
-      className={game ? `viewer viewer-game game-${GAME_LAYOUT}${sideCols ? ' game-landscape' : ''}` : 'viewer'}
+      ref={rootRef}
+      className={game ? `viewer viewer-game game-${GAME_LAYOUT}${sideCols ? ' game-landscape' : ''}${rotated ? ' viewer-rotated' : ''}` : 'viewer'}
       data-testid={game ? 'game-mode' : undefined}
     >
       {!game && (
@@ -406,6 +468,11 @@ export function ViewerPage({ id }: { id: string }) {
               <EllipsisIcon aria-hidden="true" />
               {lost && <span className="game-dot" aria-label="Koneksi terputus" />}
             </button>
+            {wantLand.on && (
+              <button type="button" className="game-btn" aria-label="Kembali ke portrait" title="Kembali ke portrait" onClick={goPortrait}>
+                <RotateCwIcon aria-hidden="true" className="-scale-x-100" />
+              </button>
+            )}
             <button type="button" className="game-btn" aria-pressed={pins} onClick={() => setPins((v) => !v)}>
               Pintas
             </button>
@@ -425,6 +492,9 @@ export function ViewerPage({ id }: { id: string }) {
                   <EllipsisIcon aria-hidden="true" />
               {lost && <span className="game-dot" aria-label="Koneksi terputus" />}
                 </button>
+                <button type="button" className="game-btn game-btn-sq" aria-label="Landscape" title="Putar ke landscape (tanpa auto-rotate HP)" onClick={() => void goLandscape()}>
+                  <RotateCwIcon aria-hidden="true" />
+                </button>
                 {hotkeys(true)}
               </div>
               <div className="game-dock-panel">
@@ -434,7 +504,7 @@ export function ViewerPage({ id }: { id: string }) {
                   <p className="game-dock-hint">
                     <b>Sentuh langsung:</b> sentuh dan geser di layar game, seperti main di HP. Kontrol sentuh bawaan game ikut jari Anda.
                     <br />
-                    Putar HP ke lanskap untuk layar game yang lebih besar.
+                    Ketuk tombol putar (di samping Menu) untuk layar game landscape yang lebih besar, tanpa menyalakan auto-rotate HP.
                   </p>
                 )}
               </div>
