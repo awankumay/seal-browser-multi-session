@@ -7,6 +7,7 @@ import { createLogger } from './logger.js';
 import { ManualBrowserDriver, ModeBrowserDriver } from './browser/manualBrowser.js';
 import { PlaywrightBrowserDriver } from './browser/playwrightBrowser.js';
 import { XvfbDisplayDriver } from './display/xvfbDisplay.js';
+import { ContainerSessionDriver } from './runtime/containerSession.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -35,14 +36,18 @@ async function main(): Promise<void> {
     logger.warn('Running as root is not supported for production; use the dedicated service user (see docs/installation.md)');
   }
 
+  const pods = config.sessionRuntime === 'container' ? new ContainerSessionDriver(config.container, config) : null;
+  if (pods) logger.info({ image: config.container.image, network: config.container.network }, 'sessions run in containers (SESSION_RUNTIME=container)');
   const instance = await buildApp({
     config,
     logger,
-    displayDriver: new XvfbDisplayDriver(config.display),
-    browserDriver: new ModeBrowserDriver({
-      playwright: new PlaywrightBrowserDriver(config.browser),
-      manual: new ManualBrowserDriver(config.browser),
-    }),
+    displayDriver: pods?.display ?? new XvfbDisplayDriver(config.display),
+    browserDriver:
+      pods?.browser ??
+      new ModeBrowserDriver({
+        playwright: new PlaywrightBrowserDriver(config.browser),
+        manual: new ManualBrowserDriver(config.browser),
+      }),
   });
 
   let shuttingDown = false;

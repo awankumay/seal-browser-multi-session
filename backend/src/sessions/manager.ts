@@ -430,7 +430,7 @@ export class SessionManager extends EventEmitter {
           env: rt.display.env,
           width,
           height,
-          ...(spec ? { webglMode: this.webglModeFor(spec) } : {}),
+          ...(spec ? { webglMode: this.webglModeFor(spec), spec } : {}),
           startTimeoutMs: this.config.browser.startTimeoutMs,
           navigationTimeoutMs: this.config.browser.navigationTimeoutMs,
         },
@@ -611,6 +611,9 @@ export class SessionManager extends EventEmitter {
   }
 
   private checkBrowser(browser: BrowserKind, mode: BrowserMode): void {
+    if (this.config.sessionRuntime === 'container' && (browser !== 'chromium' || mode !== 'manual')) {
+      throw new SessionError('INVALID', 'Session containers run Chromium in manual mode only');
+    }
     try {
       this.browsers.checkSelectable(browser, mode);
     } catch (err) {

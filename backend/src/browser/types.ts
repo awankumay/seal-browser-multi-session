@@ -1,5 +1,5 @@
 import type { Page } from 'playwright';
-import type { BrowserKind, BrowserMode } from '@seal-msb/shared';
+import type { BrowserKind, BrowserMode, SessionSpec } from '@seal-msb/shared';
 
 export interface BrowserLaunchOptions {
   sessionId: string;
@@ -15,6 +15,8 @@ export interface BrowserLaunchOptions {
   height: number;
   /** Per-session override of WEBGL_MODE (package render class). */
   webglMode?: 'auto' | 'swiftshader' | 'gpu';
+  /** Package resources (SaaS); session containers turn them into CPU/memory limits. */
+  spec?: SessionSpec | null;
   startTimeoutMs: number;
   navigationTimeoutMs: number;
 }
