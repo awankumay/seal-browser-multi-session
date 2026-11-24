@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { api, ApiRequestError } from '@/api';
 import type { DeployMode } from '@seal-msb/shared';
 import { Logo } from '@/components/common';
+import { appName } from '@/deployMode';
 import { Link } from '@/router';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -100,7 +101,7 @@ export function LoginPage({ onLoggedIn, mode = 'single', registration = false }:
         <div className="flex flex-col items-start gap-3">
           <Logo size={36} />
           <div>
-            <h1 className="m-0 text-[22px] font-semibold">Masuk ke Seal Miriel Sessions</h1>
+            <h1 className="m-0 text-[22px] font-semibold">Masuk ke {appName(mode)}</h1>
             <p className="m-0 mt-1 text-muted-foreground">{saas ? 'Sesi browser Anda hanya bisa dilihat oleh akun Anda.' : 'Khusus administrator server ini.'}</p>
           </div>
         </div>

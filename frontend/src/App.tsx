@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import { api, setUnauthenticatedHandler } from './api';
 import { matchPath, useRouter } from './router';
-import { Layout } from './components/Layout';
+import { Layout, type AccountSummary } from './components/Layout';
 import { ErrorAlert, Loading } from './components/common';
 import { LoginPage } from './pages/LoginPage';
 import { DashboardPage } from './pages/DashboardPage';
@@ -13,9 +13,10 @@ import { AdminApp } from './pages/AdminPage';
 import { PlansPage } from './pages/PlansPage';
 import { AccountSecurityPage } from './pages/AccountSecurityPage';
 import { MembersPage } from './pages/MembersPage';
+import { ProfilePage } from './pages/ProfilePage';
 import { StepUpDialog } from './components/StepUpDialog';
-import { DeployModeContext } from './deployMode';
-import type { DeployMode, Role } from '@seal-msb/shared';
+import { DeployModeContext, appName } from './deployMode';
+import type { AuthStatus, DeployMode, Role } from '@seal-msb/shared';
 
 const PUBLIC_PAGES: Record<string, () => ReactElement> = {
   '/verify-email': VerifyEmailPage,
@@ -29,9 +30,18 @@ export function App() {
   const [mode, setMode] = useState<DeployMode>('single');
   const [registration, setRegistration] = useState(false);
   const [role, setRole] = useState<Role | null>(null);
+  const [account, setAccount] = useState<AccountSummary | null>(null);
   const [checking, setChecking] = useState(true);
   const [bootError, setBootError] = useState<Error | null>(null);
   const { path, navigate } = useRouter();
+  const applyMe = (s: AuthStatus) => {
+    setRole(s.role ?? null);
+    setAccount(s.authenticated && s.role ? { email: s.username ?? '', displayName: s.displayName ?? '', tenantName: s.tenantName ?? '', role: s.role } : null);
+  };
+
+  useEffect(() => {
+    document.title = appName(mode);
+  }, [mode]);
 
   useEffect(() => {
     setUnauthenticatedHandler(() => setUser(null));
@@ -40,7 +50,7 @@ export function App() {
         setMode(c.mode);
         setRegistration(c.registration === true);
         setUser(s.authenticated ? (s.username ?? 'admin') : null);
-        setRole(s.role ?? null);
+        applyMe(s);
       })
       .catch((e: Error) => setBootError(e))
       .finally(() => setChecking(false));
@@ -71,7 +81,7 @@ export function App() {
           setUser(u);
           void api
             .me()
-            .then((s) => setRole(s.role ?? null))
+            .then(applyMe)
             .catch(() => undefined);
           if (path === '/login') navigate('/', { replace: true });
         }}
@@ -100,7 +110,8 @@ export function App() {
   else if (mode === 'saas' && (path === '/system' || path === '/settings')) page = <ErrorAlert error="Halaman Sistem hanya untuk operator server." />;
   else if (mode === 'saas' && path === '/plans') page = <PlansPage canClaim={role === 'owner'} />;
   else if (mode === 'saas' && path === '/members') page = role === 'owner' ? <MembersPage /> : <ErrorAlert error="Halaman Anggota hanya untuk owner tenant." />;
-  else if (mode === 'saas' && path === '/account') page = <AccountSecurityPage />;
+  else if (mode === 'saas' && (path === '/account' || path === '/account/security')) page = <AccountSecurityPage />;
+  else if (mode === 'saas' && path === '/account/profile') page = <ProfilePage onChanged={(p) => setAccount((a) => (a ? { ...a, displayName: p.displayName, tenantName: p.tenantName } : a))} />;
   else if (path === '/settings') page = <SystemPage key="config" initialTab="config" />;
   else if (path === '/system') page = <SystemPage key="status" />;
   else if (path === '/' || path === '/login') page = <DashboardPage />;
@@ -108,7 +119,7 @@ export function App() {
 
   return (
     <DeployModeContext.Provider value={mode}>
-      <Layout username={user} onLoggedOut={() => setUser(null)} showSystem={mode === 'single'} showPlans={mode === 'saas'} showMembers={mode === 'saas' && role === 'owner'}>
+      <Layout username={user} brand={appName(mode)} account={mode === 'saas' ? account : null} onLoggedOut={() => setUser(null)} showSystem={mode === 'single'} showPlans={mode === 'saas'} showMembers={mode === 'saas' && role === 'owner'}>
         {page}
         {mode === 'saas' && <StepUpDialog />}
       </Layout>

@@ -11,7 +11,6 @@ import { SecretBox, generateRecoveryCodes, generateSecret, hashRecoveryCode, otp
 /** Audit actions shown to a user on their own Keamanan page. */
 const ACTIVITY_ACTIONS = [
   'auth.login',
-  'auth.passkey_login',
   'auth.locked',
   'auth.password_change',
   'auth.password_reset',

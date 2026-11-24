@@ -1,5 +1,8 @@
 import type { AuthenticationResponseJSON, PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequestOptionsJSON, RegistrationResponseJSON } from '@simplewebauthn/browser';
 import type {
+  AccountActivity,
+  AccountProfile,
+  LoginDevice,
   Passkey,
   StepUpInfo,
   AdminCreateVoucherRequest,
@@ -122,6 +125,15 @@ export const api = {
   passkeys: () => request<{ passkeys: Passkey[] }>('GET', '/api/account/passkeys'),
   passkeyRegisterOptions: () => request<{ flowId: string; options: PublicKeyCredentialCreationOptionsJSON }>('POST', '/api/account/passkeys/options'),
   addPasskey: (flowId: string, response: RegistrationResponseJSON, name?: string) => request<Passkey>('POST', '/api/account/passkeys', { flowId, response, ...(name ? { name } : {}) }),
+  renamePasskey: (id: string, name: string) => request<{ ok: true }>('PATCH', `/api/account/passkeys/${encodeURIComponent(id)}`, { name }),
+  profile: () => request<AccountProfile>('GET', '/api/account/profile'),
+  updateProfile: (displayName: string) => request<AccountProfile>('PATCH', '/api/account/profile', { displayName }),
+  renameTenant: (name: string) => request<{ ok: true }>('PATCH', '/api/tenant', { name }),
+  changePassword: (currentPassword: string, newPassword: string) => request<{ ok: true }>('POST', '/api/account/password', { currentPassword, newPassword }),
+  logins: () => request<{ logins: LoginDevice[] }>('GET', '/api/account/logins'),
+  revokeLogin: (id: string) => request<{ ok: true }>('DELETE', `/api/account/logins/${encodeURIComponent(id)}`),
+  revokeOtherLogins: () => request<{ ok: true }>('POST', '/api/account/logins/revoke-others'),
+  activity: () => request<{ activity: AccountActivity[] }>('GET', '/api/account/activity'),
   removePasskey: (id: string) => request<{ ok: true }>('DELETE', `/api/account/passkeys/${encodeURIComponent(id)}`),
   passkeyLoginOptions: () => request<{ flowId: string; options: PublicKeyCredentialRequestOptionsJSON }>('POST', '/api/auth/passkey/options'),
   async passkeyLogin(flowId: string, response: AuthenticationResponseJSON): Promise<AuthStatus> {

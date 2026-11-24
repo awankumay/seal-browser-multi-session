@@ -138,7 +138,7 @@ describe('SaaS: account security', () => {
     expect((await req(ctx, dewi, 'GET', '/api/account/mfa')).json()).toEqual({ enabled: false, recoveryCodesLeft: 0 });
 
     const setup = (await req(ctx, dewi, 'POST', '/api/account/mfa/setup')).json() as { secret: string; uri: string };
-    expect(setup.uri).toMatch(/^otpauth:\/\/totp\/Seal%20MSB%3Adewi%40example.com\?secret=/);
+    expect(setup.uri).toMatch(/^otpauth:\/\/totp\/Guildbox%3Adewi%40example.com\?secret=/);
     // The secret is stored encrypted.
     expect(JSON.stringify(await ctx.db.query('SELECT totp_secret FROM users'))).not.toContain(setup.secret);
     expect((await req(ctx, dewi, 'POST', '/api/account/mfa/enable', { code: '000000' })).statusCode).toBe(400);
