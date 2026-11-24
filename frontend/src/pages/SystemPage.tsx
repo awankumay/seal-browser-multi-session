@@ -245,7 +245,7 @@ function SessionUsage({ r, list, perSession }: { r: SystemResources; list: Sessi
               <TableRow key={s.id}>
                 <TableCell>
                   <Link to={`/sessions/${encodeURIComponent(s.id)}`} className="inline-flex items-center gap-2 text-foreground no-underline hover:underline">
-                    <SessionId id={s.id} />
+                    <SessionId id={s.id} label={s.label} />
                     {s.label}
                   </Link>
                 </TableCell>

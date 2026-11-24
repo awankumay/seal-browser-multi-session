@@ -117,7 +117,7 @@ describe('SaaS: registration closed, customers start from a voucher', () => {
     expect(hours).toBeGreaterThan(23.9);
     expect(hours).toBeLessThanOrEqual(24);
     // The slot runs a session like any other.
-    const s = await req(ctx, dewi, 'POST', '/api/sessions', { id: 'main', label: 'Main', planSlotId: claimed.json().id });
+    const s = await req(ctx, dewi, 'POST', '/api/sessions', { label: 'Main', planSlotId: claimed.json().id });
     expect(s.statusCode, s.body).toBe(201);
 
     // Once per user.

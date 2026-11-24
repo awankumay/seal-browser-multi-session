@@ -3,7 +3,7 @@ import type { AdminSlot, Plan, PlanSlot, SessionSpec, SlotStatus } from '@seal-m
 import type { AccountService } from '../accounts/accounts.js';
 import { CapacityError, type CapacityManager } from '../capacity/capacity.js';
 import type { SessionCgroups } from '../capacity/sessionCgroups.js';
-import type { Db, Queryable } from '../db/db.js';
+import { withTenant, type Db, type Queryable } from '../db/db.js';
 import type { Logger } from '../logger.js';
 import { SessionError, type StartGate } from '../sessions/manager.js';
 import type { SessionRecord } from '../sessions/store.js';
@@ -83,7 +83,7 @@ export class PlanService implements StartGate {
 
   /** Customer view: the tenant's own slots, newest first, including which of its sessions uses each. */
   async listForTenant(tenantId: string): Promise<PlanSlot[]> {
-    const rows = await this.deps.db.query<SlotRow>("SELECT * FROM slots WHERE tenant_id = $1 AND status = 'active' ORDER BY expires_at DESC", [tenantId]);
+    const rows = await withTenant(this.deps.db, tenantId, (q) => q.query<SlotRow>("SELECT * FROM slots WHERE tenant_id = $1 AND status = 'active' ORDER BY expires_at DESC", [tenantId]));
     return rows.map((r) => this.toSlot(r));
   }
 
@@ -198,7 +198,7 @@ export class PlanService implements StartGate {
   /** Bind a new session to one of the tenant's free, active slots. */
   async bind(tenantId: string, slotId: string | undefined, sessionId: string): Promise<void> {
     if (!slotId) throw new PlanError('INVALID', 'Pilih slot paket untuk sesi ini');
-    await this.deps.db.tx(async (q) => {
+    await withTenant(this.deps.db, tenantId, async (q) => {
       const cur = await this.row(slotId, q);
       // Another tenant's slot looks exactly like a missing one.
       if (!cur || cur.tenant_id !== tenantId) throw new PlanError('NOT_FOUND', 'Slot paket tidak ditemukan');

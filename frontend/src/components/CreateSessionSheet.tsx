@@ -79,8 +79,7 @@ function IdFields({ id, setId, label, setLabel, problem }: { id: string; setId: 
 
 /** SaaS: a session always runs in one of the tenant's free package slots; browser and mode use the server defaults. */
 function SaasCreateForm({ existing, initialSlot, onDone, onCreated }: { existing: string[]; initialSlot?: string; onDone: () => void; onCreated: () => void }) {
-  const [id, setId] = useState(() => suggestId(existing));
-  const [label, setLabel] = useState('');
+  const [label, setLabel] = useState(() => `Sesi ${existing.length + 1}`);
   const slots = usePolling(() => api.slots(), 60000);
   const free = (slots.data?.slots ?? []).filter((s) => s.status === 'active' && !s.sessionId);
   const [slotChoice, setSlotChoice] = useState<string | null>(initialSlot ?? null);
@@ -89,16 +88,17 @@ function SaasCreateForm({ existing, initialSlot, onDone, onCreated }: { existing
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const toast = useToast();
-  const problem = idProblem(id, existing);
+  const name = label.trim();
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (problem || !slotId) return;
+    if (!name || !slotId) return;
     setBusy(true);
     setError(null);
     try {
-      await api.createSession({ id, label: label.trim() || undefined, planSlotId: slotId });
-      toast('success', `Sesi ${id} dibuat`);
+      // The server assigns the session ID, so it is never shared with (or guessable by) other customers.
+      await api.createSession({ label: name, planSlotId: slotId });
+      toast('success', `Sesi ${name} dibuat`);
       onCreated();
       onDone();
     } catch (err) {
@@ -119,7 +119,13 @@ function SaasCreateForm({ existing, initialSlot, onDone, onCreated }: { existing
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         )}
-        <IdFields id={id} setId={setId} label={label} setLabel={setLabel} problem={problem} />
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="new-label">Nama sesi</Label>
+          <Input id="new-label" value={label} onChange={(e) => setLabel(e.target.value)} maxLength={64} required placeholder="mis. Akun utama" aria-describedby="new-label-msg" />
+          <p id="new-label-msg" className="m-0 text-xs text-muted-foreground">
+            Nama bisa diubah kapan saja. ID sesi dibuat otomatis oleh server.
+          </p>
+        </div>
         {!slots.data ? (
           <Loading label="Memuat slot paket…" />
         ) : free.length === 0 ? (
@@ -153,7 +159,7 @@ function SaasCreateForm({ existing, initialSlot, onDone, onCreated }: { existing
             Batal
           </Button>
         </SheetClose>
-        <Button type="submit" disabled={busy || !!problem || !slotId}>
+        <Button type="submit" disabled={busy || !name || !slotId}>
           {busy ? 'Membuat…' : 'Buat sesi'}
         </Button>
       </SheetFooter>

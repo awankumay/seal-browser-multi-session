@@ -79,10 +79,20 @@ async function registerAndVerify(ctx: Ctx, email: string, tenantName: string): P
 }
 
 /** Creates a session in the first free package slot of the caller's tenant (SaaS sessions need one). */
-async function createSession(ctx: Ctx, who: Who, id: string) {
+/** Session ids are made by the server in SaaS mode; tests name sessions by label and look the id up here. */
+const sessionIds = new Map<string, string>();
+const sid = (label: string) => sessionIds.get(label) ?? `missing-${label}`;
+
+async function newSession(ctx: Ctx, who: Who, label: string, planSlotId?: string) {
+  const r = await req(ctx, who, 'POST', '/api/sessions', { label, ...(planSlotId ? { planSlotId } : {}) });
+  if (r.statusCode === 201) sessionIds.set(label, r.json().id);
+  return r;
+}
+
+async function createSession(ctx: Ctx, who: Who, label: string) {
   const slots = (await req(ctx, who, 'GET', '/api/slots')).json().slots as Array<{ id: string; status: string; sessionId: string | null }>;
   const free = slots.find((s) => s.status === 'active' && !s.sessionId);
-  return req(ctx, who, 'POST', '/api/sessions', { id, ...(free ? { planSlotId: free.id } : {}) });
+  return newSession(ctx, who, label, free?.id);
 }
 
 async function login(ctx: Ctx, email: string, password: string): Promise<Who> {
@@ -189,13 +199,13 @@ describe('SaaS: two registered tenants never see each other', () => {
     const ana = await registerAndVerify(ctx, 'ana@example.com', 'Guild Ana');
     const budi = await registerAndVerify(ctx, 'budi@example.com', 'Guild Budi');
     expect((await createSession(ctx, ana, 'ana1')).statusCode).toBe(201);
-    expect((await req(ctx, ana, 'POST', '/api/sessions/ana1/start')).statusCode).toBe(200);
+    expect((await req(ctx, ana, 'POST', `/api/sessions/${sid('ana1')}/start`)).statusCode).toBe(200);
     expect((await req(ctx, budi, 'GET', '/api/sessions')).json().sessions).toEqual([]);
     for (const [m, u] of [
-      ['GET', '/api/sessions/ana1'],
-      ['POST', '/api/sessions/ana1/stop'],
-      ['POST', '/api/sessions/ana1/viewer-token'],
-      ['GET', '/api/sessions/ana1/logs'],
+      ['GET', `/api/sessions/${sid('ana1')}`],
+      ['POST', `/api/sessions/${sid('ana1')}/stop`],
+      ['POST', `/api/sessions/${sid('ana1')}/viewer-token`],
+      ['GET', `/api/sessions/${sid('ana1')}/logs`],
     ] as const) {
       expect((await req(ctx, budi, m, u)).statusCode, `${m} ${u}`).toBe(404);
     }
@@ -223,10 +233,10 @@ describe('SaaS: Super Admin', () => {
     const ctx = await setup();
     const ana = await registerAndVerify(ctx, 'ana@example.com', 'Guild Ana');
     expect((await createSession(ctx, ana, 'ana1')).statusCode).toBe(201);
-    expect((await req(ctx, ana, 'POST', '/api/sessions/ana1/start')).statusCode).toBe(200);
+    expect((await req(ctx, ana, 'POST', `/api/sessions/${sid('ana1')}/start`)).statusCode).toBe(200);
     const admin = await adminLogin(ctx);
     for (const r of ctx.instance.routes.filter((x) => !x.url.startsWith('/api/admin/') && x.policy !== 'public')) {
-      const res = await req(ctx, admin, r.method, r.url.replace(':id', 'ana1').replace(':routine', 'page-availability'), r.method === 'POST' || r.method === 'PATCH' ? {} : undefined);
+      const res = await req(ctx, admin, r.method, r.url.replace(':id', sid('ana1')).replace(':routine', 'page-availability'), r.method === 'POST' || r.method === 'PATCH' ? {} : undefined);
       expect(res.statusCode, `${r.method} ${r.url}`).toBe(401);
     }
     for (const r of ctx.instance.routes.filter((x) => x.url.startsWith('/api/admin/') && x.policy !== 'public')) {
@@ -258,13 +268,13 @@ describe('SaaS: Super Admin', () => {
     const ctx = await setup();
     const ana = await registerAndVerify(ctx, 'ana@example.com', 'Guild Ana');
     expect((await createSession(ctx, ana, 'ana1')).statusCode).toBe(201);
-    expect((await req(ctx, ana, 'POST', '/api/sessions/ana1/start')).statusCode).toBe(200);
+    expect((await req(ctx, ana, 'POST', `/api/sessions/${sid('ana1')}/start`)).statusCode).toBe(200);
     const admin = await adminLogin(ctx);
     const id = (await req(ctx, admin, 'GET', '/api/admin/users')).json().users[0].id;
     const res = await req(ctx, admin, 'PATCH', `/api/admin/users/${id}`, { status: 'suspended' });
     expect(res.json().status).toBe('suspended');
     expect((await req(ctx, ana, 'GET', '/api/sessions')).statusCode).toBe(401);
-    expect(ctx.instance.manager.get('ana1').state).toBe('STOPPED');
+    expect(ctx.instance.manager.get(sid('ana1')).state).toBe('STOPPED');
     const again = await req(ctx, NOBODY, 'POST', '/api/auth/login', { username: 'ana@example.com', password: PW });
     expect(again.json().error).toBe('ACCOUNT_SUSPENDED');
     expect(ctx.mail.sent.at(-1)!.subject).toBe('Akun Seal MSB ditangguhkan');
@@ -325,7 +335,7 @@ describe('SaaS: packages (slots) and capacity', () => {
     expect(r.statusCode, r.body).toBe(201);
     return r.json().id as string;
   };
-  const create = (ctx: Ctx, who: Who, id: string, planSlotId?: string) => req(ctx, who, 'POST', '/api/sessions', { id, ...(planSlotId ? { planSlotId } : {}) });
+  const create = newSession;
 
   it('gives one Trial slot after verification; a session needs a free slot of its own tenant', async () => {
     const ctx = await setup();
@@ -341,20 +351,29 @@ describe('SaaS: packages (slots) and capacity', () => {
     expect([noSlot.statusCode, noSlot.json().error]).toEqual([400, 'INVALID']);
     expect((await create(ctx, ana, 'a1', slots[0].id)).statusCode).toBe(201);
     expect((await create(ctx, ana, 'a2', slots[0].id)).json().error).toBe('CONFLICT');
-    expect((await req(ctx, ana, 'GET', '/api/slots')).json().slots[0].sessionId).toBe('a1');
-    expect(ctx.instance.manager.has('a2')).toBe(false);
+    expect((await req(ctx, ana, 'GET', '/api/slots')).json().slots[0].sessionId).toBe(sid('a1'));
+    expect(ctx.instance.manager.list().map((x) => x.label)).toEqual(['a1']);
 
     // Another tenant cannot use (or even see) Ana's slot.
     const budi = await registerAndVerify(ctx, 'budi@example.com', 'Guild Budi');
     const stolen = await create(ctx, budi, 'b1', slots[0].id);
     expect([stolen.statusCode, stolen.json().error]).toEqual([404, 'NOT_FOUND']);
+
+    // The server names sessions: a customer cannot pick (or probe) an id, and the same label is fine in two tenants.
+    expect(sid('a1')).toMatch(/^[0-9a-f]{32}$/);
+    const budiSlot = (await req(ctx, budi, 'GET', '/api/slots')).json().slots[0].id;
+    const probe = await req(ctx, budi, 'POST', '/api/sessions', { id: sid('a1'), label: 'a1', planSlotId: budiSlot });
+    expect([probe.statusCode, probe.json().error]).toEqual([400, 'INVALID']);
+    const same = await req(ctx, budi, 'POST', '/api/sessions', { label: 'a1', planSlotId: budiSlot });
+    expect(same.statusCode, same.body).toBe(201);
+    expect(same.json().id).not.toBe((await req(ctx, ana, 'GET', '/api/slots')).json().slots[0].sessionId);
     expect((await req(ctx, budi, 'GET', '/api/slots')).json().slots.map((s: { id: string }) => s.id)).not.toContain(slots[0].id);
 
     // Deleting the session frees the slot; the Super Admin sees "in use", never the session.
     const adminSlots = (await req(ctx, admin, 'GET', `/api/admin/tenants/${tenantId}/slots`)).json().slots;
     expect(adminSlots[0]).toMatchObject({ planId: 'trial', inUse: true });
-    expect(JSON.stringify(adminSlots)).not.toContain('"a1"');
-    expect((await req(ctx, ana, 'DELETE', '/api/sessions/a1')).statusCode).toBe(200);
+    expect(JSON.stringify(adminSlots)).not.toContain(sid('a1'));
+    expect((await req(ctx, ana, 'DELETE', `/api/sessions/${sid('a1')}`)).statusCode).toBe(200);
     expect((await req(ctx, ana, 'GET', '/api/slots')).json().slots[0].sessionId).toBeNull();
     expect((await req(ctx, admin, 'GET', '/api/admin/tenants')).json().tenants.find((t: { id: string }) => t.id === tenantId).activeSlots).toBe(1);
   });
@@ -367,19 +386,19 @@ describe('SaaS: packages (slots) and capacity', () => {
     await create(ctx, ana, 'low1', trial);
     await create(ctx, ana, 'hi1', high);
 
-    const low = await req(ctx, ana, 'POST', '/api/sessions/low1/start');
+    const low = await req(ctx, ana, 'POST', `/api/sessions/${sid('low1')}/start`);
     expect(low.json().spec).toMatchObject({ planId: 'trial', tier: 'low', render: 'software', width: 1280, height: 720, fps: 15 });
-    const hi = await req(ctx, ana, 'POST', '/api/sessions/hi1/start');
+    const hi = await req(ctx, ana, 'POST', `/api/sessions/${sid('hi1')}/start`);
     expect(hi.json().spec).toMatchObject({ planId: 'high', tier: 'high', render: 'gpu', width: 1600, height: 900, fps: 30 });
 
     expect(ctx.display.started.map((d) => [d.sessionId, d.width, d.height, d.fps])).toEqual([
-      ['low1', 1280, 720, 15],
-      ['hi1', 1600, 900, 30],
+      [sid('low1'), 1280, 720, 15],
+      [sid('hi1'), 1600, 900, 30],
     ]);
     // With a GPU on the host, software sessions are kept off it.
     expect(ctx.browser.launches.map((l) => [l.sessionId, l.webglMode])).toEqual([
-      ['low1', 'swiftshader'],
-      ['hi1', 'gpu'],
+      [sid('low1'), 'swiftshader'],
+      [sid('hi1'), 'gpu'],
     ]);
     expect((await req(ctx, admin, 'GET', '/api/admin/capacity')).json()).toMatchObject({
       gpu: { slots: 1, used: 1 },
@@ -387,7 +406,7 @@ describe('SaaS: packages (slots) and capacity', () => {
       cpu: { budgetCores: 8, reservedCores: 3.33 },
       memory: { budgetMb: 6144, reservedMb: 1024 + 2048 + 512 },
     });
-    await req(ctx, ana, 'POST', '/api/sessions/hi1/stop');
+    await req(ctx, ana, 'POST', `/api/sessions/${sid('hi1')}/stop`);
     expect((await req(ctx, admin, 'GET', '/api/admin/capacity')).json().gpu.used).toBe(0);
   });
 
@@ -397,39 +416,39 @@ describe('SaaS: packages (slots) and capacity', () => {
     const ids = [await grant(ctx, admin, tenantId, 'high'), await grant(ctx, admin, tenantId, 'high'), await grant(ctx, admin, tenantId, 'medium'), await grant(ctx, admin, tenantId, 'medium')];
     for (const [i, slot] of ids.entries()) expect((await create(ctx, ana, `s${i}`, slot)).statusCode).toBe(201);
 
-    expect((await req(ctx, ana, 'POST', '/api/sessions/s0/start')).statusCode).toBe(200);
-    const full = await req(ctx, ana, 'POST', '/api/sessions/s1/start');
+    expect((await req(ctx, ana, 'POST', `/api/sessions/${sid('s0')}/start`)).statusCode).toBe(200);
+    const full = await req(ctx, ana, 'POST', `/api/sessions/${sid('s1')}/start`);
     expect([full.statusCode, full.json().error]).toEqual([409, 'CAPACITY']);
     expect(full.json().message).toMatch(/Slot GPU untuk paket High sedang penuh/);
     // The message never mentions other tenants or sessions.
     expect(full.body).not.toMatch(/s0|Guild/);
-    expect(ctx.instance.manager.get('s1').state).toBe('STOPPED');
+    expect(ctx.instance.manager.get(sid('s1')).state).toBe('STOPPED');
 
     // Medium: GPU taken, so it runs in software (2 + 3 = 5 of 8 cores).
-    expect((await req(ctx, ana, 'POST', '/api/sessions/s2/start')).json().spec).toMatchObject({ tier: 'medium', render: 'software' });
+    expect((await req(ctx, ana, 'POST', `/api/sessions/${sid('s2')}/start`)).json().spec).toMatchObject({ tier: 'medium', render: 'software' });
     // A second Medium would need 2 + 3 + 3 = 8 cores: still fits exactly...
-    expect((await req(ctx, ana, 'POST', '/api/sessions/s3/start')).statusCode).toBe(200);
-    await req(ctx, ana, 'POST', '/api/sessions/s3/stop');
+    expect((await req(ctx, ana, 'POST', `/api/sessions/${sid('s3')}/start`)).statusCode).toBe(200);
+    await req(ctx, ana, 'POST', `/api/sessions/${sid('s3')}/stop`);
     // ...but not with a Trial (1.33 overcommitted) already running.
     const trial = (await req(ctx, ana, 'GET', '/api/slots')).json().slots.find((s: { trial: boolean }) => s.trial).id;
     await create(ctx, ana, 't1', trial);
-    expect((await req(ctx, ana, 'POST', '/api/sessions/t1/start')).statusCode).toBe(200);
-    const cpuFull = await req(ctx, ana, 'POST', '/api/sessions/s3/start');
+    expect((await req(ctx, ana, 'POST', `/api/sessions/${sid('t1')}/start`)).statusCode).toBe(200);
+    const cpuFull = await req(ctx, ana, 'POST', `/api/sessions/${sid('s3')}/start`);
     expect([cpuFull.statusCode, cpuFull.json().message]).toEqual([409, 'Server untuk paket Medium sedang penuh. Coba lagi beberapa menit lagi.']);
 
     // Freeing the GPU lets the waiting High start.
-    await req(ctx, ana, 'POST', '/api/sessions/s0/stop');
-    expect((await req(ctx, ana, 'POST', '/api/sessions/s1/start')).json().spec.render).toBe('gpu');
+    await req(ctx, ana, 'POST', `/api/sessions/${sid('s0')}/stop`);
+    expect((await req(ctx, ana, 'POST', `/api/sessions/${sid('s1')}/start`)).json().spec.render).toBe('gpu');
   });
 
   it('a crash releases the reservation', async () => {
     const ctx = await setup({ AUTO_RECOVERY: 'false' });
     const { who: ana, admin, tenantId } = await tenantWithAdmin(ctx);
     await create(ctx, ana, 'h1', await grant(ctx, admin, tenantId, 'high'));
-    await req(ctx, ana, 'POST', '/api/sessions/h1/start');
-    ctx.browser.crash('h1');
+    await req(ctx, ana, 'POST', `/api/sessions/${sid('h1')}/start`);
+    ctx.browser.crash(sid('h1'));
     await waitFor(() => ctx.instance.capacity.status().gpu.used === 0);
-    expect(ctx.instance.manager.get('h1').state).toBe('CRASHED');
+    expect(ctx.instance.manager.get(sid('h1')).state).toBe('CRASHED');
   });
 
   it('revoking or expiring a slot stops its session and blocks the next start', async () => {
@@ -439,25 +458,25 @@ describe('SaaS: packages (slots) and capacity', () => {
     const trial = (await req(ctx, ana, 'GET', '/api/slots')).json().slots.find((s: { trial: boolean }) => s.trial).id;
     await create(ctx, ana, 'm1', medium);
     await create(ctx, ana, 't1', trial);
-    await req(ctx, ana, 'POST', '/api/sessions/m1/start');
-    await req(ctx, ana, 'POST', '/api/sessions/t1/start');
+    await req(ctx, ana, 'POST', `/api/sessions/${sid('m1')}/start`);
+    await req(ctx, ana, 'POST', `/api/sessions/${sid('t1')}/start`);
 
     expect((await req(ctx, admin, 'DELETE', `/api/admin/slots/${medium}`)).statusCode).toBe(200);
-    expect(ctx.instance.manager.get('m1').state).toBe('STOPPED');
-    const again = await req(ctx, ana, 'POST', '/api/sessions/m1/start');
+    expect(ctx.instance.manager.get(sid('m1')).state).toBe('STOPPED');
+    const again = await req(ctx, ana, 'POST', `/api/sessions/${sid('m1')}/start`);
     expect([again.statusCode, again.json().error, again.json().message]).toEqual([409, 'PLAN_INACTIVE', 'Slot paket untuk sesi ini sudah dicabut']);
 
     await ctx.db.query("UPDATE slots SET expires_at = now() - interval '1 minute' WHERE id = $1", [trial]);
     await ctx.instance.sweepSlots();
-    expect(ctx.instance.manager.get('t1').state).toBe('STOPPED');
-    expect((await req(ctx, ana, 'POST', '/api/sessions/t1/start')).json().message).toBe('Masa paket untuk sesi ini sudah habis');
+    expect(ctx.instance.manager.get(sid('t1')).state).toBe('STOPPED');
+    expect((await req(ctx, ana, 'POST', `/api/sessions/${sid('t1')}/start`)).json().message).toBe('Masa paket untuk sesi ini sudah habis');
     expect((await req(ctx, ana, 'GET', '/api/slots')).json().slots.find((s: { id: string }) => s.id === trial).status).toBe('expired');
 
     // Extending an expired slot counts from now; changing the plan applies at the next start.
     const ext = await req(ctx, admin, 'PATCH', `/api/admin/slots/${trial}`, { planId: 'high', extendDays: 7 });
     expect(ext.json()).toMatchObject({ planId: 'high', status: 'active', trial: false });
     expect(new Date(ext.json().expiresAt).getTime() - Date.now()).toBeGreaterThan(6.9 * 86400_000);
-    expect((await req(ctx, ana, 'POST', '/api/sessions/t1/start')).json().spec.tier).toBe('high');
+    expect((await req(ctx, ana, 'POST', `/api/sessions/${sid('t1')}/start`)).json().spec.tier).toBe('high');
 
     const actions = (await req(ctx, admin, 'GET', '/api/admin/logs')).json().entries.map((e: { action: string }) => e.action);
     expect(actions).toEqual(expect.arrayContaining(['slot.trial', 'slot.grant', 'slot.revoke', 'slot.update']));

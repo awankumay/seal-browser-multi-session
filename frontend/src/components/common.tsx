@@ -34,7 +34,11 @@ export function Logo({ size = 22, className }: { size?: number; className?: stri
 }
 
 /** Amber-outlined session ID square: the identity motif reused in tiles, tabs, rails and tables. */
-export function SessionId({ id, className }: { id: string; className?: string }) {
+/** Ids made by the server (SaaS) are random, so the badge then shows the initials of the session name. */
+const SERVER_ID = /^[0-9a-f]{32}$/;
+
+export function SessionId({ id, label, className }: { id: string; label?: string; className?: string }) {
+  const short = label && SERVER_ID.test(id) ? label : id;
   return (
     <span
       title={`ID ${id}`}
@@ -43,7 +47,7 @@ export function SessionId({ id, className }: { id: string; className?: string })
         className,
       )}
     >
-      {sessionInitials(id)}
+      {sessionInitials(short)}
     </span>
   );
 }
