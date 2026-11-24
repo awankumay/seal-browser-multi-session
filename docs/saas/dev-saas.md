@@ -74,9 +74,14 @@ Set `PROFILE_MASTER_KEY` (32 byte, `openssl rand -hex 32`) atau `PROFILE_MASTER_
 - Super Admin tidak bisa mengatur atau melihat password: reset dan undangan hanya mengirim link ke e-mail user.
 - Audit log tanpa konten: user ditulis sebagai `user:<id>`, e-mail atau password yang salah ketik tidak disimpan.
 
+## Keamanan akun (`backend/test/unit/accountSecurity.test.ts`)
+- Login customer dan Super Admin disimpan di tabel `login_sessions`, jadi restart server tidak mengeluarkan siapa pun. Yang disimpan hanya SHA-256 token cookie, bukan token itu sendiri. Logout dan reset password menghapus barisnya.
+- Setelah 10 kali gagal login, akun dikunci 15 menit (password benar pun ditolak, jawabannya 429 `ACCOUNT_LOCKED`) dan pemilik diberi tahu lewat e-mail. E-mail yang tidak terdaftar tetap dijawab seperti password salah.
+- Verifikasi 2 langkah (TOTP, 6 digit, 30 detik) di menu **Keamanan** (`/account`). Secret dienkripsi AES-256-GCM dengan kunci turunan `PASSWORD_PEPPER`, jadi mengganti pepper juga mematikan semua MFA. Ada 10 kode cadangan sekali pakai (hanya hash yang disimpan). Kode yang sudah dipakai ditolak. Satu tantangan login berlaku 5 menit dan 5 kali coba. Mengaktifkan MFA mengeluarkan perangkat lain user itu.
+- Super Admin hanya melihat bahwa MFA aktif dan status kunci, dan bisa mematikan MFA user yang kehilangan HP. User diberi tahu lewat e-mail.
+
 ## Belum ada (task list `docs/saas/task-list-saas.md`)
-- MFA (TOTP/Passkey), batas percobaan login per akun, cek password bocor (HIBP).
-- Login disimpan di memori (Redis belum); restart = semua logout.
+- Passkey, step-up MFA untuk aksi sensitif, jeda sebelum reset MFA oleh admin, cek password bocor (HIBP).
 - ID sesi masih global (1.4); RLS PostgreSQL (1.16) belum karena sesi masih di `sessions.json`.
 - Sisa Tahap 2: UID per tenant (pod semua tenant masih memakai UID yang sama), KMS/Vault untuk kunci master, sandbox Chromium di dalam pod (seccomp khusus), node-agent untuk banyak server.
 - Owner belum bisa mengundang anggota tenant sendiri (saat ini lewat Super Admin).

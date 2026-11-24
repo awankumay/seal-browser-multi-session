@@ -13,7 +13,8 @@ HTTPS entry point.
 |---|---|
 | Admin authentication | Single admin (`ADMIN_USERNAME`), password verified against `ADMIN_PASSWORD_HASH` |
 | Password hashing | scrypt (N=2^17, r=8, p=1, 16-byte salt, 64-byte key), constant-time compare; KDF always runs to avoid username probing |
-| Session cookie | Random 256-bit ID, HMAC-signed, `HttpOnly`, `SameSite=Strict`, `Secure` + `__Host-` prefix when `COOKIE_SECURE=true` (required in production); server-side store with TTL; logout destroys it |
+| Session cookie | Random 256-bit ID, HMAC-signed, `HttpOnly`, `SameSite=Strict`, `Secure` + `__Host-` prefix when `COOKIE_SECURE=true` (required in production); server-side store with TTL; logout destroys it. SaaS: logins persist in PostgreSQL (`login_sessions`) keyed by the SHA-256 of the cookie token, so restarts keep users logged in and a database dump holds no usable cookie |
+| Account lockout & MFA (SaaS) | 10 failed logins lock an account for 15 min and e-mail the owner. Optional TOTP (RFC 6238, ±1 step, no code reuse) with 10 hashed recovery codes; the secret is AES-256-GCM encrypted with a key derived from `PASSWORD_PEPPER`. A login challenge lasts 5 min / 5 tries. The Super Admin can only see and reset MFA status |
 | CSRF | Per-login token required in `X-CSRF-Token` on every non-GET API call, plus `Origin` must match `Host` |
 | Rate limiting | Login: `LOGIN_RATE_LIMIT_MAX` per `LOGIN_RATE_LIMIT_WINDOW_MINUTES` per IP (app) + Nginx `limit_req`; all API: `API_RATE_LIMIT_PER_MINUTE` |
 | Request validation | Zod `.strict()` schemas for bodies, params and queries; session IDs `^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$`; 16 KiB body limit; start/navigate URLs restricted to `ALLOWED_START_ORIGINS` |
