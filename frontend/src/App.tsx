@@ -13,6 +13,7 @@ import { AdminApp } from './pages/AdminPage';
 import { PlansPage } from './pages/PlansPage';
 import { AccountSecurityPage } from './pages/AccountSecurityPage';
 import { MembersPage } from './pages/MembersPage';
+import { StepUpDialog } from './components/StepUpDialog';
 import { DeployModeContext } from './deployMode';
 import type { DeployMode, Role } from '@seal-msb/shared';
 
@@ -109,6 +110,7 @@ export function App() {
     <DeployModeContext.Provider value={mode}>
       <Layout username={user} onLoggedOut={() => setUser(null)} showSystem={mode === 'single'} showPlans={mode === 'saas'} showMembers={mode === 'saas' && role === 'owner'}>
         {page}
+        {mode === 'saas' && <StepUpDialog />}
       </Layout>
     </DeployModeContext.Provider>
   );

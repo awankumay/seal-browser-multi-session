@@ -7,6 +7,8 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { FingerprintIcon } from 'lucide-react';
+import { passkeyErrorText, passkeysSupported, signInWithPasskey } from '@/passkey';
 
 export function LoginPage({ onLoggedIn, mode = 'single', registration = false }: { onLoggedIn: (username: string) => void; mode?: DeployMode; registration?: boolean }) {
   const saas = mode === 'saas';
@@ -36,6 +38,20 @@ export function LoginPage({ onLoggedIn, mode = 'single', registration = false }:
                 : ae.code === 'ACCOUNT_SUSPENDED'
                   ? 'Akun ini ditangguhkan. Hubungi administrator.'
                   : ae.message;
+
+  const withPasskey = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const s = await signInWithPasskey();
+      onLoggedIn(s.username ?? '');
+    } catch (err) {
+      if (err instanceof ApiRequestError) setError(err.code === 'PASSKEY_INVALID' ? 'Passkey tidak dikenal di akun mana pun, atau sudah dihapus.' : explain(err));
+      else setError(passkeyErrorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const submitCode = async (e: FormEvent) => {
     e.preventDefault();
@@ -143,6 +159,12 @@ export function LoginPage({ onLoggedIn, mode = 'single', registration = false }:
           <Button type="submit" disabled={busy}>
             {busy ? 'Masuk…' : 'Masuk'}
           </Button>
+          {saas && passkeysSupported() && (
+            <Button type="button" variant="outline" disabled={busy} onClick={() => void withPasskey()}>
+              <FingerprintIcon data-icon="inline-start" />
+              Masuk dengan passkey
+            </Button>
+          )}
         </form>
         )}
         {saas && (

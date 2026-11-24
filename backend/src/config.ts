@@ -115,6 +115,11 @@ const envSchema = z.object({
   TRIAL_HOURS: int(24, 0, 24 * 366),
   /** Public sign-up (/register). Off by default: customers come in through an invite and start with a voucher. */
   REGISTRATION_ENABLED: bool(false),
+  /** Refuse passwords found in known breaches (Have I Been Pwned range API, k-anonymity: only 5 hex chars of a SHA-1 leave the server). */
+  HIBP_ENABLED: bool(true),
+  HIBP_URL: z.url().default('https://api.pwnedpasswords.com'),
+  /** Sensitive actions (delete a session, manage members, add a passkey or 2FA) need a password/code/passkey check this recent. */
+  STEP_UP_MINUTES: int(10, 1, 24 * 60),
   /** Host budget for sessions. Defaults: all cores / all memory of this machine. */
   HOST_CPU_CORES: z.coerce.number().positive().max(1024).optional(),
   HOST_MEMORY_MB: z.coerce.number().int().positive().optional(),
@@ -211,6 +216,8 @@ export interface AppConfig {
     argon2MemoryKib: number;
     trialHours: number;
     registration: boolean;
+    hibp: { enabled: boolean; url: string };
+    stepUpMs: number;
   };
   plans: Plan[];
   capacity: {
@@ -423,6 +430,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, version = '0.1.
       argon2MemoryKib: e.ARGON2_MEMORY_KIB,
       trialHours: e.TRIAL_HOURS,
       registration: e.REGISTRATION_ENABLED,
+      hibp: { enabled: e.HIBP_ENABLED, url: e.HIBP_URL.replace(/\/+$/, '') },
+      stepUpMs: e.STEP_UP_MINUTES * 60_000,
     },
     plans,
     capacity: {

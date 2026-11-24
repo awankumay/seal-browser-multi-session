@@ -148,6 +148,20 @@ const MIGRATIONS: string[] = [
   );
   CREATE UNIQUE INDEX voucher_claims_user ON voucher_claims(voucher_id, user_id)
   `,
+  // 5: passkeys (WebAuthn). Only public keys are stored.
+  `
+  CREATE TABLE webauthn_credentials (
+    id text PRIMARY KEY,
+    user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    public_key text NOT NULL,
+    counter bigint NOT NULL DEFAULT 0,
+    transports jsonb,
+    name text NOT NULL DEFAULT '',
+    created_at timestamptz NOT NULL DEFAULT now(),
+    last_used_at timestamptz
+  );
+  CREATE INDEX webauthn_credentials_user ON webauthn_credentials(user_id)
+  `,
 ];
 
 export async function migrate(db: Db): Promise<number> {

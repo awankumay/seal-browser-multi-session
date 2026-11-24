@@ -13,7 +13,7 @@ export function memberRoutes(app: FastifyInstance, accounts: AccountService, log
 
   app.get('/api/members', { config: { policy: 'member.manage' } }, async (req) => ({ members: await accounts.listMembers(me(req).tenantId, me(req).userId) }));
 
-  app.post('/api/members/invite', { config: { policy: 'member.manage' } }, async (req, reply) => {
+  app.post('/api/members/invite', { config: { policy: 'member.manage', stepUp: true } }, async (req, reply) => {
     const body = parseOrThrow(memberInviteSchema, req.body ?? {});
     const p = me(req);
     const user = await accounts.invite({ ...body, tenantId: p.tenantId }, { name: p.userId, ip: req.ip, type: 'user' });
@@ -26,7 +26,7 @@ export function memberRoutes(app: FastifyInstance, accounts: AccountService, log
     return { ok: true };
   });
 
-  app.patch('/api/members/:userId', { config: { policy: 'member.manage' } }, async (req) => {
+  app.patch('/api/members/:userId', { config: { policy: 'member.manage', stepUp: true } }, async (req) => {
     const { userId } = parseOrThrow(userParams, req.params);
     const p = me(req);
     await accounts.setMemberRole(p.tenantId, userId, parseOrThrow(memberUpdateSchema, req.body ?? {}).role, { userId: p.userId, ip: req.ip });
@@ -35,7 +35,7 @@ export function memberRoutes(app: FastifyInstance, accounts: AccountService, log
     return { ok: true };
   });
 
-  app.delete('/api/members/:userId', { config: { policy: 'member.manage' } }, async (req) => {
+  app.delete('/api/members/:userId', { config: { policy: 'member.manage', stepUp: true } }, async (req) => {
     const { userId } = parseOrThrow(userParams, req.params);
     const p = me(req);
     await accounts.removeMember(p.tenantId, userId, { userId: p.userId, ip: req.ip });

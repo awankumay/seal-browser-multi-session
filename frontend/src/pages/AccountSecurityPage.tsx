@@ -1,7 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ShieldCheckIcon, ShieldIcon } from 'lucide-react';
+import { FingerprintIcon, ShieldCheckIcon, ShieldIcon } from 'lucide-react';
 import QRCode from 'qrcode';
-import type { MfaSetup, MfaStatus } from '@seal-msb/shared';
+import type { MfaSetup, MfaStatus, Passkey } from '@seal-msb/shared';
+import { addPasskey, passkeyErrorText, passkeysSupported } from '@/passkey';
+import { useConfirm } from '@/components/common';
 import { api, ApiRequestError } from '@/api';
 import { ErrorAlert, Loading } from '@/components/common';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -79,7 +81,7 @@ export function AccountSecurityPage() {
     <>
       <div>
         <h1 className="m-0 text-[22px] font-semibold tracking-tight sm:text-2xl">Keamanan akun</h1>
-        <p className="m-0 mt-0.5 text-[13px] text-muted-foreground sm:text-sm">Verifikasi 2 langkah meminta kode dari HP Anda setiap login, jadi password saja tidak cukup untuk masuk.</p>
+        <p className="m-0 mt-0.5 text-[13px] text-muted-foreground sm:text-sm">Lindungi akun dengan verifikasi 2 langkah (kode dari HP) atau passkey, supaya password saja tidak cukup untuk masuk.</p>
       </div>
 
       {loadError && <ErrorAlert title="Status keamanan tidak bisa dimuat" error={loadError} onRetry={() => void load()} />}
@@ -178,6 +180,96 @@ export function AccountSecurityPage() {
           )}
         </section>
       )}
+
+      <PasskeySection />
     </>
+  );
+}
+
+const fmt = (iso: string | null) => (iso ? new Date(iso).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' }) : 'belum pernah');
+
+/** Passkeys: sign in with the phone's or laptop's fingerprint, face or PIN instead of a password. */
+function PasskeySection() {
+  const [list, setList] = useState<Passkey[] | null>(null);
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const confirm = useConfirm();
+  const supported = passkeysSupported();
+  const load = () =>
+    api
+      .passkeys()
+      .then((r) => setList(r.passkeys))
+      .catch((e: Error) => setError(e.message));
+  useEffect(() => {
+    void load();
+  }, []);
+  const run = async (fn: () => Promise<unknown>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await fn();
+      await load();
+    } catch (err) {
+      setError(err instanceof ApiRequestError ? (err.code === 'STEP_UP_REQUIRED' ? 'Konfirmasi dibatalkan.' : err.message) : passkeyErrorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const remove = async (p: Passkey) => {
+    if (await confirm({ title: `Hapus passkey "${p.name}"?`, message: 'Perangkat itu tidak bisa dipakai untuk masuk lagi.', confirmLabel: 'Hapus', danger: true })) await run(() => api.removePasskey(p.id));
+  };
+  return (
+    <section className="flex max-w-xl flex-col gap-3 rounded-xl border bg-card p-4 sm:p-5" aria-labelledby="passkey-h">
+      <div className="flex items-center gap-2.5">
+        <FingerprintIcon className={`size-5 ${list?.length ? 'text-emerald-500' : 'text-muted-foreground'}`} />
+        <h2 id="passkey-h" className="m-0 text-base font-semibold">
+          Passkey
+        </h2>
+      </div>
+      <p className="m-0 text-[13px] text-muted-foreground">Masuk dengan sidik jari, wajah, atau PIN HP/laptop, tanpa password dan tanpa kode. Passkey hanya bekerja di situs ini, jadi tidak bisa dicuri lewat situs palsu.</p>
+      {error && (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+      {list && list.length > 0 && (
+        <ul className="m-0 flex list-none flex-col divide-y rounded-lg border p-0" data-testid="passkeys">
+          {list.map((p) => (
+            <li key={p.id} className="flex items-center gap-3 px-3 py-2.5">
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-[13px] font-medium">{p.name}</div>
+                <div className="text-xs text-muted-foreground">Dipakai terakhir: {fmt(p.lastUsedAt)}</div>
+              </div>
+              <Button size="sm" variant="ghost" disabled={busy} onClick={() => void remove(p)}>
+                Hapus
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {supported ? (
+        <form
+          className="flex flex-wrap items-end gap-2"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void run(async () => {
+              await addPasskey(name.trim() || undefined);
+              setName('');
+            });
+          }}
+        >
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="passkey-name">Nama perangkat (opsional)</Label>
+            <Input id="passkey-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={60} placeholder="Mis. HP Dewi" className="w-[220px]" />
+          </div>
+          <Button type="submit" disabled={busy}>
+            Tambah passkey
+          </Button>
+        </form>
+      ) : (
+        <p className="m-0 text-[13px] text-muted-foreground">Browser ini belum mendukung passkey.</p>
+      )}
+    </section>
   );
 }

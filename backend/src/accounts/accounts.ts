@@ -5,6 +5,7 @@ import type { Logger } from '../logger.js';
 import type { Mailer } from '../mail/mailer.js';
 import type { Principal } from '../authz/policy.js';
 import type { PasswordHasher } from './passwordHash.js';
+import type { BreachChecker } from './breach.js';
 import { SecretBox, generateRecoveryCodes, generateSecret, hashRecoveryCode, otpauthUri, verifyTotp } from './totp.js';
 
 /** Failed logins (password or second factor) before an account is locked, and for how long. */
@@ -37,7 +38,7 @@ export type LoginResult =
 
 export class AccountError extends Error {
   constructor(
-    public readonly code: 'INVALID_TOKEN' | 'EMAIL_TAKEN' | 'NOT_FOUND' | 'INVALID' | 'CONFLICT',
+    public readonly code: 'INVALID_TOKEN' | 'EMAIL_TAKEN' | 'NOT_FOUND' | 'INVALID' | 'CONFLICT' | 'PASSWORD_BREACHED' | 'LOCKED',
     message: string,
   ) {
     super(message);
@@ -84,7 +85,7 @@ const USER_SELECT = `
  */
 export class AccountService {
   constructor(
-    private readonly deps: { db: Db; hasher: PasswordHasher; mailer: Mailer; publicUrl: string; logger: Logger; secrets: SecretBox; now?: () => number },
+    private readonly deps: { db: Db; hasher: PasswordHasher; mailer: Mailer; publicUrl: string; logger: Logger; secrets: SecretBox; breach?: BreachChecker | null; now?: () => number },
   ) {}
 
   private now(): number {
@@ -149,7 +150,15 @@ export class AccountService {
    * taken (the owner of that address gets a mail instead), so registration cannot be used to
    * find out who has an account.
    */
+  /** New passwords must not be in a known breach (checked before anything else, so it reveals nothing about accounts). */
+  private async assertNotBreached(password: string): Promise<void> {
+    if (this.deps.breach && (await this.deps.breach.isBreached(password))) {
+      throw new AccountError('PASSWORD_BREACHED', 'Password ini pernah bocor di internet dan mudah ditebak. Pilih password lain.');
+    }
+  }
+
   async register(input: { email: string; password: string; displayName: string; tenantName: string }, ip: string): Promise<void> {
+    await this.assertNotBreached(input.password);
     const email = normalizeEmail(input.email);
     const existing = await this.findByEmail(email);
     if (existing) {
@@ -219,6 +228,38 @@ export class AccountService {
       principal: { tenantId: user.tenant_id, userId: user.id, role: user.role, operator: false },
       mfaRequired,
     };
+  }
+
+  /**
+   * Login with a passkey (already verified by the caller). A passkey proves possession and the
+   * user's own unlock (fingerprint, face, PIN), so it replaces both the password and the code.
+   * A lock from password guessing does not block it.
+   */
+  async passkeyLogin(userId: string, ip: string): Promise<LoginResult> {
+    const user = await this.findById(userId);
+    if (!user) return { ok: false, reason: 'INVALID_CREDENTIALS' };
+    if (user.status === 'pending') return { ok: false, reason: 'EMAIL_NOT_VERIFIED' };
+    if (user.status === 'suspended' || !user.tenant_id || !user.role) return { ok: false, reason: 'ACCOUNT_SUSPENDED' };
+    await this.finishLogin(user.id, user.tenant_id, ip);
+    await this.audit({ tenantId: user.tenant_id, actorType: 'user', actor: user.id, action: 'auth.passkey_login', target: `user:${user.id}`, ip });
+    return { ok: true, email: user.email, displayName: user.display_name, principal: { tenantId: user.tenant_id, userId: user.id, role: user.role, operator: false }, mfaRequired: false };
+  }
+
+  /** Step-up for a user without 2FA: the password again. Wrong answers count toward the lock. */
+  async confirmPassword(userId: string, password: string, ip: string): Promise<void> {
+    const u = await this.findById(userId);
+    if (!u) throw new AccountError('NOT_FOUND', 'User not found');
+    if (this.isLocked(u)) throw new AccountError('LOCKED', 'Terlalu banyak percobaan. Coba lagi nanti.');
+    if (!(await this.deps.hasher.verify(password, u.password_hash))) {
+      await this.audit({ tenantId: u.tenant_id, actorType: 'user', actor: userId, action: 'auth.step_up', target: `user:${userId}`, ip, result: 'failed' });
+      await this.recordFailure(u, ip);
+      throw new AccountError('INVALID', 'Password salah');
+    }
+    await this.audit({ tenantId: u.tenant_id, actorType: 'user', actor: userId, action: 'auth.step_up', target: `user:${userId}`, ip });
+  }
+
+  async hasTotp(userId: string): Promise<boolean> {
+    return (await this.findById(userId))?.totp_enabled_at != null;
   }
 
   /** Record a completed login (after the second factor when there is one). */
@@ -366,6 +407,7 @@ export class AccountService {
 
   /** Returns the user whose logins must now be ended. */
   async resetPassword(token: string, password: string, ip: string): Promise<string> {
+    await this.assertNotBreached(password);
     const passwordHash = await this.deps.hasher.hash(password);
     return this.db.tx(async (q) => {
       const userId = await this.consumeToken(q, token, 'reset_password');
@@ -377,6 +419,7 @@ export class AccountService {
   }
 
   async acceptInvite(token: string, password: string, displayName: string, ip: string): Promise<void> {
+    await this.assertNotBreached(password);
     const passwordHash = await this.deps.hasher.hash(password);
     await this.db.tx(async (q) => {
       const userId = await this.consumeToken(q, token, 'invite');
