@@ -1,7 +1,7 @@
-import { useState } from 'react';
-import { PackageIcon } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import { PackageIcon, TicketIcon } from 'lucide-react';
 import type { PlanSlot } from '@seal-msb/shared';
-import { api } from '@/api';
+import { api, type ApiRequestError } from '@/api';
 import { usePolling } from '@/hooks';
 import { SLOT_STATUS, TIER_CLASS, TIER_LABEL, planSpec, remaining } from '@/plans';
 import { Link } from '@/router';
@@ -10,11 +10,13 @@ import { ErrorAlert, Loading } from '@/components/common';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 
 const fmt = (iso: string) => new Date(iso).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
 
 /** SaaS: the tenant's package slots and the package catalog. */
-export function PlansPage() {
+export function PlansPage({ canClaim = false }: { canClaim?: boolean }) {
   const slots = usePolling(() => api.slots(), 15000);
   const plans = usePolling(() => api.plans(), 300000);
   const sessions = usePolling(() => api.sessions(), 15000);
@@ -29,13 +31,15 @@ export function PlansPage() {
         <p className="m-0 mt-0.5 text-[13px] text-muted-foreground sm:text-sm">Satu slot paket menjalankan satu sesi browser dengan spek paketnya.</p>
       </div>
 
+      {canClaim && <VoucherForm onClaimed={() => void slots.refresh()} />}
+
       {slots.error && <ErrorAlert title="Slot paket tidak bisa dimuat" error={slots.error} onRetry={() => void slots.refresh()} />}
       {!slots.data && !slots.error && <Loading />}
 
       {slots.data && list.length === 0 && (
         <Alert>
           <PackageIcon />
-          <AlertDescription>Belum ada slot paket aktif. Hubungi admin untuk menambah paket.</AlertDescription>
+          <AlertDescription>{canClaim ? 'Belum ada slot paket aktif. Masukkan kode voucher di atas untuk mulai, atau hubungi admin.' : 'Belum ada slot paket aktif. Minta owner tenant Anda menambah paket.'}</AlertDescription>
         </Alert>
       )}
 
@@ -94,6 +98,69 @@ export function PlansPage() {
         }}
       />
     </>
+  );
+}
+
+const CLAIM_ERROR: Record<string, string> = {
+  VOUCHER_INVALID: 'Kode voucher tidak ditemukan atau sudah tidak berlaku.',
+  VOUCHER_EXPIRED: 'Masa klaim voucher ini sudah lewat.',
+  VOUCHER_USED_UP: 'Kuota voucher ini sudah habis.',
+  VOUCHER_ALREADY_CLAIMED: 'Voucher ini sudah pernah Anda klaim.',
+};
+
+function VoucherForm({ onClaimed }: { onClaimed: () => void }) {
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState<PlanSlot | null>(null);
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    setDone(null);
+    try {
+      setDone(await api.claimVoucher(code.trim()));
+      setCode('');
+      onClaimed();
+    } catch (err) {
+      const ae = err as ApiRequestError;
+      setError(ae.status === 429 ? 'Terlalu banyak percobaan. Tunggu 15 menit lalu coba lagi.' : ae.code === 'VALIDATION_FAILED' ? 'Kode voucher 4-32 huruf atau angka.' : (CLAIM_ERROR[ae.code] ?? ae.message));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form onSubmit={(e) => void submit(e)} className="flex max-w-xl flex-col gap-2.5 rounded-xl border bg-card p-4" aria-labelledby="voucher-h">
+      <div className="flex items-center gap-2">
+        <TicketIcon className="size-5 text-primary" />
+        <h2 id="voucher-h" className="m-0 text-base font-semibold">
+          Punya kode voucher?
+        </h2>
+      </div>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor="voucher-code" className="text-[13px] font-normal text-muted-foreground">
+          Masukkan kodenya untuk menambah satu slot paket. Satu voucher hanya bisa diklaim sekali per akun.
+        </Label>
+        <div className="flex gap-2">
+          <Input id="voucher-code" value={code} onChange={(e) => setCode(e.target.value)} placeholder="ABCD-EFGH-JKLM" autoComplete="off" autoCapitalize="characters" spellCheck={false} className="max-w-[260px] font-mono uppercase" required />
+          <Button type="submit" disabled={busy || code.trim().length < 4}>
+            {busy ? 'Memeriksa…' : 'Klaim'}
+          </Button>
+        </div>
+      </div>
+      {error && (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
+      {done && (
+        <Alert>
+          <AlertDescription>
+            Berhasil. Slot paket {done.plan?.name ?? done.planId} aktif sampai {fmt(done.expiresAt)}. Buat sesi dari slot itu di bawah.
+          </AlertDescription>
+        </Alert>
+      )}
+    </form>
   );
 }
 

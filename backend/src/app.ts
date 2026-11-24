@@ -35,6 +35,8 @@ import { SessionCgroups } from './capacity/sessionCgroups.js';
 import { pgLogins } from './auth/pgLogins.js';
 import { PlanError, PlanService } from './plans/plans.js';
 import { planRoutes } from './routes/plans.js';
+import { memberRoutes } from './routes/members.js';
+import { VoucherService } from './plans/vouchers.js';
 import { ResourceMonitor } from './system/resourceMonitor.js';
 import { ViewerTokenStore } from './viewer/tokens.js';
 import { VncProxy } from './viewer/vncProxy.js';
@@ -255,10 +257,12 @@ export async function buildApp(deps: AppDeps): Promise<App> {
   );
 
   authRoutes(app, config, adminSessions, accounts);
-  if (accounts && superAdmins && plans) {
+  if (db && accounts && superAdmins && plans) {
     accountRoutes(app, config, accounts, adminSessions, plans);
-    adminRoutes(app, { config, accounts, superAdmins, logins: adminSessions, manager, plans });
-    planRoutes(app, plans);
+    const vouchers = new VoucherService({ db, plans, accounts });
+    adminRoutes(app, { config, accounts, superAdmins, logins: adminSessions, manager, plans, vouchers });
+    planRoutes(app, plans, vouchers);
+    memberRoutes(app, accounts, adminSessions);
   }
   sessionRoutes(app, { config, manager, logs, tokens, proxy, cgroupCpu: new CgroupCpu(), plans });
   systemRoutes(app, { config, manager, monitor });

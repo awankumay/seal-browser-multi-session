@@ -201,6 +201,87 @@ export const adminUpdateSlotSchema = z
   .refine((v) => v.planId !== undefined || v.extendDays !== undefined, 'Isi paket baru atau tambahan hari');
 export type AdminUpdateSlotRequest = z.infer<typeof adminUpdateSlotSchema>;
 
+// ---------------------------------------------------------------- Vouchers
+
+/** Letters, digits and dashes; compared without dashes or case. */
+export const VOUCHER_CODE_PATTERN = /^[A-Za-z0-9][A-Za-z0-9-]{3,31}$/;
+const voucherCode = z.string().trim().regex(VOUCHER_CODE_PATTERN, 'Kode voucher 4-32 huruf, angka, atau tanda -');
+
+export const adminCreateVoucherSchema = z
+  .object({
+    /** Leave out to get a random code. */
+    code: voucherCode.optional(),
+    planId: z.string().regex(/^[a-z0-9-]{1,32}$/),
+    durationHours: z.number().int().min(1).max(24 * 366),
+    maxClaims: z.number().int().min(1).max(100_000),
+    /** Last moment the code can be claimed. */
+    validUntil: z.iso.datetime({ offset: true }).optional(),
+    note: z.string().trim().max(200).optional(),
+  })
+  .strict();
+export type AdminCreateVoucherRequest = z.infer<typeof adminCreateVoucherSchema>;
+
+export const adminUpdateVoucherSchema = z
+  .object({
+    status: z.enum(['active', 'disabled']).optional(),
+    maxClaims: z.number().int().min(1).max(100_000).optional(),
+    validUntil: z.iso.datetime({ offset: true }).nullable().optional(),
+  })
+  .strict()
+  .refine((v) => Object.keys(v).length > 0, 'Tidak ada perubahan');
+export type AdminUpdateVoucherRequest = z.infer<typeof adminUpdateVoucherSchema>;
+
+export const claimVoucherSchema = z.object({ code: voucherCode }).strict();
+
+export type VoucherState = 'active' | 'disabled' | 'expired' | 'used_up';
+
+export interface AdminVoucher {
+  id: string;
+  code: string;
+  planId: string;
+  planName: string | null;
+  durationHours: number;
+  maxClaims: number;
+  claimed: number;
+  validUntil: string | null;
+  status: 'active' | 'disabled';
+  /** Status with expiry and quota applied. */
+  state: VoucherState;
+  note: string;
+  createdAt: string;
+}
+
+export interface AdminVoucherClaim {
+  email: string | null;
+  tenantName: string | null;
+  claimedAt: string;
+  slotExpiresAt: string | null;
+}
+
+// ---------------------------------------------------------------- Tenant members (owner)
+
+export interface TenantMember {
+  id: string;
+  email: string;
+  displayName: string;
+  role: Role;
+  status: UserStatus;
+  lastLoginAt: string | null;
+  /** The caller's own row. */
+  self: boolean;
+}
+
+export const memberInviteSchema = z
+  .object({
+    email,
+    role: z.enum(ROLES),
+    displayName: z.string().trim().max(80).optional(),
+  })
+  .strict();
+export type MemberInviteRequest = z.infer<typeof memberInviteSchema>;
+
+export const memberUpdateSchema = z.object({ role: z.enum(ROLES) }).strict();
+
 /** What a running session actually got from its plan. */
 export interface SessionSpec {
   planId: string;
@@ -245,6 +326,8 @@ export interface CapacityStatus {
 
 export interface AuthConfig {
   mode: DeployMode;
+  /** SaaS: whether public sign-up (/register) is open. */
+  registration?: boolean;
 }
 
 export interface AdminAuthStatus {

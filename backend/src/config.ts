@@ -113,6 +113,8 @@ const envSchema = z.object({
   PLANS_FILE: optionalString,
   /** Hours of the Trial slot given once per tenant after e-mail verification; 0 turns it off. */
   TRIAL_HOURS: int(24, 0, 24 * 366),
+  /** Public sign-up (/register). Off by default: customers come in through an invite and start with a voucher. */
+  REGISTRATION_ENABLED: bool(false),
   /** Host budget for sessions. Defaults: all cores / all memory of this machine. */
   HOST_CPU_CORES: z.coerce.number().positive().max(1024).optional(),
   HOST_MEMORY_MB: z.coerce.number().int().positive().optional(),
@@ -208,6 +210,7 @@ export interface AppConfig {
     pepper: string;
     argon2MemoryKib: number;
     trialHours: number;
+    registration: boolean;
   };
   plans: Plan[];
   capacity: {
@@ -419,6 +422,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, version = '0.1.
       pepper: e.PASSWORD_PEPPER ?? '',
       argon2MemoryKib: e.ARGON2_MEMORY_KIB,
       trialHours: e.TRIAL_HOURS,
+      registration: e.REGISTRATION_ENABLED,
     },
     plans,
     capacity: {

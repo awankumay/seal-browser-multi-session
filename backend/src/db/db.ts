@@ -122,6 +122,32 @@ const MIGRATIONS: string[] = [
     ADD COLUMN totp_last_step bigint,
     ADD COLUMN recovery_codes jsonb
   `,
+  // 4: vouchers. One code serves up to max_claims customers; each tenant (and so each user) claims it once.
+  `
+  CREATE TABLE vouchers (
+    id uuid PRIMARY KEY,
+    code text NOT NULL,
+    code_key text NOT NULL UNIQUE,
+    plan_id text NOT NULL,
+    duration_hours int NOT NULL CHECK (duration_hours > 0),
+    max_claims int NOT NULL CHECK (max_claims > 0),
+    claimed int NOT NULL DEFAULT 0,
+    valid_until timestamptz,
+    status text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled')),
+    note text NOT NULL DEFAULT '',
+    created_by text,
+    created_at timestamptz NOT NULL DEFAULT now()
+  );
+  CREATE TABLE voucher_claims (
+    voucher_id uuid NOT NULL REFERENCES vouchers(id) ON DELETE CASCADE,
+    tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    user_id uuid REFERENCES users(id) ON DELETE SET NULL,
+    slot_id uuid REFERENCES slots(id) ON DELETE SET NULL,
+    claimed_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (voucher_id, tenant_id)
+  );
+  CREATE UNIQUE INDEX voucher_claims_user ON voucher_claims(voucher_id, user_id)
+  `,
 ];
 
 export async function migrate(db: Db): Promise<number> {

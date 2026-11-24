@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import type { AdminAuditEntry, AdminTenant, AdminUser, Role, UserStatus } from '@seal-msb/shared';
+import type { AdminAuditEntry, AdminTenant, AdminUser, Role, TenantMember, UserStatus } from '@seal-msb/shared';
 import type { Db, Queryable } from '../db/db.js';
 import type { Logger } from '../logger.js';
 import type { Mailer } from '../mail/mailer.js';
@@ -424,8 +424,11 @@ export class AccountService {
     return rows.map((r) => ({ id: r.id, name: r.name, status: r.status as AdminTenant['status'], createdAt: iso(r.created_at)!, memberCount: Number(r.members) }));
   }
 
-  /** Creates a pending user (no password) and mails an invite link; the user sets the password. */
-  async invite(input: { email: string; role: Role; tenantId?: string; tenantName?: string; displayName?: string }, actor: { name: string; ip: string }): Promise<AdminUser> {
+  /**
+   * Creates a pending user (no password) and mails an invite link; the user sets the password.
+   * The actor is the Super Admin, or a tenant owner inviting into their own tenant (type 'user').
+   */
+  async invite(input: { email: string; role: Role; tenantId?: string; tenantName?: string; displayName?: string }, actor: { name: string; ip: string; type?: 'superadmin' | 'user' }): Promise<AdminUser> {
     const email = normalizeEmail(input.email);
     if (await this.findByEmail(email)) throw new AccountError('EMAIL_TAKEN', 'A user with this e-mail already exists');
     if (!input.tenantId && !input.tenantName) throw new AccountError('INVALID', 'Choose an existing tenant or name a new one');
@@ -440,15 +443,65 @@ export class AccountService {
       }
       await q.query("INSERT INTO users(id, email, display_name, status) VALUES ($1,$2,$3,'pending')", [userId, email, input.displayName ?? '']);
       await q.query('INSERT INTO memberships(tenant_id, user_id, role) VALUES ($1,$2,$3)', [tenantId, userId, input.role]);
-      await this.audit({ tenantId, actorType: 'superadmin', actor: actor.name, action: 'admin.user_invited', target: `user:${userId}`, ip: actor.ip }, q);
+      const byOwner = actor.type === 'user';
+      await this.audit({ tenantId, actorType: byOwner ? 'user' : 'superadmin', actor: actor.name, action: byOwner ? 'member.invited' : 'admin.user_invited', target: `user:${userId}`, ip: actor.ip }, q);
       return this.issueToken(q, userId, 'invite');
     });
+    await this.mailInvite(email, token);
+    return this.getUser(userId);
+  }
+
+  private async mailInvite(email: string, token: string): Promise<void> {
     await this.deps.mailer.send({
       to: email,
       subject: 'Undangan Seal MSB',
       text: `Anda diundang ke Seal MSB.\n\nBuka link ini untuk membuat password dan mengaktifkan akun (berlaku 72 jam):\n${this.link('/accept-invite', token)}\n\nJika Anda tidak mengharapkan undangan ini, abaikan e-mail ini.`,
     });
-    return this.getUser(userId);
+  }
+
+  /** New invite link for a user who has not accepted yet; the old link stops working. `tenantId` limits it to an owner's own tenant. */
+  async resendInvite(userId: string, actor: { name: string; ip: string; type?: 'superadmin' | 'user' }, tenantId?: string): Promise<void> {
+    const user = await this.findById(userId);
+    if (!user || (tenantId && user.tenant_id !== tenantId)) throw new AccountError('NOT_FOUND', 'User not found');
+    if (user.status !== 'pending') throw new AccountError('INVALID', 'Undangan hanya bisa dikirim ulang ke pengguna yang belum aktif');
+    const token = await this.db.tx(async (q) => {
+      await this.audit({ tenantId: user.tenant_id, actorType: actor.type === 'user' ? 'user' : 'superadmin', actor: actor.name, action: 'invite.resent', target: `user:${userId}`, ip: actor.ip }, q);
+      return this.issueToken(q, userId, 'invite');
+    });
+    await this.mailInvite(user.email, token);
+  }
+
+  // ------------------------------------------------------------------ Tenant owner: members
+
+  async listMembers(tenantId: string, selfId: string): Promise<TenantMember[]> {
+    const rows = await this.db.query<UserRow>(`${USER_SELECT} WHERE m.tenant_id = $1 ORDER BY u.created_at`, [tenantId]);
+    return rows.map((r) => ({ id: r.id, email: r.email, displayName: r.display_name, role: r.role!, status: r.status, lastLoginAt: iso(r.last_login_at), self: r.id === selfId }));
+  }
+
+  private async memberOf(tenantId: string, userId: string, selfId: string): Promise<UserRow> {
+    const user = await this.findById(userId);
+    // Someone in another tenant looks exactly like nobody.
+    if (!user || user.tenant_id !== tenantId) throw new AccountError('NOT_FOUND', 'Anggota tidak ditemukan');
+    if (user.id === selfId) throw new AccountError('INVALID', 'Anda tidak bisa mengubah atau menghapus akun Anda sendiri di sini');
+    return user;
+  }
+
+  async setMemberRole(tenantId: string, userId: string, role: Role, actor: { userId: string; ip: string }): Promise<void> {
+    await this.memberOf(tenantId, userId, actor.userId);
+    await this.db.tx(async (q) => {
+      await q.query('UPDATE memberships SET role = $3 WHERE tenant_id = $1 AND user_id = $2', [tenantId, userId, role]);
+      await this.audit({ tenantId, actorType: 'user', actor: actor.userId, action: 'member.role_changed', target: `user:${userId}`, ip: actor.ip }, q);
+    });
+  }
+
+  /** Removes the member's account; the caller logs it out everywhere. The tenant's sessions stay with the tenant. */
+  async removeMember(tenantId: string, userId: string, actor: { userId: string; ip: string }): Promise<void> {
+    const user = await this.memberOf(tenantId, userId, actor.userId);
+    await this.db.tx(async (q) => {
+      await this.audit({ tenantId, actorType: 'user', actor: actor.userId, action: 'member.removed', target: `user:${userId}`, ip: actor.ip }, q);
+      await q.query('DELETE FROM users WHERE id = $1', [userId]);
+    });
+    if (user.status !== 'pending') await this.deps.mailer.send({ to: user.email, subject: 'Akses Seal MSB dicabut', text: 'Pemilik tenant menghapus akun Anda dari tenantnya. Anda tidak bisa login lagi dengan akun ini.' });
   }
 
   async updateUser(id: string, patch: { displayName?: string; status?: 'active' | 'suspended' }, actor: { name: string; ip: string }): Promise<AdminUser> {

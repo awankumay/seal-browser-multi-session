@@ -100,7 +100,7 @@ async function adminLogin(ctx: Ctx): Promise<Who> {
 describe('SaaS: registration and login', () => {
   it('registers a tenant, requires e-mail verification, then logs in as owner', async () => {
     const ctx = await setup();
-    expect((await req(ctx, NOBODY, 'GET', '/api/auth/config')).json()).toEqual({ mode: 'saas' });
+    expect((await req(ctx, NOBODY, 'GET', '/api/auth/config')).json()).toEqual({ mode: 'saas', registration: true });
     const r = await req(ctx, NOBODY, 'POST', '/api/auth/register', { email: 'Ana@Example.com', password: PW, displayName: 'Ana', tenantName: 'Guild Ana' });
     expect(r.statusCode).toBe(202);
     const link = ctx.mail.lastLink('ana@example.com');

@@ -76,7 +76,7 @@ export function DashboardPage() {
             <p className="m-0 mt-0.5 text-[13px] text-muted-foreground sm:text-sm">
               <span className="font-mono">{running}</span> berjalan, <span className="font-mono">{freeSlots}</span> slot paket kosong ·{' '}
               <Link to="/plans" className="text-primary">
-                Lihat paket
+                {slots.data && slots.data.slots.length === 0 ? 'Klaim voucher di Paket' : 'Lihat paket'}
               </Link>
             </p>
           )}

@@ -1,4 +1,11 @@
 import type {
+  AdminCreateVoucherRequest,
+  AdminUpdateVoucherRequest,
+  AdminVoucher,
+  AdminVoucherClaim,
+  MemberInviteRequest,
+  Role,
+  TenantMember,
   MfaSetup,
   MfaStatus,
   AdminAuditEntry,
@@ -125,6 +132,13 @@ export const api = {
   // SaaS packages
   plans: () => request<{ plans: Plan[] }>('GET', '/api/plans'),
   slots: () => request<{ slots: PlanSlot[] }>('GET', '/api/slots'),
+  claimVoucher: (code: string) => request<PlanSlot>('POST', '/api/vouchers/claim', { code }),
+  // SaaS tenant members (owner)
+  members: () => request<{ members: TenantMember[] }>('GET', '/api/members'),
+  inviteMember: (req: MemberInviteRequest) => request<{ id: string }>('POST', '/api/members/invite', req),
+  resendMemberInvite: (id: string) => request<{ ok: true }>('POST', `/api/members/${encodeURIComponent(id)}/resend-invite`),
+  setMemberRole: (id: string, role: Role) => request<{ ok: true }>('PATCH', `/api/members/${encodeURIComponent(id)}`, { role }),
+  removeMember: (id: string) => request<{ ok: true }>('DELETE', `/api/members/${encodeURIComponent(id)}`),
 
   // SaaS self-service (public)
   authConfig: () => request<AuthConfig>('GET', '/api/auth/config'),
@@ -157,6 +171,11 @@ export const adminApi = {
   updateUser: (id: string, req: AdminUpdateUserRequest) => request<AdminUser>('PATCH', `/api/admin/users/${encodeURIComponent(id)}`, req),
   sendReset: (id: string) => request<{ ok: true }>('POST', `/api/admin/users/${encodeURIComponent(id)}/password-reset`),
   resetMfa: (id: string) => request<{ ok: true }>('POST', `/api/admin/users/${encodeURIComponent(id)}/mfa-reset`),
+  resendInvite: (id: string) => request<{ ok: true }>('POST', `/api/admin/users/${encodeURIComponent(id)}/resend-invite`),
+  vouchers: () => request<{ vouchers: AdminVoucher[] }>('GET', '/api/admin/vouchers'),
+  createVoucher: (req: AdminCreateVoucherRequest) => request<AdminVoucher>('POST', '/api/admin/vouchers', req),
+  updateVoucher: (id: string, req: AdminUpdateVoucherRequest) => request<AdminVoucher>('PATCH', `/api/admin/vouchers/${encodeURIComponent(id)}`, req),
+  voucherClaims: (id: string) => request<{ claims: AdminVoucherClaim[] }>('GET', `/api/admin/vouchers/${encodeURIComponent(id)}/claims`),
   logs: (limit = 100) => request<{ entries: AdminAuditEntry[] }>('GET', `/api/admin/logs?limit=${limit}`),
   plans: () => request<{ plans: Plan[] }>('GET', '/api/admin/plans'),
   tenantSlots: (tenantId: string) => request<{ slots: AdminSlot[] }>('GET', `/api/admin/tenants/${encodeURIComponent(tenantId)}/slots`),

@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { adminGrantSlotSchema, adminInviteSchema, adminUpdateSlotSchema, adminUpdateUserSchema, loginSchema, type AdminAuthStatus, type AdminTenant } from '@seal-msb/shared';
+import { adminCreateVoucherSchema, adminGrantSlotSchema, adminInviteSchema, adminUpdateVoucherSchema, adminUpdateSlotSchema, adminUpdateUserSchema, loginSchema, type AdminAuthStatus, type AdminTenant } from '@seal-msb/shared';
 import type { AppConfig } from '../config.js';
 import { HttpError, parseOrThrow } from '../errors.js';
 import type { AccountService } from '../accounts/accounts.js';
@@ -9,10 +9,12 @@ import { safeEqual, verifyPassword } from '../auth/password.js';
 import { adminCookieName, clearSessionCookie, setSessionCookie, type SuperAdminPrincipal } from '../auth/plugin.js';
 import type { SessionManager } from '../sessions/manager.js';
 import type { PlanService } from '../plans/plans.js';
+import type { VoucherService } from '../plans/vouchers.js';
 
 const userParams = z.object({ userId: z.uuid() }).strict();
 const tenantParams = z.object({ tenantId: z.uuid() }).strict();
 const slotParams = z.object({ slotId: z.uuid() }).strict();
+const voucherParams = z.object({ voucherId: z.uuid() }).strict();
 const usersQuery = z.object({ q: z.string().trim().max(100).optional() }).strict();
 const logsQuery = z.object({ limit: z.coerce.number().int().min(1).max(500).default(100), before: z.coerce.number().int().positive().optional() }).strict();
 
@@ -23,9 +25,9 @@ const logsQuery = z.object({ limit: z.coerce.number().int().min(1).max(500).defa
  */
 export function adminRoutes(
   app: FastifyInstance,
-  deps: { config: AppConfig; accounts: AccountService; superAdmins: AdminSessionStore<SuperAdminPrincipal>; logins: AdminSessionStore; manager: SessionManager; plans: PlanService },
+  deps: { config: AppConfig; accounts: AccountService; superAdmins: AdminSessionStore<SuperAdminPrincipal>; logins: AdminSessionStore; manager: SessionManager; plans: PlanService; vouchers: VoucherService },
 ): void {
-  const { config, accounts, superAdmins, logins, manager, plans } = deps;
+  const { config, accounts, superAdmins, logins, manager, plans, vouchers } = deps;
   const cookie = adminCookieName(config);
   const actor = (req: { superAdmin: { username: string } | null; ip: string }) => ({ name: req.superAdmin!.username, ip: req.ip });
 
@@ -87,6 +89,27 @@ export function adminRoutes(
     await accounts.adminSendReset(parseOrThrow(userParams, req.params).userId, actor(req));
     return reply.code(202).send({ ok: true });
   });
+
+  app.post('/api/admin/users/:userId/resend-invite', { config: { policy: 'admin.users.write' } }, async (req) => {
+    await accounts.resendInvite(parseOrThrow(userParams, req.params).userId, actor(req));
+    return { ok: true };
+  });
+
+  // Vouchers: one code, one package and duration, redeemable by up to maxClaims customers (once each).
+  app.get('/api/admin/vouchers', { config: { policy: 'admin.users.read' } }, async () => ({ vouchers: await vouchers.list() }));
+
+  app.post('/api/admin/vouchers', { config: { policy: 'admin.users.write' } }, async (req, reply) => {
+    return reply.code(201).send(await vouchers.create(parseOrThrow(adminCreateVoucherSchema, req.body ?? {}), actor(req)));
+  });
+
+  app.patch('/api/admin/vouchers/:voucherId', { config: { policy: 'admin.users.write' } }, async (req) => {
+    const { voucherId } = parseOrThrow(voucherParams, req.params);
+    return vouchers.update(voucherId, parseOrThrow(adminUpdateVoucherSchema, req.body ?? {}), actor(req));
+  });
+
+  app.get('/api/admin/vouchers/:voucherId/claims', { config: { policy: 'admin.users.read' } }, async (req) => ({
+    claims: await vouchers.claims(parseOrThrow(voucherParams, req.params).voucherId),
+  }));
 
   app.post('/api/admin/users/:userId/mfa-reset', { config: { policy: 'admin.users.write' } }, async (req) => {
     await accounts.adminResetMfa(parseOrThrow(userParams, req.params).userId, actor(req));

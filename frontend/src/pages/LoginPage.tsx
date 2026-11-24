@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 
-export function LoginPage({ onLoggedIn, mode = 'single' }: { onLoggedIn: (username: string) => void; mode?: DeployMode }) {
+export function LoginPage({ onLoggedIn, mode = 'single', registration = false }: { onLoggedIn: (username: string) => void; mode?: DeployMode; registration?: boolean }) {
   const saas = mode === 'saas';
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -147,9 +147,13 @@ export function LoginPage({ onLoggedIn, mode = 'single' }: { onLoggedIn: (userna
         )}
         {saas && (
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-[13px]">
-            <Link to="/register" className="text-primary">
-              Daftar akun baru
-            </Link>
+            {registration ? (
+              <Link to="/register" className="text-primary">
+                Daftar akun baru
+              </Link>
+            ) : (
+              <span className="text-muted-foreground">Belum punya akun? Minta undangan ke admin.</span>
+            )}
             <Link to="/forgot-password" className="text-primary">
               Lupa password?
             </Link>

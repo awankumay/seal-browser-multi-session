@@ -12,7 +12,7 @@ import { MfaChallenges } from '../auth/mfaChallenges.js';
 export function authRoutes(app: FastifyInstance, config: AppConfig, store: AdminSessionStore, accounts: AccountService | null): void {
   const challenges = new MfaChallenges();
   const loginLimit = { max: config.auth.loginRateLimitMax, timeWindow: config.auth.loginRateLimitWindowMs };
-  app.get('/api/auth/config', { config: { policy: 'public' } }, async (): Promise<AuthConfig> => ({ mode: config.mode }));
+  app.get('/api/auth/config', { config: { policy: 'public' } }, async (): Promise<AuthConfig> => ({ mode: config.mode, ...(config.mode === 'saas' ? { registration: config.saas.registration } : {}) }));
 
   app.post(
     '/api/auth/login',
