@@ -71,7 +71,34 @@ SESSION_EGRESS_PROXY=http://msb-egress:3128
 Domain tambahan yang dibutuhkan game (CDN, login, Cloudflare challenge) terlihat di `docker logs msb-egress` sebagai `deny`; tambahkan ke `EGRESS_ALLOW` lalu jalankan ulang skrip. Pod di network yang sama masih bisa saling menyapa di level IP, tetapi tidak ada yang mendengarkan port di pod (X dan VNC hanya socket unix).
 
 ### Profil terenkripsi (`PROFILE_MASTER_KEY`)
-Set `PROFILE_MASTER_KEY` (32 byte, `openssl rand -hex 32`) atau `PROFILE_MASTER_KEY_FILE`. Profil di disk lalu hanya berupa `sessions/<id>/profile.sealed`: tar profil dienkripsi AES-256-GCM dengan kunci acak per profil, dan kunci itu dibungkus kunci master. Saat sesi berjalan, profil terbuka di folder runtime, jadi `RUNTIME_DIR` harus di tmpfs (misalnya `/run/seal-msb`) supaya plaintext hanya ada di RAM. Profil disegel saat stop dan tiap `PROFILE_SEAL_INTERVAL_MINUTES` (default 10). Cache Chromium tidak ikut disegel. Profil lama yang masih plaintext dienkripsi dan dihapus pada start berikutnya. Kunci master hilang = semua profil tidak bisa dibuka (simpan cadangannya di tempat aman). KMS/Vault dan kunci per tenant belum: kunci master saat ini satu per node.
+Set `PROFILE_MASTER_KEY` (32 byte, `openssl rand -hex 32`) atau `PROFILE_MASTER_KEY_FILE`. Profil di disk lalu hanya berupa `sessions/<id>/profile.sealed`: tar profil dienkripsi AES-256-GCM dengan kunci acak per profil, dan kunci itu dibungkus kunci master. Saat sesi berjalan, profil terbuka di folder runtime, jadi `RUNTIME_DIR` harus di tmpfs (misalnya `/run/seal-msb`) supaya plaintext hanya ada di RAM. Profil disegel saat stop dan tiap `PROFILE_SEAL_INTERVAL_MINUTES` (default 10). Cache Chromium tidak ikut disegel. Profil lama yang masih plaintext dienkripsi dan dihapus pada start berikutnya. Kunci master hilang = semua profil tidak bisa dibuka (simpan cadangannya di tempat aman). Kunci profil diikat ke tenant: dari kunci master diturunkan kunci terpisah per tenant (HKDF), jadi kunci profil tenant A tidak bisa dibuka sebagai tenant B. Profil yang disegel sebelum fitur ini tetap bisa dibuka dan otomatis pindah ke kunci per tenant saat disegel ulang.
+
+### Kunci profil di Vault (`PROFILE_KMS=vault`)
+Dengan Vault (atau OpenBao) Transit, kunci pembungkus tidak pernah ada di server aplikasi. Node hanya bisa meminta Vault membungkus atau membuka kunci profil, dan Vault mencatat serta bisa mencabut izin itu. Super Admin tidak punya token Vault, jadi tidak bisa membuka profil (3A.4). Setiap tenant memakai kunci turunan sendiri di dalam Vault (`derived=true`, konteks = ID tenant).
+
+```
+vault secrets enable transit
+vault write -f transit/keys/seal-msb-profiles derived=true
+cat > seal-msb-node.hcl <<'HCL'
+path "transit/encrypt/seal-msb-profiles" { capabilities = ["update"] }
+path "transit/decrypt/seal-msb-profiles" { capabilities = ["update"] }
+HCL
+vault policy write seal-msb-node seal-msb-node.hcl
+vault token create -policy=seal-msb-node -period=24h -orphan   # atau AppRole lewat Vault Agent
+```
+Env backend:
+```
+PROFILE_KMS=vault
+VAULT_ADDR=https://vault.internal:8200
+VAULT_TOKEN_FILE=/run/seal-msb/vault-token   # dibaca ulang tiap kali, cocok untuk token sink Vault Agent
+# VAULT_TRANSIT_MOUNT=transit  VAULT_TRANSIT_KEY=seal-msb-profiles
+```
+Token periodik harus diperbarui (Vault Agent melakukannya otomatis). Saat start, server mencoba membungkus dan membuka satu kunci uji dan menulis error di log bila Vault tidak bisa dipakai; tanpa Vault, sesi tidak bisa start (fail-closed).
+
+Pindah dari `PROFILE_MASTER_KEY`: biarkan kunci master tetap terpasang dulu. Profil lama dibuka dengan kunci master dan disegel ulang dengan Vault saat sesinya berhenti. Profil yang belum pindah: `for f in /var/lib/seal-msb/sessions/*/profile.sealed; do head -c 400 "$f" | grep -q '"kid":"vault:' || echo "$f"; done`. Setelah daftar itu kosong, hapus `PROFILE_MASTER_KEY`. Cadangan profil hanya berguna bersama Vault-nya, jadi cadangkan Vault (snapshot) juga.
+
+### UID per tenant (`SESSION_TENANT_UID_BASE`)
+Set misalnya `SESSION_TENANT_UID_BASE=200000`. Tenant pertama yang menjalankan sesi mendapat UID/GID host 200000, tenant berikutnya 200001, dan seterusnya. Pembagiannya disimpan di `DATA_DIR/tenant-uids.json` dan UID tidak pernah dipakai ulang. Profil dan folder runtime (0700) setiap sesi dimiliki UID tenantnya, jadi proses yang lolos dari pod satu tenant tetap tidak bisa membaca file tenant lain. Butuh backend sebagai root atau dengan `CAP_CHOWN` dan `CAP_FOWNER` (server menolak start bila tidak bisa). Untuk Docker/Podman **rootless**, UID di dalam container dipetakan ke subuid, jadi fitur ini hanya untuk engine rootful; di rootless biarkan 0 (semua pod memakai `SESSION_CONTAINER_USER`).
 
 ## Yang dijamin dan diuji (`backend/test/unit/saas.test.ts`, `tenantIsolation.test.ts`)
 - Password pelanggan: HMAC dengan `PASSWORD_PEPPER`, lalu argon2id. Token e-mail disimpan sebagai hash SHA-256, sekali pakai, berbatas waktu.
@@ -95,6 +122,6 @@ Set `PROFILE_MASTER_KEY` (32 byte, `openssl rand -hex 32`) atau `PROFILE_MASTER_
 ## Belum ada (task list `docs/saas/task-list-saas.md`)
 - Jeda sebelum reset MFA oleh admin (3A.8). Passkey untuk login Super Admin.
 - Daftar sesi masih di `sessions.json` (belum di PostgreSQL), jadi RLS belum mencakup sesi.
-- Sisa Tahap 2: UID per tenant (pod semua tenant masih memakai UID yang sama), KMS/Vault untuk kunci master, sandbox Chromium di dalam pod (seccomp khusus), node-agent untuk banyak server.
+- Sisa Tahap 2: sandbox Chromium di dalam pod (seccomp khusus), node-agent untuk banyak server (nanti token Vault per node, supaya node lain tidak bisa membuka kunci sesi yang tidak dijadwalkan padanya).
 - Pembayaran (Midtrans/Xendit) untuk membeli slot sendiri: Tahap 4.5. Saat ini slot didapat dari voucher atau diberikan Super Admin.
 - Multi-node (pool node high/medium/low): Tahap 5.1; sekarang semua paket berjalan di satu server.

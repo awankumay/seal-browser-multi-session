@@ -422,6 +422,7 @@ export class SessionManager extends EventEmitter {
       rt.browser = await this.deps.browserDriver.launch(
         {
           sessionId: id,
+          tenantId: record.tenantId,
           mode,
           browser: kind,
           executablePath: resolved.executablePath,

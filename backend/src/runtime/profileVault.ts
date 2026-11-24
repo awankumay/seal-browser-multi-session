@@ -1,16 +1,18 @@
-import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:crypto';
+import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { createReadStream, createWriteStream, promises as fs } from 'node:fs';
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { KeyUnwrapError, LocalKeyWrapper, type KeyWrapper } from './keyWrappers.js';
 
 /**
  * Profile encryption at rest (docs/saas/task-list-saas.md 2.9, 2.10).
  *
  * On disk a session profile exists only as `<sessionDir>/profile.sealed`: a tar of the
  * profile encrypted with AES-256-GCM under a random per-profile data key, and that key
- * wrapped (AES-256-GCM) by the node's master key. While the session runs, the plaintext
+ * wrapped for the session's tenant by a KeyWrapper: the node's master key (a per-tenant key
+ * derived from it) or Vault Transit (keyWrappers.ts). While the session runs, the plaintext
  * profile lives in the session's runtime directory, which belongs on a tmpfs (RUNTIME_DIR
  * under /run). Deleting the sealed file destroys the only copy of its data key.
  *
@@ -24,11 +26,11 @@ export const UNSEALED = ['Cache', 'Code Cache', 'GPUCache', 'DawnGraphiteCache',
 
 interface Header {
   v: 1;
-  /** Data key wrapped by the master key: iv | tag | ciphertext, base64. */
+  /** Data key wrapped by the KeyWrapper named by kid. */
   key: string;
   /** IV of the profile ciphertext, base64. */
   iv: string;
-  /** Master key id, so a rotated key can be told apart. */
+  /** Id of the wrapping key, so a rotated key or a move to Vault can be told apart. */
   kid: string;
 }
 
@@ -47,24 +49,6 @@ export function parseMasterKey(value: string): Buffer {
   return key;
 }
 
-function wrap(master: Buffer, dataKey: Buffer): string {
-  const iv = randomBytes(12);
-  const c = createCipheriv('aes-256-gcm', master, iv);
-  const body = Buffer.concat([c.update(dataKey), c.final()]);
-  return Buffer.concat([iv, c.getAuthTag(), body]).toString('base64');
-}
-
-function unwrap(master: Buffer, wrapped: string): Buffer {
-  const b = Buffer.from(wrapped, 'base64');
-  const d = createDecipheriv('aes-256-gcm', master, b.subarray(0, 12));
-  d.setAuthTag(b.subarray(12, 28));
-  try {
-    return Buffer.concat([d.update(b.subarray(28)), d.final()]);
-  } catch {
-    throw new ProfileVaultError('Profile key cannot be unwrapped (wrong PROFILE_MASTER_KEY?)');
-  }
-}
-
 /** tar exit 1 = "some files changed while read": expected when sealing a running profile. */
 function tar(args: string[], cwd: string, okCodes = [0]) {
   const p = spawn('tar', args, { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -78,10 +62,40 @@ function tar(args: string[], cwd: string, okCodes = [0]) {
 }
 
 export class ProfileVault {
-  readonly kid: string;
+  private readonly current: KeyWrapper;
+  private readonly wrappers: KeyWrapper[];
 
-  constructor(private readonly master: Buffer) {
-    this.kid = createHmac('sha256', master).update('seal-msb profile key id').digest('hex').slice(0, 8);
+  /**
+   * `current` wraps every newly sealed profile; `older` can still open profiles sealed
+   * before a move (for example PROFILE_MASTER_KEY kept while switching to Vault). Each
+   * profile is sealed again with `current` when its session stops.
+   */
+  constructor(current: KeyWrapper | Buffer, older: Array<KeyWrapper | Buffer> = []) {
+    const w = (k: KeyWrapper | Buffer) => (Buffer.isBuffer(k) ? new LocalKeyWrapper(k) : k);
+    this.current = w(current);
+    this.wrappers = [this.current, ...older.map(w)];
+  }
+
+  get kid(): string {
+    return this.current.kid;
+  }
+
+  /** Wrap and unwrap a throwaway key; returns the key id, throws when the key (or Vault) is not usable. */
+  async selfTest(): Promise<string> {
+    const probe = randomBytes(32);
+    const back = await this.current.unwrap(await this.current.wrap(probe, 'self-test'), 'self-test');
+    if (!back.equals(probe)) throw new ProfileVaultError('Profile key self-test returned a different key');
+    return this.current.kid;
+  }
+
+  private async unwrap(header: Header, tenantId: string): Promise<Buffer> {
+    const w = this.wrappers.find((x) => x.kid === header.kid);
+    if (!w) throw new ProfileVaultError(`Profile was sealed with key ${header.kid}, which this node does not have (it has ${this.wrappers.map((x) => x.kid).join(', ')})`);
+    try {
+      return await w.unwrap(header.key, tenantId);
+    } catch (err) {
+      throw new ProfileVaultError(err instanceof KeyUnwrapError ? err.message : 'Profile key cannot be unwrapped');
+    }
   }
 
   static sealedPath(sessionDir: string): string {
@@ -93,30 +107,37 @@ export class ProfileVault {
    * profile, or move in a profile still stored in plaintext (sessions created before
    * encryption was turned on) and seal it right away.
    */
-  async open(sessionDir: string, legacyProfileDir: string, workDir: string): Promise<void> {
+  async open(sessionDir: string, legacyProfileDir: string, workDir: string, tenantId = 'default'): Promise<void> {
     // A work dir left by a crashed backend holds the newest data: keep it.
-    if ((await fs.readdir(workDir).catch(() => [])).length) await this.seal(sessionDir, workDir);
+    if ((await fs.readdir(workDir).catch(() => [])).length) await this.seal(sessionDir, workDir, tenantId);
     await fs.rm(workDir, { recursive: true, force: true });
     await fs.mkdir(workDir, { recursive: true, mode: 0o700 });
     const sealed = ProfileVault.sealedPath(sessionDir);
     if (await exists(sealed)) {
-      await this.decrypt(sealed, workDir);
+      await this.decrypt(sealed, workDir, tenantId);
     } else if (await exists(legacyProfileDir)) {
       await fs.cp(legacyProfileDir, workDir, { recursive: true, preserveTimestamps: true });
-      await this.seal(sessionDir, workDir);
+      await this.seal(sessionDir, workDir, tenantId);
     }
     // Plaintext must not stay on disk once a sealed copy exists.
     await fs.rm(legacyProfileDir, { recursive: true, force: true });
   }
 
   /** Encrypt `workDir` into the sealed file (atomic replace). The work dir is kept. */
-  async seal(sessionDir: string, workDir: string): Promise<void> {
+  async seal(sessionDir: string, workDir: string, tenantId = 'default'): Promise<void> {
     await fs.mkdir(sessionDir, { recursive: true, mode: 0o700 });
     const target = ProfileVault.sealedPath(sessionDir);
     const tmp = `${target}.tmp`;
     const dataKey = randomBytes(32);
     const iv = randomBytes(12);
-    const header: Header = { v: 1, key: wrap(this.master, dataKey), iv: iv.toString('base64'), kid: this.kid };
+    let wrapped: string;
+    try {
+      wrapped = await this.current.wrap(dataKey, tenantId);
+    } catch (err) {
+      dataKey.fill(0);
+      throw new ProfileVaultError(`Profile key cannot be wrapped: ${(err as Error).message}`);
+    }
+    const header: Header = { v: 1, key: wrapped, iv: iv.toString('base64'), kid: this.current.kid };
     const hb = Buffer.from(JSON.stringify(header));
     const len = Buffer.alloc(4);
     len.writeUInt32BE(hb.length);
@@ -146,7 +167,7 @@ export class ProfileVault {
     }
   }
 
-  private async decrypt(sealed: string, workDir: string): Promise<void> {
+  private async decrypt(sealed: string, workDir: string, tenantId: string): Promise<void> {
     const fh = await fs.open(sealed, 'r');
     let header: Header;
     let start: number;
@@ -171,7 +192,7 @@ export class ProfileVault {
     await fh2.read(tag, 0, TAG_LEN, size - TAG_LEN);
     await fh2.close();
 
-    const dataKey = unwrap(this.master, header.key);
+    const dataKey = await this.unwrap(header, tenantId);
     const d = createDecipheriv('aes-256-gcm', dataKey, Buffer.from(header.iv, 'base64'));
     d.setAuthTag(tag);
     // GCM only proves integrity at the end: extract into a staging dir, then swap in.
