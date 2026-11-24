@@ -19,6 +19,8 @@ import { authRoutes } from './routes/auth.js';
 import { accountRoutes } from './routes/accounts.js';
 import { adminRoutes } from './routes/admin.js';
 import { AccountError, AccountService } from './accounts/accounts.js';
+import { HibpChecker, type BreachChecker } from './accounts/breach.js';
+import { PasskeyService } from './accounts/passkeys.js';
 import { SecretBox } from './accounts/totp.js';
 import { PasswordHasher } from './accounts/passwordHash.js';
 import { connectPostgres, migrate, type Db } from './db/db.js';
@@ -69,9 +71,11 @@ export interface AppDeps {
   db?: Db;
   /** SaaS mode: outgoing mail (tests capture it). */
   mailer?: Mailer;
+  /** Breached-password check (tests pass a fake; default HIBP when HIBP_ENABLED). */
+  breachChecker?: BreachChecker | null;
 }
 
-const ACCOUNT_ERROR_STATUS: Record<AccountError['code'], number> = { INVALID_TOKEN: 400, EMAIL_TAKEN: 409, NOT_FOUND: 404, INVALID: 400, CONFLICT: 409 };
+const ACCOUNT_ERROR_STATUS: Record<AccountError['code'], number> = { INVALID_TOKEN: 400, EMAIL_TAKEN: 409, NOT_FOUND: 404, INVALID: 400, CONFLICT: 409, PASSWORD_BREACHED: 400, LOCKED: 429 };
 
 export interface RoutePolicy {
   method: string;
@@ -109,12 +113,14 @@ export async function buildApp(deps: AppDeps): Promise<App> {
   let db: Db | null = null;
   let accounts: AccountService | null = null;
   let superAdmins: AdminSessionStore<SuperAdminPrincipal> | undefined;
+  let passkeys: PasskeyService | null = null;
   if (config.mode === 'saas') {
     db = deps.db ?? connectPostgres(config.saas.databaseUrl!);
     const applied = await migrate(db);
     if (applied) logger.info({ applied }, 'database migrations applied');
     const mailer = deps.mailer ?? (config.saas.smtpUrl ? smtpMailer(config.saas.smtpUrl, config.saas.mailFrom) : logMailer(logger));
-    accounts = new AccountService({ db, hasher: new PasswordHasher(config.saas.pepper, config.saas.argon2MemoryKib), mailer, publicUrl: config.saas.publicUrl, logger, secrets: new SecretBox(config.saas.pepper) });
+    accounts = new AccountService({ db, hasher: new PasswordHasher(config.saas.pepper, config.saas.argon2MemoryKib), mailer, publicUrl: config.saas.publicUrl, logger, secrets: new SecretBox(config.saas.pepper), breach: deps.breachChecker !== undefined ? deps.breachChecker : config.saas.hibp.enabled ? new HibpChecker(config.saas.hibp.url, logger) : null });
+    passkeys = new PasskeyService({ db, accounts, publicUrl: config.saas.publicUrl });
     const persistError = (err: Error) => logger.error({ err: err.message }, 'could not save a login to the database');
     superAdmins = new AdminSessionStore<SuperAdminPrincipal>(config.auth.sessionTtlMs, Date.now, pgLogins<SuperAdminPrincipal>(db, 'superadmin'), persistError);
     await superAdmins.load();
@@ -195,7 +201,7 @@ export async function buildApp(deps: AppDeps): Promise<App> {
     if (!r.url.startsWith('/api/')) return;
     for (const method of Array.isArray(r.method) ? r.method : [r.method]) routes.push({ method, url: r.url, policy: r.config?.policy as Action });
   });
-  registerAuth(app, config, adminSessions, { sessionTenant: (id) => manager.tenantOf(id), superAdmins });
+  registerAuth(app, config, adminSessions, { sessionTenant: (id) => manager.tenantOf(id), superAdmins, ...(accounts ? { stepUpMs: config.saas.stepUpMs } : {}) });
 
   // Audit log: every state-changing call and every failure; routine polling only at debug.
   app.addHook('onResponse', async (req, reply) => {
@@ -256,7 +262,7 @@ export async function buildApp(deps: AppDeps): Promise<App> {
     logger,
   );
 
-  authRoutes(app, config, adminSessions, accounts);
+  authRoutes(app, config, adminSessions, accounts, passkeys);
   if (db && accounts && superAdmins && plans) {
     accountRoutes(app, config, accounts, adminSessions, plans);
     const vouchers = new VoucherService({ db, plans, accounts });

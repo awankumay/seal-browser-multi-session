@@ -11,11 +11,13 @@ export interface AdminSession<P = Principal> {
   createdAt: number;
   expiresAt: number;
   lastSeenAt: number;
+  /** Last time this login proved its owner (login, password, code or passkey); kept in memory only. */
+  verifiedAt: number;
 }
 
 /** Where logins are kept across restarts (SaaS: PostgreSQL). Keys are hashes of the login id. */
 export interface LoginPersistence<P> {
-  load(): Promise<Array<{ idHash: string; session: Omit<AdminSession<P>, 'id' | 'lastSeenAt'> }>>;
+  load(): Promise<Array<{ idHash: string; session: Omit<AdminSession<P>, 'id' | 'lastSeenAt' | 'verifiedAt'> }>>;
   save(idHash: string, session: AdminSession<P>): Promise<void>;
   delete(idHash: string): Promise<void>;
 }
@@ -51,7 +53,8 @@ export class AdminSessionStore<P extends { userId: string } = Principal> {
         void this.persist.delete(row.idHash).catch(this.onPersistError);
         continue;
       }
-      this.sessions.set(row.idHash, { ...row.session, id: row.idHash, lastSeenAt: t });
+      // After a restart a sensitive action asks for a fresh check again.
+      this.sessions.set(row.idHash, { ...row.session, id: row.idHash, lastSeenAt: t, verifiedAt: 0 });
       n += 1;
     }
     return n;
@@ -70,10 +73,17 @@ export class AdminSessionStore<P extends { userId: string } = Principal> {
       createdAt: t,
       expiresAt: t + this.ttlMs,
       lastSeenAt: t,
+      verifiedAt: t,
     };
     this.sessions.set(session.id, session);
     void this.persist?.save(session.id, session).catch(this.onPersistError);
     return { ...session, token };
+  }
+
+  /** The owner just proved it is them again (step-up). */
+  markVerified(id: string): void {
+    const s = this.sessions.get(id);
+    if (s) s.verifiedAt = this.now();
   }
 
   /** Look up a login by the cookie value. */

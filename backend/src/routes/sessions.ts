@@ -61,7 +61,8 @@ export function sessionRoutes(
     return manager.update(sid, parseOrThrow(updateSessionSchema, req.body ?? {}));
   });
 
-  app.delete('/api/sessions/:id', policy('session.delete'), async (req) => {
+  // Deleting a session deletes its browser profile (game login): a sensitive action.
+  app.delete('/api/sessions/:id', { config: { policy: 'session.delete', stepUp: true } }, async (req) => {
     const sid = requireExists(id(req.params));
     const q = parseOrThrow(deleteQuery, req.query ?? {});
     const out = await manager.remove(sid, { deleteProfile: q.deleteProfile === 'true' });

@@ -353,7 +353,7 @@ describe('SaaS: packages (slots) and capacity', () => {
     // Deleting the session frees the slot; the Super Admin sees "in use", never the session.
     const adminSlots = (await req(ctx, admin, 'GET', `/api/admin/tenants/${tenantId}/slots`)).json().slots;
     expect(adminSlots[0]).toMatchObject({ planId: 'trial', inUse: true });
-    expect(JSON.stringify(adminSlots)).not.toContain('a1');
+    expect(JSON.stringify(adminSlots)).not.toContain('"a1"');
     expect((await req(ctx, ana, 'DELETE', '/api/sessions/a1')).statusCode).toBe(200);
     expect((await req(ctx, ana, 'GET', '/api/slots')).json().slots[0].sessionId).toBeNull();
     expect((await req(ctx, admin, 'GET', '/api/admin/tenants')).json().tenants.find((t: { id: string }) => t.id === tenantId).activeSlots).toBe(1);

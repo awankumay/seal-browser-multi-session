@@ -1,4 +1,7 @@
+import type { AuthenticationResponseJSON, PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequestOptionsJSON, RegistrationResponseJSON } from '@simplewebauthn/browser';
 import type {
+  Passkey,
+  StepUpInfo,
   AdminCreateVoucherRequest,
   AdminUpdateVoucherRequest,
   AdminVoucher,
@@ -59,7 +62,13 @@ export function setUnauthenticatedHandler(fn: () => void): void {
   onUnauthenticated = fn;
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+/** Asks the user to confirm it is them (password, code or passkey); resolves false when cancelled. */
+let onStepUp: (() => Promise<boolean>) | null = null;
+export function setStepUpHandler(fn: (() => Promise<boolean>) | null): void {
+  onStepUp = fn;
+}
+
+async function request<T>(method: string, path: string, body?: unknown, retried = false): Promise<T> {
   const headers: Record<string, string> = { accept: 'application/json' };
   // Always typed: a proxy (Cloudflare) may forward a bodyless POST as chunked, which Fastify
   // rejects with 415 when there is no content type. An empty JSON body parses as no body.
@@ -81,6 +90,8 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
       csrfToken = null;
       onUnauthenticated?.();
     }
+    // A sensitive action after a while: confirm it is still the owner, then try once more.
+    if (res.status === 403 && err.error === 'STEP_UP_REQUIRED' && onStepUp && !retried && (await onStepUp())) return request<T>(method, path, body, true);
     throw new ApiRequestError(res.status, err.error ?? 'HTTP_ERROR', err.message ?? `Request failed (${res.status})`, err.details);
   }
   return data as T;
@@ -107,6 +118,21 @@ export const api = {
   mfaSetup: () => request<MfaSetup>('POST', '/api/account/mfa/setup'),
   mfaEnable: (code: string) => request<{ recoveryCodes: string[] }>('POST', '/api/account/mfa/enable', { code }),
   mfaDisable: (code: string) => request<{ ok: true }>('POST', '/api/account/mfa/disable', { code }),
+  // Passkeys and step-up (SaaS)
+  passkeys: () => request<{ passkeys: Passkey[] }>('GET', '/api/account/passkeys'),
+  passkeyRegisterOptions: () => request<{ flowId: string; options: PublicKeyCredentialCreationOptionsJSON }>('POST', '/api/account/passkeys/options'),
+  addPasskey: (flowId: string, response: RegistrationResponseJSON, name?: string) => request<Passkey>('POST', '/api/account/passkeys', { flowId, response, ...(name ? { name } : {}) }),
+  removePasskey: (id: string) => request<{ ok: true }>('DELETE', `/api/account/passkeys/${encodeURIComponent(id)}`),
+  passkeyLoginOptions: () => request<{ flowId: string; options: PublicKeyCredentialRequestOptionsJSON }>('POST', '/api/auth/passkey/options'),
+  async passkeyLogin(flowId: string, response: AuthenticationResponseJSON): Promise<AuthStatus> {
+    const s = await request<AuthStatus>('POST', '/api/auth/passkey/login', { flowId, response });
+    csrfToken = s.csrfToken ?? null;
+    return s;
+  },
+  stepUpInfo: () => request<StepUpInfo>('GET', '/api/account/step-up'),
+  stepUp: (input: { password: string } | { code: string }) => request<{ ok: true }>('POST', '/api/account/step-up', input),
+  stepUpPasskeyOptions: () => request<{ flowId: string; options: PublicKeyCredentialRequestOptionsJSON }>('POST', '/api/account/step-up/passkey/options'),
+  stepUpPasskey: (flowId: string, response: AuthenticationResponseJSON) => request<{ ok: true }>('POST', '/api/account/step-up/passkey', { flowId, response }),
   async logout(): Promise<void> {
     await request('POST', '/api/auth/logout');
     csrfToken = null;

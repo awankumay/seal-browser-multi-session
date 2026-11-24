@@ -119,6 +119,33 @@ export interface MfaSetup {
   /** otpauth:// URI for the QR code. */
   uri: string;
 }
+// ---------------------------------------------------------------- Passkeys and step-up
+
+export interface Passkey {
+  id: string;
+  name: string;
+  createdAt: string;
+  lastUsedAt: string | null;
+}
+
+/** A WebAuthn response from the browser; checked in full by the server's WebAuthn library. */
+const webauthnResponse = z.looseObject({ id: z.string().min(1).max(1024), type: z.literal('public-key') });
+const flowId = z.string().regex(/^[A-Za-z0-9_-]{20,64}$/);
+export const passkeyRegisterSchema = z.object({ flowId, name: z.string().trim().max(60).optional(), response: webauthnResponse }).strict();
+export const passkeyVerifySchema = z.object({ flowId, response: webauthnResponse }).strict();
+
+/** How this login can prove its owner again before a sensitive action. */
+export interface StepUpInfo {
+  /** 'password' for accounts without 2FA, 'code' (TOTP or recovery) with it; 'passkey' when one is registered. */
+  methods: Array<'password' | 'code' | 'passkey'>;
+  /** Still inside the window from the last check. */
+  fresh: boolean;
+}
+export const stepUpSchema = z
+  .object({ password: z.string().min(1).max(256).optional(), code: z.string().trim().min(6).max(20).optional() })
+  .strict()
+  .refine((v) => (v.password === undefined) !== (v.code === undefined), 'Isi password atau kode');
+
 export const acceptInviteSchema = z.object({ token, password, displayName: z.string().trim().min(1).max(80) }).strict();
 
 export const adminInviteSchema = z
