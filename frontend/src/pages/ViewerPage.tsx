@@ -576,7 +576,7 @@ export function ViewerPage({ id }: { id: string }) {
                 title={`Pindah ke ${s.label} (berjalan)`}
                 onClick={() => switchSession(s.id)}
               >
-                <SessionId id={s.id} className="h-8 min-w-8" />
+                <SessionId id={s.id} label={s.label} className="h-8 min-w-8" />
                 <Dot className="absolute -right-0.5 -top-0.5 bg-ok shadow-[0_0_0_2px_var(--background)]" />
               </button>
             ))}
@@ -602,7 +602,7 @@ export function ViewerPage({ id }: { id: string }) {
                   title={`Pindah ke ${s.label}`}
                   onClick={() => switchSession(s.id)}
                 >
-                  <SessionId id={s.id} />
+                  <SessionId id={s.id} label={s.label} />
                   <span className="flex-1 truncate">{s.label}</span>
                   <Dot className="bg-ok" />
                 </button>

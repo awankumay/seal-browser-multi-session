@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { acceptInviteSchema, forgotPasswordSchema, registerSchema, resetPasswordSchema, tokenSchema } from '@seal-msb/shared';
 import type { AppConfig } from '../config.js';
-import { parseOrThrow } from '../errors.js';
+import { HttpError, parseOrThrow } from '../errors.js';
 import type { AccountService } from '../accounts/accounts.js';
 import type { AdminSessionStore } from '../auth/adminSessions.js';
 import type { PlanService } from '../plans/plans.js';
@@ -11,6 +11,8 @@ export function accountRoutes(app: FastifyInstance, config: AppConfig, accounts:
   const limited = { policy: 'public' as const, rateLimit: { max: config.auth.loginRateLimitMax, timeWindow: config.auth.loginRateLimitWindowMs } };
 
   app.post('/api/auth/register', { config: limited }, async (req, reply) => {
+    // Sign-up can be closed (REGISTRATION_ENABLED=false): customers then come in by invite.
+    if (!config.saas.registration) throw new HttpError(404, 'REGISTRATION_CLOSED', 'Pendaftaran publik ditutup. Minta undangan ke admin.');
     await accounts.register(parseOrThrow(registerSchema, req.body ?? {}), req.ip);
     // Same answer for new and existing e-mails.
     return reply.code(202).send({ ok: true });

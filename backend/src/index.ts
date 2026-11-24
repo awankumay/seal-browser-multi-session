@@ -37,7 +37,18 @@ async function main(): Promise<void> {
   }
 
   const pods = config.sessionRuntime === 'container' ? new ContainerSessionDriver(config.container, config) : null;
-  if (pods) logger.info({ image: config.container.image, network: config.container.network }, 'sessions run in containers (SESSION_RUNTIME=container)');
+  if (pods) logger.info({ image: config.container.image, network: config.container.network, egressProxy: config.container.egressProxy ?? null }, 'sessions run in containers (SESSION_RUNTIME=container)');
+  if (pods) {
+    // Sessions cannot start without a working profile key: say so now, not at the first start.
+    await pods
+      .checkProfileKeys()
+      .then((kid) => kid && logger.info({ kid, kms: config.container.vault ? 'vault' : 'local' }, 'profile encryption key ready'))
+      .catch((err: Error) => logger.error({ err: err.message }, 'profile encryption key is not usable: sessions will fail to start until this is fixed'));
+    if (config.container.tenantUidBase > 0) logger.info({ base: config.container.tenantUidBase }, 'session pods run with a host UID per tenant');
+  }
+  if (pods && config.mode === 'saas' && !config.container.egressProxy) {
+    logger.warn('SESSION_EGRESS_PROXY is not set: session pods can reach any address their network allows (see deploy/egress)');
+  }
   const instance = await buildApp({
     config,
     logger,

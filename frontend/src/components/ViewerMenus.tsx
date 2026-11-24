@@ -39,10 +39,10 @@ const CONN_TEXT: Record<ConnState, string> = { connecting: 'Menghubungkan…', c
 const CONN_DOT: Record<ConnState, string> = { connecting: 'bg-warn', connected: 'bg-ok', disconnected: 'bg-idle', error: 'bg-bad' };
 
 /** Chip with a status dot in its corner. */
-function ChipDot({ id, dot, className }: { id: string; dot: string; className?: string }) {
+function ChipDot({ id, label, dot, className }: { id: string; label?: string; dot: string; className?: string }) {
   return (
     <span className="relative inline-flex shrink-0">
-      <SessionId id={id} className={cn('h-6 min-w-6 text-xs', className)} />
+      <SessionId id={id} label={label} className={cn('h-6 min-w-6 text-xs', className)} />
       <span className={cn('absolute -bottom-1 -right-1 size-2.5 rounded-full border-2 border-card', dot)} aria-hidden="true" />
     </span>
   );
@@ -77,7 +77,7 @@ export function SessionSwitcher({
           aria-label={`Pindah sesi. Dibuka: ${label}, ${CONN_TEXT[conn].toLowerCase()}`}
           className={`conn-${conn} inline-flex h-9 min-w-0 cursor-pointer items-center gap-2 rounded-md border bg-card pl-1.5 pr-2 text-[13.5px] font-medium hover:bg-muted pointer-coarse:h-10`}
         >
-          <ChipDot id={currentId} dot={CONN_DOT[conn]} />
+          <ChipDot id={currentId} label={current?.label} dot={CONN_DOT[conn]} />
           <span className="min-w-0 truncate">{label}</span>
           <span className="hidden text-xs font-normal text-muted-foreground lg:inline">{CONN_TEXT[conn]}</span>
           <ChevronDownIcon className="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
@@ -102,7 +102,7 @@ export function SessionSwitcher({
                 }}
                 className="flex min-h-12 cursor-pointer items-center gap-3 rounded-md px-1.5 text-left text-sm hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50 aria-[current=page]:bg-pick-bg"
               >
-                <ChipDot id={s.id} dot={isCurrent ? CONN_DOT[conn] : STATE_META[s.state].dot} />
+                <ChipDot id={s.id} label={s.label} dot={isCurrent ? CONN_DOT[conn] : STATE_META[s.state].dot} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate">{s.label}</span>
                   <small className="block text-xs text-muted-foreground">

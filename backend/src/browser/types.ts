@@ -3,6 +3,8 @@ import type { BrowserKind, BrowserMode, SessionSpec } from '@seal-msb/shared';
 
 export interface BrowserLaunchOptions {
   sessionId: string;
+  /** Owner of the session: its profile key and (session containers) its pod UID are per tenant. */
+  tenantId?: string;
   mode: BrowserMode;
   /** Which browser to start; executablePath is resolved by the BrowserRegistry. */
   browser?: BrowserKind;

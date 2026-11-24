@@ -17,6 +17,8 @@ declare module 'fastify' {
   interface FastifyContextConfig {
     /** Authorization action for this route; required on every /api route. */
     policy?: Action;
+    /** Sensitive action: the login must have proved its owner recently (SaaS; see STEP_UP_MINUTES). */
+    stepUp?: boolean;
   }
 }
 
@@ -30,6 +32,8 @@ export interface AuthDeps {
   superAdmins?: AdminSessionStore<SuperAdminPrincipal>;
   /** Tenant that owns a session, or null when the session does not exist. */
   sessionTenant(sessionId: string): string | null;
+  /** SaaS: how recent the last password/code/passkey check must be for a stepUp route. */
+  stepUpMs?: number;
 }
 
 /** Answer for a session the caller may not see: the same as for one that does not exist. */
@@ -117,6 +121,9 @@ export function registerAuth(app: FastifyInstance, config: AppConfig, store: Adm
       if (typeof sid === 'string' && SESSION_ID_PATTERN.test(sid) && !ownsResource(principal, deps.sessionTenant(sid))) throw notFound(sid);
     }
     if (!authorize(principal, policy)) throw new HttpError(403, 'FORBIDDEN', 'Your role does not allow this action');
+    if (req.routeOptions.config?.stepUp && deps.stepUpMs && Date.now() - req.adminSession.verifiedAt > deps.stepUpMs) {
+      throw new HttpError(403, 'STEP_UP_REQUIRED', 'Konfirmasi dulu bahwa ini Anda');
+    }
   });
 }
 

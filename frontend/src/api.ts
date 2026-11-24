@@ -1,4 +1,19 @@
+import type { AuthenticationResponseJSON, PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequestOptionsJSON, RegistrationResponseJSON } from '@simplewebauthn/browser';
 import type {
+  AccountActivity,
+  AccountProfile,
+  LoginDevice,
+  Passkey,
+  StepUpInfo,
+  AdminCreateVoucherRequest,
+  AdminUpdateVoucherRequest,
+  AdminVoucher,
+  AdminVoucherClaim,
+  MemberInviteRequest,
+  Role,
+  TenantMember,
+  MfaSetup,
+  MfaStatus,
   AdminAuditEntry,
   AdminAuthStatus,
   AdminGrantSlotRequest,
@@ -50,7 +65,13 @@ export function setUnauthenticatedHandler(fn: () => void): void {
   onUnauthenticated = fn;
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+/** Asks the user to confirm it is them (password, code or passkey); resolves false when cancelled. */
+let onStepUp: (() => Promise<boolean>) | null = null;
+export function setStepUpHandler(fn: (() => Promise<boolean>) | null): void {
+  onStepUp = fn;
+}
+
+async function request<T>(method: string, path: string, body?: unknown, retried = false): Promise<T> {
   const headers: Record<string, string> = { accept: 'application/json' };
   // Always typed: a proxy (Cloudflare) may forward a bodyless POST as chunked, which Fastify
   // rejects with 415 when there is no content type. An empty JSON body parses as no body.
@@ -68,10 +89,12 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   const data = text ? (JSON.parse(text) as unknown) : undefined;
   if (!res.ok) {
     const err = (data ?? {}) as Partial<ApiError>;
-    if (res.status === 401 && !adminRealm && path !== '/api/auth/login') {
+    if (res.status === 401 && !adminRealm && !path.startsWith('/api/auth/login')) {
       csrfToken = null;
       onUnauthenticated?.();
     }
+    // A sensitive action after a while: confirm it is still the owner, then try once more.
+    if (res.status === 403 && err.error === 'STEP_UP_REQUIRED' && onStepUp && !retried && (await onStepUp())) return request<T>(method, path, body, true);
     throw new ApiRequestError(res.status, err.error ?? 'HTTP_ERROR', err.message ?? `Request failed (${res.status})`, err.details);
   }
   return data as T;
@@ -88,6 +111,40 @@ export const api = {
     csrfToken = s.csrfToken ?? null;
     return s;
   },
+  /** Second login step (SaaS, two-step verification on). */
+  async loginMfa(mfaToken: string, code: string): Promise<AuthStatus> {
+    const s = await request<AuthStatus>('POST', '/api/auth/login/mfa', { mfaToken, code });
+    csrfToken = s.csrfToken ?? null;
+    return s;
+  },
+  mfaStatus: () => request<MfaStatus>('GET', '/api/account/mfa'),
+  mfaSetup: () => request<MfaSetup>('POST', '/api/account/mfa/setup'),
+  mfaEnable: (code: string) => request<{ recoveryCodes: string[] }>('POST', '/api/account/mfa/enable', { code }),
+  mfaDisable: (code: string) => request<{ ok: true }>('POST', '/api/account/mfa/disable', { code }),
+  // Passkeys and step-up (SaaS)
+  passkeys: () => request<{ passkeys: Passkey[] }>('GET', '/api/account/passkeys'),
+  passkeyRegisterOptions: () => request<{ flowId: string; options: PublicKeyCredentialCreationOptionsJSON }>('POST', '/api/account/passkeys/options'),
+  addPasskey: (flowId: string, response: RegistrationResponseJSON, name?: string) => request<Passkey>('POST', '/api/account/passkeys', { flowId, response, ...(name ? { name } : {}) }),
+  renamePasskey: (id: string, name: string) => request<{ ok: true }>('PATCH', `/api/account/passkeys/${encodeURIComponent(id)}`, { name }),
+  profile: () => request<AccountProfile>('GET', '/api/account/profile'),
+  updateProfile: (displayName: string) => request<AccountProfile>('PATCH', '/api/account/profile', { displayName }),
+  renameTenant: (name: string) => request<{ ok: true }>('PATCH', '/api/tenant', { name }),
+  changePassword: (currentPassword: string, newPassword: string) => request<{ ok: true }>('POST', '/api/account/password', { currentPassword, newPassword }),
+  logins: () => request<{ logins: LoginDevice[] }>('GET', '/api/account/logins'),
+  revokeLogin: (id: string) => request<{ ok: true }>('DELETE', `/api/account/logins/${encodeURIComponent(id)}`),
+  revokeOtherLogins: () => request<{ ok: true }>('POST', '/api/account/logins/revoke-others'),
+  activity: () => request<{ activity: AccountActivity[] }>('GET', '/api/account/activity'),
+  removePasskey: (id: string) => request<{ ok: true }>('DELETE', `/api/account/passkeys/${encodeURIComponent(id)}`),
+  passkeyLoginOptions: () => request<{ flowId: string; options: PublicKeyCredentialRequestOptionsJSON }>('POST', '/api/auth/passkey/options'),
+  async passkeyLogin(flowId: string, response: AuthenticationResponseJSON): Promise<AuthStatus> {
+    const s = await request<AuthStatus>('POST', '/api/auth/passkey/login', { flowId, response });
+    csrfToken = s.csrfToken ?? null;
+    return s;
+  },
+  stepUpInfo: () => request<StepUpInfo>('GET', '/api/account/step-up'),
+  stepUp: (input: { password: string } | { code: string }) => request<{ ok: true }>('POST', '/api/account/step-up', input),
+  stepUpPasskeyOptions: () => request<{ flowId: string; options: PublicKeyCredentialRequestOptionsJSON }>('POST', '/api/account/step-up/passkey/options'),
+  stepUpPasskey: (flowId: string, response: AuthenticationResponseJSON) => request<{ ok: true }>('POST', '/api/account/step-up/passkey', { flowId, response }),
   async logout(): Promise<void> {
     await request('POST', '/api/auth/logout');
     csrfToken = null;
@@ -113,6 +170,13 @@ export const api = {
   // SaaS packages
   plans: () => request<{ plans: Plan[] }>('GET', '/api/plans'),
   slots: () => request<{ slots: PlanSlot[] }>('GET', '/api/slots'),
+  claimVoucher: (code: string) => request<PlanSlot>('POST', '/api/vouchers/claim', { code }),
+  // SaaS tenant members (owner)
+  members: () => request<{ members: TenantMember[] }>('GET', '/api/members'),
+  inviteMember: (req: MemberInviteRequest) => request<{ id: string }>('POST', '/api/members/invite', req),
+  resendMemberInvite: (id: string) => request<{ ok: true }>('POST', `/api/members/${encodeURIComponent(id)}/resend-invite`),
+  setMemberRole: (id: string, role: Role) => request<{ ok: true }>('PATCH', `/api/members/${encodeURIComponent(id)}`, { role }),
+  removeMember: (id: string) => request<{ ok: true }>('DELETE', `/api/members/${encodeURIComponent(id)}`),
 
   // SaaS self-service (public)
   authConfig: () => request<AuthConfig>('GET', '/api/auth/config'),
@@ -144,6 +208,12 @@ export const adminApi = {
   invite: (req: AdminInviteRequest) => request<AdminUser>('POST', '/api/admin/users/invite', req),
   updateUser: (id: string, req: AdminUpdateUserRequest) => request<AdminUser>('PATCH', `/api/admin/users/${encodeURIComponent(id)}`, req),
   sendReset: (id: string) => request<{ ok: true }>('POST', `/api/admin/users/${encodeURIComponent(id)}/password-reset`),
+  resetMfa: (id: string) => request<{ ok: true }>('POST', `/api/admin/users/${encodeURIComponent(id)}/mfa-reset`),
+  resendInvite: (id: string) => request<{ ok: true }>('POST', `/api/admin/users/${encodeURIComponent(id)}/resend-invite`),
+  vouchers: () => request<{ vouchers: AdminVoucher[] }>('GET', '/api/admin/vouchers'),
+  createVoucher: (req: AdminCreateVoucherRequest) => request<AdminVoucher>('POST', '/api/admin/vouchers', req),
+  updateVoucher: (id: string, req: AdminUpdateVoucherRequest) => request<AdminVoucher>('PATCH', `/api/admin/vouchers/${encodeURIComponent(id)}`, req),
+  voucherClaims: (id: string) => request<{ claims: AdminVoucherClaim[] }>('GET', `/api/admin/vouchers/${encodeURIComponent(id)}/claims`),
   logs: (limit = 100) => request<{ entries: AdminAuditEntry[] }>('GET', `/api/admin/logs?limit=${limit}`),
   plans: () => request<{ plans: Plan[] }>('GET', '/api/admin/plans'),
   tenantSlots: (tenantId: string) => request<{ slots: AdminSlot[] }>('GET', `/api/admin/tenants/${encodeURIComponent(tenantId)}/slots`),

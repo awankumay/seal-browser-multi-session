@@ -129,6 +129,10 @@ export async function pgliteDb(): Promise<import('../../src/db/db.js').Db> {
 
 export const SAAS_ENV = {
   DEPLOY_MODE: 'saas',
+  // Most tests sign up through /register; production keeps it closed by default.
+  REGISTRATION_ENABLED: 'true',
+  // No network in unit tests; the breach check has its own tests with a fake service.
+  HIBP_ENABLED: 'false',
   DATABASE_URL: 'postgres://unused',
   PUBLIC_URL: 'https://msb.test',
   PASSWORD_PEPPER: 'p'.repeat(40),

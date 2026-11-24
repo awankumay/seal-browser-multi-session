@@ -76,7 +76,7 @@ export function DashboardPage() {
             <p className="m-0 mt-0.5 text-[13px] text-muted-foreground sm:text-sm">
               <span className="font-mono">{running}</span> berjalan, <span className="font-mono">{freeSlots}</span> slot paket kosong ·{' '}
               <Link to="/plans" className="text-primary">
-                Lihat paket
+                {slots.data && slots.data.slots.length === 0 ? 'Klaim voucher di Paket' : 'Lihat paket'}
               </Link>
             </p>
           )}
@@ -478,7 +478,7 @@ function SessionTile({ s, main, onFocus, override, pauseAll, side, autoPause, on
     >
       <header className="flex items-center gap-2.5 px-3 py-2.5">
         {selectable && <Checkbox checked={selected} onCheckedChange={(v) => onSelect(v === true)} aria-label={`Pilih ${s.label}`} className="pointer-coarse:size-5" />}
-        <SessionId id={s.id} />
+        <SessionId id={s.id} label={s.label} />
         <div className="min-w-0 flex-1">
           <Link to={sessionPath(s.id)} className="font-semibold text-foreground no-underline hover:underline">
             {s.label}
@@ -608,7 +608,7 @@ function PhoneTop({ s, quality, selectable, selected, onSelect }: { s: SessionIn
       </div>
       <div className="flex items-center gap-2.5 px-3 py-2.5">
         {selectable && <Checkbox checked={selected} onCheckedChange={(v) => onSelect(v === true)} aria-label={`Pilih ${s.label}`} className="size-5" />}
-        <SessionId id={s.id} />
+        <SessionId id={s.id} label={s.label} />
         <div className="min-w-0 flex-1">
           <Link to={sessionPath(s.id)} className="font-semibold text-foreground no-underline">
             {s.label}
@@ -633,7 +633,7 @@ function PhoneRow({ s, selectable, selected, onSelect, onChanged }: { s: Session
     <li data-session={s.id} className={cn('flex flex-col gap-2 rounded-xl border bg-card px-3 py-2.5', bad && 'border-bad-border', selected && 'border-pick')}>
       <div className="flex items-center gap-2.5">
         {selectable && <Checkbox checked={selected} onCheckedChange={(v) => onSelect(v === true)} aria-label={`Pilih ${s.label}`} className="size-5" />}
-        <SessionId id={s.id} />
+        <SessionId id={s.id} label={s.label} />
         <div className="min-w-0 flex-1">
           <Link to={sessionPath(s.id)} className="font-semibold text-foreground no-underline">
             {s.label}

@@ -101,7 +101,116 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX slots_tenant ON slots(tenant_id)
   `,
+  // 3: logins that survive a restart, per-account lockout, TOTP MFA (task list 1.7, 1.8, 1.10).
+  `
+  CREATE TABLE login_sessions (
+    id_hash text PRIMARY KEY,
+    realm text NOT NULL CHECK (realm IN ('customer', 'superadmin')),
+    user_id text NOT NULL,
+    username text NOT NULL,
+    principal jsonb NOT NULL,
+    csrf_token text NOT NULL,
+    created_at timestamptz NOT NULL,
+    expires_at timestamptz NOT NULL
+  );
+  CREATE INDEX login_sessions_user ON login_sessions(realm, user_id);
+  ALTER TABLE users
+    ADD COLUMN failed_logins int NOT NULL DEFAULT 0,
+    ADD COLUMN locked_until timestamptz,
+    ADD COLUMN totp_secret text,
+    ADD COLUMN totp_enabled_at timestamptz,
+    ADD COLUMN totp_last_step bigint,
+    ADD COLUMN recovery_codes jsonb
+  `,
+  // 4: vouchers. One code serves up to max_claims customers; each tenant (and so each user) claims it once.
+  `
+  CREATE TABLE vouchers (
+    id uuid PRIMARY KEY,
+    code text NOT NULL,
+    code_key text NOT NULL UNIQUE,
+    plan_id text NOT NULL,
+    duration_hours int NOT NULL CHECK (duration_hours > 0),
+    max_claims int NOT NULL CHECK (max_claims > 0),
+    claimed int NOT NULL DEFAULT 0,
+    valid_until timestamptz,
+    status text NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'disabled')),
+    note text NOT NULL DEFAULT '',
+    created_by text,
+    created_at timestamptz NOT NULL DEFAULT now()
+  );
+  CREATE TABLE voucher_claims (
+    voucher_id uuid NOT NULL REFERENCES vouchers(id) ON DELETE CASCADE,
+    tenant_id uuid NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
+    user_id uuid REFERENCES users(id) ON DELETE SET NULL,
+    slot_id uuid REFERENCES slots(id) ON DELETE SET NULL,
+    claimed_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (voucher_id, tenant_id)
+  );
+  CREATE UNIQUE INDEX voucher_claims_user ON voucher_claims(voucher_id, user_id)
+  `,
+  // 5: passkeys (WebAuthn). Only public keys are stored.
+  `
+  CREATE TABLE webauthn_credentials (
+    id text PRIMARY KEY,
+    user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    public_key text NOT NULL,
+    counter bigint NOT NULL DEFAULT 0,
+    transports jsonb,
+    name text NOT NULL DEFAULT '',
+    created_at timestamptz NOT NULL DEFAULT now(),
+    last_used_at timestamptz
+  );
+  CREATE INDEX webauthn_credentials_user ON webauthn_credentials(user_id)
+  `,
+  // 6: row-level security on tenant data (task list 1.16). Inside withTenant() only that
+  // tenant's rows are visible or writable; without a tenant set (system work such as the
+  // slot sweep or Super Admin pages) every row is. FORCE makes it apply to the table owner.
+  `
+  ALTER TABLE tenants ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE tenants FORCE ROW LEVEL SECURITY;
+  CREATE POLICY tenant_isolation ON tenants USING (${tenantMatches('id')});
+  ALTER TABLE memberships ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE memberships FORCE ROW LEVEL SECURITY;
+  CREATE POLICY tenant_isolation ON memberships USING (${tenantMatches('tenant_id')});
+  ALTER TABLE slots ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE slots FORCE ROW LEVEL SECURITY;
+  CREATE POLICY tenant_isolation ON slots USING (${tenantMatches('tenant_id')});
+  ALTER TABLE voucher_claims ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE voucher_claims FORCE ROW LEVEL SECURITY;
+  CREATE POLICY tenant_isolation ON voucher_claims USING (${tenantMatches('tenant_id')});
+  ALTER TABLE audit_log ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE audit_log FORCE ROW LEVEL SECURITY;
+  CREATE POLICY tenant_isolation ON audit_log USING (${tenantMatches('tenant_id')}) WITH CHECK (tenant_id IS NULL OR ${tenantMatches('tenant_id')})
+  `,
+  // 7: account pages. When the password last changed, and a coarse label of each login's
+  // browser and OS (no IP, no full user agent) for the owner's device list.
+  `
+  ALTER TABLE users ADD COLUMN password_changed_at timestamptz;
+  ALTER TABLE login_sessions ADD COLUMN device jsonb
+  `,
 ];
+
+/** The RLS condition: no tenant set (system context), or the row belongs to the tenant set. */
+function tenantMatches(column: string): string {
+  return `NULLIF(current_setting('app.tenant_id', true), '') IS NULL OR ${column}::text = current_setting('app.tenant_id', true)`;
+}
+
+/**
+ * Runs fn in a transaction in which PostgreSQL itself only shows and accepts rows of this
+ * tenant (row-level security), so a query that forgets its tenant filter still cannot leak.
+ */
+export function withTenant<T>(db: Db, tenantId: string, fn: (q: Queryable) => Promise<T>): Promise<T> {
+  return db.tx(async (q) => {
+    await q.query("SELECT set_config('app.tenant_id', $1, true)", [tenantId]);
+    return fn(q);
+  });
+}
+
+/** Row-level security does not apply to superusers or roles with BYPASSRLS; say so at startup. */
+export async function rlsBypassed(db: Queryable): Promise<boolean> {
+  const r = await db.query<{ bypass: boolean }>('SELECT rolsuper OR rolbypassrls AS bypass FROM pg_roles WHERE rolname = current_user');
+  return Boolean(r[0]?.bypass);
+}
 
 export async function migrate(db: Db): Promise<number> {
   await db.query('CREATE TABLE IF NOT EXISTS schema_migrations (version int PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())');

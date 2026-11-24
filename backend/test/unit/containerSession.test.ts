@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { SessionSpec } from "@seal-msb/shared";
@@ -122,6 +122,33 @@ describe("session container arguments", () => {
     expect(args).toContain("--lang=id");
     expect(args.some((a) => a.startsWith("--remote-debugging"))).toBe(false);
     expect(args.at(-1)).toBe("https://game.example/");
+  });
+
+  it("sends all traffic through the egress proxy when one is set", () => {
+    const config = loadConfig({
+      ...base,
+      SESSION_EGRESS_PROXY: "http://msb-egress:3128",
+    });
+    const args = podChromiumArgs(
+      config.browser,
+      { width: 1280, height: 720, startUrl: "https://game.example/" },
+      config.container.egressProxy,
+    );
+    expect(args).toContain("--proxy-server=http://msb-egress:3128");
+    expect(args).toContain("--proxy-bypass-list=<-loopback>");
+    expect(args).toContain(
+      "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+    );
+    expect(
+      podChromiumArgs(config.browser, {
+        width: 1280,
+        height: 720,
+        startUrl: "https://game.example/",
+      }).some((a) => a.startsWith("--proxy")),
+    ).toBe(false);
+    expect(() =>
+      loadConfig({ ...base, SESSION_EGRESS_PROXY: "socks5://x:1080" }),
+    ).toThrow(/SESSION_EGRESS_PROXY/);
   });
 });
 
@@ -274,5 +301,79 @@ describe("ContainerSessionDriver", () => {
       "SIGTERM",
     );
     expect(await closed).toMatch(/container exit/);
+  });
+});
+
+describe("ContainerSessionDriver with encrypted profiles", () => {
+  it("mounts the plaintext profile from the runtime dir and seals it on stop", async () => {
+    const dir = tempDir();
+    const config = loadConfig({
+      ...base,
+      SESSION_CONTAINER_CLI: fakeCli(dir),
+      SESSION_CONTAINER_USER: "1001",
+      PROFILE_MASTER_KEY: "ab".repeat(32),
+    });
+    const driver = new ContainerSessionDriver(config.container, config);
+    const runtimeDir = path.join(dir, "run", "s3");
+    const profileDir = path.join(dir, "sessions", "s3", "profile");
+    mkdirSync(path.join(profileDir, "Default"), { recursive: true });
+    writeFileSync(path.join(profileDir, "Default", "Cookies"), "secret-cookie");
+    const display = await driver.display.start(
+      { sessionId: "s3", displayNumber: 102, width: 1280, height: 720, depth: 24, runtimeDir, timeoutMs: 5000 },
+      { onFatalExit: () => undefined, onLog: () => undefined },
+    );
+    const browser = await driver.browser.launch(
+      { sessionId: "s3", mode: "manual", profileDir, startUrl: "https://game.example/", env: {}, width: 1280, height: 720, startTimeoutMs: 5000, navigationTimeoutMs: 5000 },
+      { onUnexpectedClose: () => undefined, onNavigate: () => undefined, onLog: () => undefined },
+    );
+    const run = readFileSync(path.join(dir, "calls.log"), "utf8")
+      .trim()
+      .split("\n")
+      .map((l) => JSON.parse(l) as string[])
+      .find((c) => c[0] === "run")!;
+    expect(after(run, "-v")[0]).toBe(`${path.join(runtimeDir, "profile")}:/profile:rw`);
+    expect(existsSync(profileDir)).toBe(false);
+    expect(readFileSync(path.join(runtimeDir, "profile", "Default", "Cookies"), "utf8")).toBe("secret-cookie");
+
+    await browser.close(2000);
+    await display.stop();
+    expect(existsSync(path.join(runtimeDir, "profile"))).toBe(false);
+    const sealed = readFileSync(path.join(dir, "sessions", "s3", "profile.sealed"));
+    expect(sealed.includes(Buffer.from("secret-cookie"))).toBe(false);
+  });
+});
+
+describe("ContainerSessionDriver with a UID per tenant", () => {
+  it("runs each tenant's pods as that tenant's own host user and gives it the profile", async () => {
+    if ((process.getuid?.() ?? -1) !== 0) return; // chown to another UID needs root
+    const dir = tempDir();
+    const config = loadConfig({
+      ...base,
+      DATA_DIR: path.join(dir, "data"),
+      SESSION_CONTAINER_CLI: fakeCli(dir),
+      SESSION_TENANT_UID_BASE: "300000",
+      PROFILE_MASTER_KEY: "cd".repeat(32),
+    });
+    const driver = new ContainerSessionDriver(config.container, config);
+    const users: string[] = [];
+    for (const [sid, tenant] of [["a1", "tenant-a"], ["b1", "tenant-b"], ["a2", "tenant-a"]] as const) {
+      const runtimeDir = path.join(dir, "run", sid);
+      const display = await driver.display.start(
+        { sessionId: sid, displayNumber: 110, width: 1280, height: 720, depth: 24, runtimeDir, timeoutMs: 5000 },
+        { onFatalExit: () => undefined, onLog: () => undefined },
+      );
+      const browser = await driver.browser.launch(
+        { sessionId: sid, tenantId: tenant, mode: "manual", profileDir: path.join(dir, "sessions", sid, "profile"), startUrl: "https://game.example/", env: {}, width: 1280, height: 720, startTimeoutMs: 5000, navigationTimeoutMs: 5000 },
+        { onUnexpectedClose: () => undefined, onNavigate: () => undefined, onLog: () => undefined },
+      );
+      const st = statSync(path.join(runtimeDir, "profile"));
+      users.push(`${st.uid}:${st.gid}`);
+      const run = readFileSync(path.join(dir, "calls.log"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as string[]).filter((c) => c[0] === "run").at(-1)!;
+      expect(after(run, "--user")).toEqual([users.at(-1)]);
+      await browser.close(2000);
+      await display.stop();
+    }
+    expect(users).toEqual(["300000:300000", "300001:300001", "300000:300000"]);
+    expect(JSON.parse(readFileSync(path.join(dir, "data", "tenant-uids.json"), "utf8"))).toEqual({ "tenant-a": 300000, "tenant-b": 300001 });
   });
 });
