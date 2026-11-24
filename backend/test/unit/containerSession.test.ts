@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { SessionSpec } from "@seal-msb/shared";
@@ -340,5 +340,40 @@ describe("ContainerSessionDriver with encrypted profiles", () => {
     expect(existsSync(path.join(runtimeDir, "profile"))).toBe(false);
     const sealed = readFileSync(path.join(dir, "sessions", "s3", "profile.sealed"));
     expect(sealed.includes(Buffer.from("secret-cookie"))).toBe(false);
+  });
+});
+
+describe("ContainerSessionDriver with a UID per tenant", () => {
+  it("runs each tenant's pods as that tenant's own host user and gives it the profile", async () => {
+    if ((process.getuid?.() ?? -1) !== 0) return; // chown to another UID needs root
+    const dir = tempDir();
+    const config = loadConfig({
+      ...base,
+      DATA_DIR: path.join(dir, "data"),
+      SESSION_CONTAINER_CLI: fakeCli(dir),
+      SESSION_TENANT_UID_BASE: "300000",
+      PROFILE_MASTER_KEY: "cd".repeat(32),
+    });
+    const driver = new ContainerSessionDriver(config.container, config);
+    const users: string[] = [];
+    for (const [sid, tenant] of [["a1", "tenant-a"], ["b1", "tenant-b"], ["a2", "tenant-a"]] as const) {
+      const runtimeDir = path.join(dir, "run", sid);
+      const display = await driver.display.start(
+        { sessionId: sid, displayNumber: 110, width: 1280, height: 720, depth: 24, runtimeDir, timeoutMs: 5000 },
+        { onFatalExit: () => undefined, onLog: () => undefined },
+      );
+      const browser = await driver.browser.launch(
+        { sessionId: sid, tenantId: tenant, mode: "manual", profileDir: path.join(dir, "sessions", sid, "profile"), startUrl: "https://game.example/", env: {}, width: 1280, height: 720, startTimeoutMs: 5000, navigationTimeoutMs: 5000 },
+        { onUnexpectedClose: () => undefined, onNavigate: () => undefined, onLog: () => undefined },
+      );
+      const st = statSync(path.join(runtimeDir, "profile"));
+      users.push(`${st.uid}:${st.gid}`);
+      const run = readFileSync(path.join(dir, "calls.log"), "utf8").trim().split("\n").map((l) => JSON.parse(l) as string[]).filter((c) => c[0] === "run").at(-1)!;
+      expect(after(run, "--user")).toEqual([users.at(-1)]);
+      await browser.close(2000);
+      await display.stop();
+    }
+    expect(users).toEqual(["300000:300000", "300001:300001", "300000:300000"]);
+    expect(JSON.parse(readFileSync(path.join(dir, "data", "tenant-uids.json"), "utf8"))).toEqual({ "tenant-a": 300000, "tenant-b": 300001 });
   });
 });

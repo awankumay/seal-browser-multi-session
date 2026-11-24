@@ -1,4 +1,5 @@
-import { promises as fs } from "node:fs";
+import { chownSync, promises as fs, rmSync, writeFileSync } from "node:fs";
+import os from "node:os";
 import { execFile } from "node:child_process";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -21,7 +22,9 @@ import type {
   DisplayHandle,
   DisplayStartOptions,
 } from "../display/types.js";
+import { VaultKeyWrapper } from "./keyWrappers.js";
 import { ProfileVault } from "./profileVault.js";
+import { TenantUids } from "./tenantUids.js";
 import { ManagedProcess, waitForSpawn } from "../util/managedProcess.js";
 import { pathExists } from "../util/fsx.js";
 import { safeUrl } from "../util/redact.js";
@@ -175,6 +178,7 @@ interface Pending {
   workDir: string | null;
   sessionDir: string | null;
   sealTimer: NodeJS.Timeout | null;
+  tenantId: string;
 }
 
 /**
@@ -188,6 +192,7 @@ interface Pending {
 export class ContainerSessionDriver {
   private readonly pods = new Map<string, Pending>();
   private readonly vault: ProfileVault | null;
+  private readonly tenantUids: TenantUids | null;
   readonly display: DisplayDriver;
   readonly browser: BrowserDriver;
 
@@ -197,13 +202,33 @@ export class ContainerSessionDriver {
     private readonly run: (args: string[]) => Promise<string> = async (args) =>
       (await execFileAsync(cfg.cli, args, { timeout: 30_000 })).stdout,
   ) {
-    this.vault = cfg.profileKey ? new ProfileVault(cfg.profileKey) : null;
+    // With Vault, PROFILE_MASTER_KEY (if still set) only opens profiles sealed before the move.
+    this.vault = cfg.vault
+      ? new ProfileVault(new VaultKeyWrapper(cfg.vault), cfg.profileKey ? [cfg.profileKey] : [])
+      : cfg.profileKey
+        ? new ProfileVault(cfg.profileKey)
+        : null;
+    if (cfg.tenantUidBase > 0) assertCanChown(cfg.tenantUidBase);
+    this.tenantUids =
+      cfg.tenantUidBase > 0 ? new TenantUids(cfg.tenantUidBase, cfg.tenantUidFile) : null;
     this.display = { start: (o, e) => this.prepare(o, e) };
     this.browser = { launch: (o, e) => this.launch(o, e) };
   }
 
-  /** uid:gid the pod runs as: SESSION_CONTAINER_USER, else the backend's own user (10001 when that is root). */
-  private user(): { uid: number; gid: number } {
+  /** Startup check: the profile key (master key or Vault) can wrap and unwrap. Null when profiles are not encrypted. */
+  async checkProfileKeys(): Promise<string | null> {
+    return this.vault ? this.vault.selfTest() : null;
+  }
+
+  /**
+   * uid:gid the pod runs as: the tenant's own UID (SESSION_TENANT_UID_BASE), else
+   * SESSION_CONTAINER_USER, else the backend's own user (10001 when that is root).
+   */
+  private user(tenantId: string): { uid: number; gid: number } {
+    if (this.tenantUids) {
+      const id = this.tenantUids.uidFor(tenantId);
+      return { uid: id, gid: id };
+    }
     const [u, g] = this.cfg.user.split(":").map(Number);
     if (u !== undefined && Number.isInteger(u) && u > 0)
       return { uid: u, gid: Number.isInteger(g) && g! > 0 ? g! : u };
@@ -236,6 +261,7 @@ export class ContainerSessionDriver {
       workDir: null,
       sessionDir: null,
       sealTimer: null,
+      tenantId: "default",
     };
     this.pods.set(opts.sessionId, pod);
     return {
@@ -265,19 +291,20 @@ export class ContainerSessionDriver {
         "Session containers run the browser in manual mode (no automation channel)",
       );
 
-    const { uid, gid } = this.user();
+    pod.tenantId = opts.tenantId ?? "default";
+    const { uid, gid } = this.user(pod.tenantId);
     let profileDir = opts.profileDir;
     if (this.vault) {
       // Only the sealed file is on disk; the plaintext profile lives in the runtime dir.
       pod.sessionDir = path.dirname(opts.profileDir);
       pod.workDir = path.join(pod.opts.runtimeDir, "profile");
-      await this.vault.open(pod.sessionDir, opts.profileDir, pod.workDir);
+      await this.vault.open(pod.sessionDir, opts.profileDir, pod.workDir, pod.tenantId);
       profileDir = pod.workDir;
     }
     await fs.mkdir(profileDir, { recursive: true, mode: 0o700 });
     await clearStaleProfileLock(profileDir, events);
     await clearRestorableTabs(profileDir);
-    if ((process.getuid?.() ?? -1) === 0) {
+    if (this.tenantUids || (process.getuid?.() ?? -1) === 0) {
       await chownTree(profileDir, uid, gid);
       await fs.chown(pod.opts.runtimeDir, uid, gid);
     }
@@ -338,7 +365,7 @@ export class ContainerSessionDriver {
       // A periodic sealed copy limits what a backend crash or power loss can lose.
       pod.sealTimer = setInterval(() => {
         if (pod.workDir && pod.sessionDir && !pod.stopping)
-          void this.vault!.seal(pod.sessionDir, pod.workDir).catch((err: Error) =>
+          void this.vault!.seal(pod.sessionDir, pod.workDir, pod.tenantId).catch((err: Error) =>
             events.onLog("warn", `Periodic profile seal failed: ${err.message}`),
           );
       }, this.cfg.sealIntervalMs);
@@ -406,7 +433,7 @@ export class ContainerSessionDriver {
     await fs.rm(path.join(pod.opts.runtimeDir, "vnc.sock"), { force: true });
     if (this.vault && pod.workDir && pod.sessionDir) {
       try {
-        await this.vault.seal(pod.sessionDir, pod.workDir);
+        await this.vault.seal(pod.sessionDir, pod.workDir, pod.tenantId);
         await fs.rm(pod.workDir, { recursive: true, force: true });
       } catch (err) {
         // Keep the plaintext copy: the next start seals it before anything else.
@@ -414,6 +441,21 @@ export class ContainerSessionDriver {
       }
     }
     if (this.pods.get(sessionId) === pod) this.pods.delete(sessionId);
+  }
+}
+
+/** Per-tenant UIDs need root or CAP_CHOWN + CAP_FOWNER; find out at startup, not at the first start. */
+function assertCanChown(uid: number): void {
+  const probe = path.join(os.tmpdir(), `msb-chown-${process.pid}`);
+  writeFileSync(probe, "");
+  try {
+    chownSync(probe, uid, uid);
+  } catch {
+    throw new Error(
+      "SESSION_TENANT_UID_BASE needs the backend to run as root or with CAP_CHOWN and CAP_FOWNER: it hands each tenant's files to that tenant's UID",
+    );
+  } finally {
+    rmSync(probe, { force: true });
   }
 }
 

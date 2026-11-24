@@ -3,6 +3,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { readFileSync } from 'node:fs';
 import { BROWSER_KINDS, BROWSER_MODES, PLAN_TIERS, type BrowserKind, type BrowserMode, type Plan } from '@seal-msb/shared';
+import { vaultToken, type VaultOptions } from './runtime/keyWrappers.js';
 import { parseMasterKey } from './runtime/profileVault.js';
 
 const bool = (def: boolean) =>
@@ -81,6 +82,14 @@ const envSchema = z.object({
   SESSION_EGRESS_PROXY: optionalString.refine((v) => v === undefined || /^http:\/\/[A-Za-z0-9_.-]+:\d{1,5}$/.test(v), 'SESSION_EGRESS_PROXY must look like http://msb-egress:3128'),
   SESSION_CONTAINER_SECCOMP: optionalString,
   SESSION_CONTAINER_USER: z.string().regex(/^(\d+(:\d+)?)?$/, 'SESSION_CONTAINER_USER must be uid or uid:gid').default(''),
+  /** First host UID for per-tenant pod users (0 = off: every pod uses SESSION_CONTAINER_USER). */
+  SESSION_TENANT_UID_BASE: int(0, 0, 2_000_000_000),
+  PROFILE_KMS: z.enum(['local', 'vault']).default('local'),
+  VAULT_ADDR: optionalString.refine((v) => v === undefined || /^https?:\/\/[^\s]+$/.test(v), 'VAULT_ADDR must be an http(s) URL'),
+  VAULT_TOKEN: optionalString,
+  VAULT_TOKEN_FILE: optionalString,
+  VAULT_TRANSIT_MOUNT: z.string().regex(/^[A-Za-z0-9_/-]+$/).default('transit'),
+  VAULT_TRANSIT_KEY: z.string().regex(/^[A-Za-z0-9_.-]+$/).default('seal-msb-profiles'),
 
   BROWSER_START_TIMEOUT_MS: int(30000, 1000, 600000),
   NAVIGATION_TIMEOUT_MS: int(45000, 1000, 600000),
@@ -201,6 +210,12 @@ export interface AppConfig {
     egressProxy: string | undefined;
     seccompProfile: string | undefined;
     user: string;
+    /** Per-tenant pod UID/GID start (SESSION_TENANT_UID_BASE); 0 = off. */
+    tenantUidBase: number;
+    /** Where the tenant to UID assignments are kept (DATA_DIR/tenant-uids.json). */
+    tenantUidFile: string;
+    /** PROFILE_KMS=vault: Vault Transit wraps the profile keys (PROFILE_MASTER_KEY then only opens older profiles). */
+    vault: VaultOptions | null;
   };
   recovery: { enabled: boolean; maxAttempts: number; backoffMs: number; bootStaggerMs: number };
   resources: { sampleIntervalMs: number; memoryWarnPercent: number; cpuWarnPercent: number; autoStopOnMemoryPercent: number | null };
@@ -405,6 +420,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, version = '0.1.
       sealIntervalMs: e.PROFILE_SEAL_INTERVAL_MINUTES * 60_000,
       seccompProfile: e.SESSION_CONTAINER_SECCOMP,
       user: e.SESSION_CONTAINER_USER,
+      tenantUidBase: e.SESSION_TENANT_UID_BASE,
+      tenantUidFile: path.join(data, 'tenant-uids.json'),
+      vault: loadVault(e),
     },
     recovery: {
       enabled: e.AUTO_RECOVERY,
@@ -446,6 +464,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, version = '0.1.
       cgroupRoot: e.SESSION_CGROUP_ROOT ? path.resolve(e.SESSION_CGROUP_ROOT) : null,
     },
   };
+}
+
+function loadVault(e: { PROFILE_KMS: 'local' | 'vault'; VAULT_ADDR?: string | undefined; VAULT_TOKEN?: string | undefined; VAULT_TOKEN_FILE?: string | undefined; VAULT_TRANSIT_MOUNT: string; VAULT_TRANSIT_KEY: string }): VaultOptions | null {
+  if (e.PROFILE_KMS !== 'vault') return null;
+  if (!e.VAULT_ADDR) throw new Error('PROFILE_KMS=vault needs VAULT_ADDR');
+  if (!e.VAULT_TOKEN === !e.VAULT_TOKEN_FILE) throw new Error('PROFILE_KMS=vault needs exactly one of VAULT_TOKEN or VAULT_TOKEN_FILE');
+  return { addr: e.VAULT_ADDR, token: vaultToken(e.VAULT_TOKEN, e.VAULT_TOKEN_FILE), mount: e.VAULT_TRANSIT_MOUNT.replace(/^\/+|\/+$/g, ''), key: e.VAULT_TRANSIT_KEY };
 }
 
 function loadProfileKey(value: string | undefined, file: string | undefined): Buffer | null {
