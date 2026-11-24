@@ -107,6 +107,18 @@ export type RegisterRequest = z.infer<typeof registerSchema>;
 export const tokenSchema = z.object({ token }).strict();
 export const forgotPasswordSchema = z.object({ email }).strict();
 export const resetPasswordSchema = z.object({ token, password }).strict();
+/** Second login step: the challenge from /api/auth/login and a TOTP or recovery code. */
+export const loginMfaSchema = z.object({ mfaToken: z.string().min(20).max(100), code: z.string().trim().min(6).max(20) }).strict();
+export const mfaCodeSchema = z.object({ code: z.string().trim().min(6).max(20) }).strict();
+export interface MfaStatus {
+  enabled: boolean;
+  recoveryCodesLeft: number;
+}
+export interface MfaSetup {
+  secret: string;
+  /** otpauth:// URI for the QR code. */
+  uri: string;
+}
 export const acceptInviteSchema = z.object({ token, password, displayName: z.string().trim().min(1).max(80) }).strict();
 
 export const adminInviteSchema = z
@@ -253,6 +265,10 @@ export interface AdminUser {
   role: Role | null;
   createdAt: string;
   lastLoginAt: string | null;
+  /** Whether two-step verification is on (the admin can turn it off for a user who lost it). */
+  mfaEnabled: boolean;
+  /** Login locked after too many failures, until this time. */
+  lockedUntil: string | null;
 }
 
 export interface AdminTenant {
@@ -416,6 +432,9 @@ export interface AuthStatus {
   /** SaaS mode: the caller's tenant and role. */
   tenantName?: string;
   role?: Role;
+  /** SaaS: the password was right and a second step is needed; send mfaToken with the code to /api/auth/login/mfa. */
+  mfaRequired?: boolean;
+  mfaToken?: string;
 }
 
 export interface PublicSettings {

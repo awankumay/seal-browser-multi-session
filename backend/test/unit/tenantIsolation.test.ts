@@ -43,7 +43,7 @@ async function setup(): Promise<{ instance: App; owner: Login }> {
 /** A login for another principal, made the way a future multi-user login will make it. */
 function loginAs(instance: App, principal: Principal): Login {
   const s = instance.adminSessions.create(principal.userId, principal);
-  return { cookie: `msb_sid=${instance.app.signCookie(s.id)}`, csrf: s.csrfToken };
+  return { cookie: `msb_sid=${instance.app.signCookie(s.token)}`, csrf: s.csrfToken };
 }
 
 function call(instance: App, who: Login, method: string, url: string, payload?: unknown) {

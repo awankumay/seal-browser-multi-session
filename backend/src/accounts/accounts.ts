@@ -5,6 +5,11 @@ import type { Logger } from '../logger.js';
 import type { Mailer } from '../mail/mailer.js';
 import type { Principal } from '../authz/policy.js';
 import type { PasswordHasher } from './passwordHash.js';
+import { SecretBox, generateRecoveryCodes, generateSecret, hashRecoveryCode, otpauthUri, verifyTotp } from './totp.js';
+
+/** Failed logins (password or second factor) before an account is locked, and for how long. */
+export const LOCK_AFTER_FAILURES = 10;
+export const LOCK_MS = 15 * 60_000;
 
 type TokenPurpose = 'verify_email' | 'reset_password' | 'invite';
 
@@ -27,12 +32,12 @@ export interface AuditInput {
 }
 
 export type LoginResult =
-  | { ok: true; principal: Principal; email: string; displayName: string }
-  | { ok: false; reason: 'INVALID_CREDENTIALS' | 'EMAIL_NOT_VERIFIED' | 'ACCOUNT_SUSPENDED' };
+  | { ok: true; principal: Principal; email: string; displayName: string; /** Password was right; a TOTP or recovery code must follow. */ mfaRequired: boolean }
+  | { ok: false; reason: 'INVALID_CREDENTIALS' | 'EMAIL_NOT_VERIFIED' | 'ACCOUNT_SUSPENDED' | 'LOCKED' };
 
 export class AccountError extends Error {
   constructor(
-    public readonly code: 'INVALID_TOKEN' | 'EMAIL_TAKEN' | 'NOT_FOUND' | 'INVALID',
+    public readonly code: 'INVALID_TOKEN' | 'EMAIL_TAKEN' | 'NOT_FOUND' | 'INVALID' | 'CONFLICT',
     message: string,
   ) {
     super(message);
@@ -49,6 +54,12 @@ interface UserRow {
   email_verified_at: Date | string | null;
   last_login_at: Date | string | null;
   created_at: Date | string;
+  failed_logins: number;
+  locked_until: Date | string | null;
+  totp_secret: string | null;
+  totp_enabled_at: Date | string | null;
+  totp_last_step: string | number | null;
+  recovery_codes: string[] | string | null;
   tenant_id: string | null;
   tenant_name: string | null;
   role: Role | null;
@@ -60,6 +71,7 @@ export const normalizeEmail = (email: string) => email.trim().toLowerCase();
 
 const USER_SELECT = `
   SELECT u.id, u.email, u.display_name, u.password_hash, u.status, u.email_verified_at, u.last_login_at, u.created_at,
+         u.failed_logins, u.locked_until, u.totp_secret, u.totp_enabled_at, u.totp_last_step, u.recovery_codes,
          m.tenant_id, t.name AS tenant_name, m.role
     FROM users u
     LEFT JOIN memberships m ON m.user_id = u.id
@@ -72,8 +84,12 @@ const USER_SELECT = `
  */
 export class AccountService {
   constructor(
-    private readonly deps: { db: Db; hasher: PasswordHasher; mailer: Mailer; publicUrl: string; logger: Logger },
+    private readonly deps: { db: Db; hasher: PasswordHasher; mailer: Mailer; publicUrl: string; logger: Logger; secrets: SecretBox; now?: () => number },
   ) {}
+
+  private now(): number {
+    return this.deps.now?.() ?? Date.now();
+  }
 
   private get db() {
     return this.deps.db;
@@ -177,9 +193,15 @@ export class AccountService {
     const user = await this.findByEmail(emailInput);
     // Always runs the KDF (against a dummy hash for unknown e-mails) so timing does not reveal accounts.
     const ok = await this.deps.hasher.verify(password, user?.password_hash);
+    if (user && this.isLocked(user)) {
+      // Even the right password waits out the lock: guessing cannot continue in the meantime.
+      await this.audit({ tenantId: user.tenant_id, actorType: 'anonymous', action: 'auth.login', target: `user:${user.id}`, ip, result: 'denied' });
+      return { ok: false, reason: 'LOCKED' };
+    }
     if (!user || !ok) {
       // The attempted e-mail is not stored: people sometimes type a password into that field.
       await this.audit({ actorType: 'anonymous', action: 'auth.login', target: user ? `user:${user.id}` : null, ip, result: 'failed' });
+      if (user) await this.recordFailure(user, ip);
       return { ok: false, reason: 'INVALID_CREDENTIALS' };
     }
     if (user.status === 'pending') return { ok: false, reason: 'EMAIL_NOT_VERIFIED' };
@@ -187,14 +209,137 @@ export class AccountService {
       await this.audit({ tenantId: user.tenant_id, actorType: 'user', actor: user.id, action: 'auth.login', target: `user:${user.id}`, ip, result: 'denied' });
       return { ok: false, reason: 'ACCOUNT_SUSPENDED' };
     }
-    await this.db.query('UPDATE users SET last_login_at = now() WHERE id = $1', [user.id]);
-    await this.audit({ tenantId: user.tenant_id, actorType: 'user', actor: user.id, action: 'auth.login', target: `user:${user.id}`, ip });
+    const mfaRequired = user.totp_enabled_at !== null;
+    if (mfaRequired) await this.audit({ tenantId: user.tenant_id, actorType: 'user', actor: user.id, action: 'auth.login_password', target: `user:${user.id}`, ip });
+    else await this.finishLogin(user.id, user.tenant_id, ip);
     return {
       ok: true,
       email: user.email,
       displayName: user.display_name,
       principal: { tenantId: user.tenant_id, userId: user.id, role: user.role, operator: false },
+      mfaRequired,
     };
+  }
+
+  /** Record a completed login (after the second factor when there is one). */
+  async finishLogin(userId: string, tenantId: string | null, ip: string): Promise<void> {
+    await this.db.query('UPDATE users SET last_login_at = now(), failed_logins = 0, locked_until = NULL WHERE id = $1', [userId]);
+    await this.audit({ tenantId, actorType: 'user', actor: userId, action: 'auth.login', target: `user:${userId}`, ip });
+  }
+
+  private isLocked(user: UserRow): boolean {
+    return user.locked_until !== null && new Date(user.locked_until).getTime() > this.now();
+  }
+
+  /** Count a wrong password or code; lock the account for LOCK_MS after LOCK_AFTER_FAILURES in a row. */
+  private async recordFailure(user: UserRow, ip: string): Promise<void> {
+    const rows = await this.db.query<{ failed_logins: number }>('UPDATE users SET failed_logins = failed_logins + 1 WHERE id = $1 RETURNING failed_logins', [user.id]);
+    if ((rows[0]?.failed_logins ?? 0) < LOCK_AFTER_FAILURES) return;
+    await this.db.query('UPDATE users SET failed_logins = 0, locked_until = $2 WHERE id = $1', [user.id, new Date(this.now() + LOCK_MS).toISOString()]);
+    await this.audit({ tenantId: user.tenant_id, actorType: 'system', action: 'auth.locked', target: `user:${user.id}`, ip });
+    await this.deps.mailer
+      .send({
+        to: user.email,
+        subject: 'Login Seal MSB dikunci sementara',
+        text: `Halo ${user.display_name || user.email},\n\nAda ${LOCK_AFTER_FAILURES} percobaan login yang salah ke akun Anda, jadi login dikunci ${LOCK_MS / 60_000} menit.\nJika itu bukan Anda, ganti password lewat "Lupa password" setelah kunci berakhir, dan aktifkan verifikasi 2 langkah.`,
+      })
+      .catch((err: Error) => this.deps.logger.warn({ err: err.message }, 'lock notice not sent'));
+  }
+
+  // ------------------------------------------------------------------ two-step verification (TOTP)
+
+  async mfaStatus(userId: string): Promise<{ enabled: boolean; recoveryCodesLeft: number }> {
+    const u = await this.findById(userId);
+    if (!u) throw new AccountError('NOT_FOUND', 'User not found');
+    return { enabled: u.totp_enabled_at !== null, recoveryCodesLeft: u.totp_enabled_at ? this.recoveryHashes(u).length : 0 };
+  }
+
+  /** Start enrolment: a new secret, stored encrypted and inactive until a code from it is confirmed. */
+  async mfaSetup(userId: string, ip: string): Promise<{ secret: string; uri: string }> {
+    const u = await this.findById(userId);
+    if (!u) throw new AccountError('NOT_FOUND', 'User not found');
+    if (u.totp_enabled_at) throw new AccountError('CONFLICT', 'Verifikasi 2 langkah sudah aktif');
+    const secret = generateSecret();
+    await this.db.query('UPDATE users SET totp_secret = $2, totp_last_step = NULL WHERE id = $1', [userId, this.deps.secrets.seal(secret)]);
+    await this.audit({ tenantId: u.tenant_id, actorType: 'user', actor: userId, action: 'mfa.setup', target: `user:${userId}`, ip });
+    return { secret, uri: otpauthUri('Seal MSB', u.email, secret) };
+  }
+
+  /** Confirm enrolment with a code from the app; returns the recovery codes (shown once). */
+  async mfaEnable(userId: string, code: string, ip: string): Promise<string[]> {
+    const u = await this.findById(userId);
+    if (!u) throw new AccountError('NOT_FOUND', 'User not found');
+    if (u.totp_enabled_at) throw new AccountError('CONFLICT', 'Verifikasi 2 langkah sudah aktif');
+    if (!u.totp_secret) throw new AccountError('INVALID', 'Mulai pengaturan dulu');
+    const step = verifyTotp(this.deps.secrets.open(u.totp_secret), code.trim(), this.now(), null);
+    if (step === null) throw new AccountError('INVALID', 'Kode salah atau sudah kedaluwarsa');
+    const codes = generateRecoveryCodes();
+    await this.db.tx(async (q) => {
+      await q.query('UPDATE users SET totp_enabled_at = now(), totp_last_step = $2, recovery_codes = $3 WHERE id = $1', [userId, step, JSON.stringify(codes.map(hashRecoveryCode))]);
+      await this.audit({ tenantId: u.tenant_id, actorType: 'user', actor: userId, action: 'mfa.enable', target: `user:${userId}`, ip }, q);
+    });
+    return codes;
+  }
+
+  /**
+   * Check a TOTP code or a recovery code (used up on success). Wrong codes count toward
+   * the account lock like wrong passwords.
+   */
+  async mfaVerify(userId: string, code: string, ip: string): Promise<'ok' | 'invalid' | 'locked'> {
+    const u = await this.findById(userId);
+    if (!u || !u.totp_enabled_at || !u.totp_secret) return 'invalid';
+    if (this.isLocked(u)) return 'locked';
+    const c = code.trim();
+    if (/^\d{6}$/.test(c)) {
+      const last = u.totp_last_step === null ? null : Number(u.totp_last_step);
+      const step = verifyTotp(this.deps.secrets.open(u.totp_secret), c, this.now(), last);
+      // The step only moves forward, so the same code cannot be replayed even by two requests at once.
+      if (step !== null && (await this.db.query('UPDATE users SET totp_last_step = $2 WHERE id = $1 AND (totp_last_step IS NULL OR totp_last_step < $2) RETURNING id', [userId, step])).length) return 'ok';
+    } else {
+      const h = hashRecoveryCode(c);
+      const left = this.recoveryHashes(u);
+      if (left.includes(h)) {
+        const rest = left.filter((x) => x !== h);
+        const done = await this.db.query('UPDATE users SET recovery_codes = $2 WHERE id = $1 AND recovery_codes::text = $3::jsonb::text RETURNING id', [userId, JSON.stringify(rest), JSON.stringify(left)]);
+        if (done.length) {
+          await this.audit({ tenantId: u.tenant_id, actorType: 'user', actor: userId, action: 'mfa.recovery_code_used', target: `user:${userId}`, ip });
+          return 'ok';
+        }
+      }
+    }
+    await this.audit({ tenantId: u.tenant_id, actorType: 'user', actor: userId, action: 'mfa.verify', target: `user:${userId}`, ip, result: 'failed' });
+    await this.recordFailure(u, ip);
+    return 'invalid';
+  }
+
+  async mfaDisable(userId: string, code: string, ip: string): Promise<void> {
+    const r = await this.mfaVerify(userId, code, ip);
+    if (r === 'locked') throw new AccountError('INVALID', 'Terlalu banyak percobaan. Coba lagi nanti.');
+    if (r !== 'ok') throw new AccountError('INVALID', 'Kode salah');
+    await this.clearMfa(userId);
+    await this.audit({ actorType: 'user', actor: userId, action: 'mfa.disable', target: `user:${userId}`, ip });
+  }
+
+  /** Super Admin: remove a lost second factor. The user is told by e-mail; codes are never shown to the admin. */
+  async adminResetMfa(id: string, actor: { name: string; ip: string }): Promise<void> {
+    const u = await this.findById(id);
+    if (!u) throw new AccountError('NOT_FOUND', 'User not found');
+    await this.clearMfa(id);
+    await this.audit({ tenantId: u.tenant_id, actorType: 'superadmin', actor: actor.name, action: 'mfa.admin_reset', target: `user:${id}`, ip: actor.ip });
+    await this.deps.mailer.send({
+      to: u.email,
+      subject: 'Verifikasi 2 langkah Seal MSB dimatikan',
+      text: `Halo ${u.display_name || u.email},\n\nAdministrator mematikan verifikasi 2 langkah di akun Anda atas permintaan pemulihan akses.\nLogin lalu aktifkan lagi di menu Keamanan akun. Jika Anda tidak memintanya, segera ganti password dan hubungi kami.`,
+    });
+  }
+
+  private async clearMfa(userId: string): Promise<void> {
+    await this.db.query('UPDATE users SET totp_secret = NULL, totp_enabled_at = NULL, totp_last_step = NULL, recovery_codes = NULL WHERE id = $1', [userId]);
+  }
+
+  private recoveryHashes(u: UserRow): string[] {
+    if (!u.recovery_codes) return [];
+    return (typeof u.recovery_codes === 'string' ? JSON.parse(u.recovery_codes) : u.recovery_codes) as string[];
   }
 
   /** Same answer whether or not the account exists. */
@@ -262,6 +407,8 @@ export class AccountService {
       displayName: r.display_name,
       status: r.status,
       emailVerified: r.email_verified_at !== null,
+      mfaEnabled: r.totp_enabled_at !== null,
+      lockedUntil: r.locked_until && new Date(r.locked_until).getTime() > this.now() ? iso(r.locked_until) : null,
       tenantId: r.tenant_id,
       tenantName: r.tenant_name,
       role: r.role,

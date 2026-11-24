@@ -101,6 +101,27 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX slots_tenant ON slots(tenant_id)
   `,
+  // 3: logins that survive a restart, per-account lockout, TOTP MFA (task list 1.7, 1.8, 1.10).
+  `
+  CREATE TABLE login_sessions (
+    id_hash text PRIMARY KEY,
+    realm text NOT NULL CHECK (realm IN ('customer', 'superadmin')),
+    user_id text NOT NULL,
+    username text NOT NULL,
+    principal jsonb NOT NULL,
+    csrf_token text NOT NULL,
+    created_at timestamptz NOT NULL,
+    expires_at timestamptz NOT NULL
+  );
+  CREATE INDEX login_sessions_user ON login_sessions(realm, user_id);
+  ALTER TABLE users
+    ADD COLUMN failed_logins int NOT NULL DEFAULT 0,
+    ADD COLUMN locked_until timestamptz,
+    ADD COLUMN totp_secret text,
+    ADD COLUMN totp_enabled_at timestamptz,
+    ADD COLUMN totp_last_step bigint,
+    ADD COLUMN recovery_codes jsonb
+  `,
 ];
 
 export async function migrate(db: Db): Promise<number> {

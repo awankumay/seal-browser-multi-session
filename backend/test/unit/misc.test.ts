@@ -59,10 +59,36 @@ describe('admin sessions', () => {
     const destroyed: string[] = [];
     store.onDestroy((id) => destroyed.push(id));
     const s = store.create('admin', { tenantId: 'default', userId: 'admin', role: 'owner', operator: true });
-    expect(store.get(s.id)?.username).toBe('admin');
-    now = 1001;
+    expect(store.get(s.token)?.username).toBe('admin');
+    // The id is a hash: it does not work as a cookie value.
     expect(store.get(s.id)).toBeNull();
+    now = 1001;
+    expect(store.get(s.token)).toBeNull();
     expect(destroyed).toEqual([s.id]);
+  });
+
+  it('survive a restart through the persistence layer without storing the cookie value', async () => {
+    const rows = new Map<string, unknown>();
+    const persist = {
+      load: async () => [...rows.entries()].map(([idHash, session]) => ({ idHash, session: session as never })),
+      save: async (k: string, s: unknown) => void rows.set(k, JSON.parse(JSON.stringify(s))),
+      delete: async (k: string) => void rows.delete(k),
+    };
+    let now = 0;
+    const a = new AdminSessionStore(1000, () => now, persist);
+    const s = a.create('dewi@example.com', { tenantId: 't1', userId: 'u1', role: 'owner', operator: false });
+    a.create('eka@example.com', { tenantId: 't2', userId: 'u2', role: 'owner', operator: false });
+    await new Promise((r) => setImmediate(r));
+    expect(JSON.stringify([...rows.entries()])).not.toContain(s.token);
+
+    const b = new AdminSessionStore(1000, () => now, persist);
+    expect(await b.load()).toBe(2);
+    expect(b.get(s.token)).toMatchObject({ username: 'dewi@example.com', csrfToken: s.csrfToken, principal: { tenantId: 't1' } });
+    b.destroyForUser('u1');
+    await new Promise((r) => setImmediate(r));
+    expect(rows.size).toBe(1);
+    now = 2000;
+    expect(await new AdminSessionStore(1000, () => now, persist).load()).toBe(0);
   });
 });
 
