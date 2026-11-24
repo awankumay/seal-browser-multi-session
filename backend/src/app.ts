@@ -10,7 +10,7 @@ import type { AppConfig } from './config.js';
 import type { Logger } from './logger.js';
 import { AdminSessionStore } from './auth/adminSessions.js';
 import { adminSessionFromRaw, originMatches, registerAuth } from './auth/plugin.js';
-import { authorize, ownsResource, type Action } from './authz/policy.js';
+import { authorize, ownsResource, type Action, type Principal } from './authz/policy.js';
 import { BrowserRegistry } from './browser/registry.js';
 import type { BrowserDriver } from './browser/types.js';
 import type { DisplayDriver } from './display/types.js';
@@ -19,6 +19,7 @@ import { authRoutes } from './routes/auth.js';
 import { accountRoutes } from './routes/accounts.js';
 import { adminRoutes } from './routes/admin.js';
 import { AccountError, AccountService } from './accounts/accounts.js';
+import { SecretBox } from './accounts/totp.js';
 import { PasswordHasher } from './accounts/passwordHash.js';
 import { connectPostgres, migrate, type Db } from './db/db.js';
 import { logMailer, smtpMailer, type Mailer } from './mail/mailer.js';
@@ -31,6 +32,7 @@ import { SessionStore } from './sessions/store.js';
 import { CgroupCpu } from './system/cgroupCpu.js';
 import { CapacityManager } from './capacity/capacity.js';
 import { SessionCgroups } from './capacity/sessionCgroups.js';
+import { pgLogins } from './auth/pgLogins.js';
 import { PlanError, PlanService } from './plans/plans.js';
 import { planRoutes } from './routes/plans.js';
 import { ResourceMonitor } from './system/resourceMonitor.js';
@@ -67,7 +69,7 @@ export interface AppDeps {
   mailer?: Mailer;
 }
 
-const ACCOUNT_ERROR_STATUS: Record<AccountError['code'], number> = { INVALID_TOKEN: 400, EMAIL_TAKEN: 409, NOT_FOUND: 404, INVALID: 400 };
+const ACCOUNT_ERROR_STATUS: Record<AccountError['code'], number> = { INVALID_TOKEN: 400, EMAIL_TAKEN: 409, NOT_FOUND: 404, INVALID: 400, CONFLICT: 409 };
 
 export interface RoutePolicy {
   method: string;
@@ -110,8 +112,10 @@ export async function buildApp(deps: AppDeps): Promise<App> {
     const applied = await migrate(db);
     if (applied) logger.info({ applied }, 'database migrations applied');
     const mailer = deps.mailer ?? (config.saas.smtpUrl ? smtpMailer(config.saas.smtpUrl, config.saas.mailFrom) : logMailer(logger));
-    accounts = new AccountService({ db, hasher: new PasswordHasher(config.saas.pepper, config.saas.argon2MemoryKib), mailer, publicUrl: config.saas.publicUrl, logger });
-    superAdmins = new AdminSessionStore<SuperAdminPrincipal>(config.auth.sessionTtlMs);
+    accounts = new AccountService({ db, hasher: new PasswordHasher(config.saas.pepper, config.saas.argon2MemoryKib), mailer, publicUrl: config.saas.publicUrl, logger, secrets: new SecretBox(config.saas.pepper) });
+    const persistError = (err: Error) => logger.error({ err: err.message }, 'could not save a login to the database');
+    superAdmins = new AdminSessionStore<SuperAdminPrincipal>(config.auth.sessionTtlMs, Date.now, pgLogins<SuperAdminPrincipal>(db, 'superadmin'), persistError);
+    await superAdmins.load();
   }
   const capacity = new CapacityManager(config.capacity);
   const plans =
@@ -131,7 +135,12 @@ export async function buildApp(deps: AppDeps): Promise<App> {
   const manager = new SessionManager({ config, store, logs, displayDriver: deps.displayDriver, browserDriver: deps.browserDriver, browsers, logger, ...(plans ? { gate: plans } : {}) });
   await manager.init();
   const monitor = new ResourceMonitor(config, manager, logger);
-  const adminSessions = new AdminSessionStore(config.auth.sessionTtlMs);
+  // SaaS: customer logins survive a restart (PostgreSQL); single mode keeps them in memory.
+  const adminSessions = db
+    ? new AdminSessionStore<Principal>(config.auth.sessionTtlMs, Date.now, pgLogins<Principal>(db, 'customer'), (err) => logger.error({ err: err.message }, 'could not save a login to the database'))
+    : new AdminSessionStore<Principal>(config.auth.sessionTtlMs);
+  const restored = await adminSessions.load();
+  if (restored) logger.info({ restored }, 'logins restored');
   const tokens = new ViewerTokenStore(config.viewer.tokenTtlMs);
 
   const app = Fastify({
@@ -232,7 +241,7 @@ export async function buildApp(deps: AppDeps): Promise<App> {
         return login ? { loginId: login.id, tenantId: login.principal.tenantId, userId: login.principal.userId } : null;
       },
       mayView: (holder, sessionId) => {
-        const login = adminSessions.get(holder.loginId);
+        const login = adminSessions.byId(holder.loginId);
         if (!login || login.principal.tenantId !== holder.tenantId || login.principal.userId !== holder.userId) return false;
         return ownsResource(login.principal, manager.tenantOf(sessionId)) && authorize(login.principal, 'session.view');
       },

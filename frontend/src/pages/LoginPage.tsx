@@ -14,6 +14,49 @@ export function LoginPage({ onLoggedIn, mode = 'single' }: { onLoggedIn: (userna
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Set once the password was right and the account has two-step verification. */
+  const [mfaToken, setMfaToken] = useState<string | null>(null);
+  const [code, setCode] = useState('');
+
+  const explain = (ae: ApiRequestError) =>
+    ae.code === 'ACCOUNT_LOCKED'
+      ? 'Terlalu banyak percobaan yang salah. Akun ini dikunci 15 menit.'
+      : ae.status === 429
+        ? 'Terlalu banyak percobaan login. Tunggu beberapa menit lalu coba lagi.'
+        : ae.code === 'MFA_INVALID'
+          ? 'Kode salah. Cek jam di HP Anda, atau pakai salah satu kode cadangan.'
+          : ae.code === 'MFA_EXPIRED'
+            ? 'Langkah verifikasi kedaluwarsa. Masukkan password lagi.'
+            : ae.status === 401
+              ? saas
+                ? 'E-mail atau password salah.'
+                : 'Username atau password salah.'
+              : ae.code === 'EMAIL_NOT_VERIFIED'
+                ? 'E-mail belum diverifikasi. Buka link di e-mail pendaftaran Anda.'
+                : ae.code === 'ACCOUNT_SUSPENDED'
+                  ? 'Akun ini ditangguhkan. Hubungi administrator.'
+                  : ae.message;
+
+  const submitCode = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!mfaToken) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const s = await api.loginMfa(mfaToken, code);
+      setPassword('');
+      onLoggedIn(s.username ?? username);
+    } catch (err) {
+      const ae = err as ApiRequestError;
+      if (ae.code === 'MFA_EXPIRED' || ae.code === 'ACCOUNT_LOCKED') {
+        setMfaToken(null);
+        setCode('');
+      }
+      setError(explain(ae));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -21,23 +64,15 @@ export function LoginPage({ onLoggedIn, mode = 'single' }: { onLoggedIn: (userna
     setError(null);
     try {
       const s = await api.login(username, password);
+      if (s.mfaRequired && s.mfaToken) {
+        setMfaToken(s.mfaToken);
+        setCode('');
+        return;
+      }
       setPassword('');
       onLoggedIn(s.username ?? username);
     } catch (err) {
-      const ae = err as ApiRequestError;
-      setError(
-        ae.status === 429
-          ? 'Terlalu banyak percobaan login. Tunggu beberapa menit lalu coba lagi.'
-          : ae.status === 401
-            ? saas
-              ? 'E-mail atau password salah.'
-              : 'Username atau password salah.'
-            : ae.code === 'EMAIL_NOT_VERIFIED'
-              ? 'E-mail belum diverifikasi. Buka link di e-mail pendaftaran Anda.'
-              : ae.code === 'ACCOUNT_SUSPENDED'
-                ? 'Akun ini ditangguhkan. Hubungi administrator.'
-                : ae.message,
-      );
+      setError(explain(err as ApiRequestError));
     } finally {
       setBusy(false);
     }
@@ -53,6 +88,44 @@ export function LoginPage({ onLoggedIn, mode = 'single' }: { onLoggedIn: (userna
             <p className="m-0 mt-1 text-muted-foreground">{saas ? 'Sesi browser Anda hanya bisa dilihat oleh akun Anda.' : 'Khusus administrator server ini.'}</p>
           </div>
         </div>
+        {mfaToken ? (
+          <form className="flex flex-col gap-3.5" onSubmit={(e) => void submitCode(e)}>
+            {error && (
+              <Alert variant="destructive">
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            )}
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="login-code">Kode verifikasi (6 digit dari aplikasi authenticator)</Label>
+              <Input
+                id="login-code"
+                name="code"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                placeholder="123456"
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                required
+                autoFocus
+                className="font-mono tracking-widest"
+              />
+              <p className="m-0 text-xs text-muted-foreground">Kehilangan HP? Masukkan salah satu kode cadangan (contoh: abcde-fghij).</p>
+            </div>
+            <Button type="submit" disabled={busy || code.trim().length < 6}>
+              {busy ? 'Memeriksa…' : 'Verifikasi'}
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => {
+                setMfaToken(null);
+                setError(null);
+              }}
+            >
+              Kembali
+            </Button>
+          </form>
+        ) : (
         <form className="flex flex-col gap-3.5" onSubmit={(e) => void submit(e)}>
           {error && (
             <Alert variant="destructive">
@@ -71,6 +144,7 @@ export function LoginPage({ onLoggedIn, mode = 'single' }: { onLoggedIn: (userna
             {busy ? 'Masuk…' : 'Masuk'}
           </Button>
         </form>
+        )}
         {saas && (
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-[13px]">
             <Link to="/register" className="text-primary">

@@ -165,6 +165,22 @@ function AdminConsole({ username, onLoggedOut }: { username: string; onLoggedOut
     }
   };
 
+  const resetMfa = async (u: AdminUser) => {
+    const ok = await confirm({
+      title: `Matikan verifikasi 2 langkah ${u.email}?`,
+      message: 'Lakukan hanya bila pengguna kehilangan HP dan kode cadangannya, setelah identitasnya dipastikan. Pengguna diberi tahu lewat e-mail.',
+      confirmLabel: 'Matikan',
+    });
+    if (!ok) return;
+    try {
+      await adminApi.resetMfa(u.id);
+      toast('success', 'Verifikasi 2 langkah dimatikan. Pengguna sudah diberi tahu.');
+      load();
+    } catch (err) {
+      toast('error', (err as Error).message);
+    }
+  };
+
   return (
     <div className="flex min-h-screen flex-col">
       <header className="sticky top-0 z-40 flex items-center gap-3 border-b bg-background/95 px-4 py-2.5 backdrop-blur sm:px-6">
@@ -233,6 +249,8 @@ function AdminConsole({ username, onLoggedOut }: { username: string; onLoggedOut
                         <TableCell>
                           <Badge className={STATUS[u.status].cls}>{STATUS[u.status].label}</Badge>
                           {!u.emailVerified && u.status !== 'pending' && <div className="text-xs text-muted-foreground">E-mail belum diverifikasi</div>}
+                          {u.mfaEnabled && <div className="text-xs text-emerald-600 dark:text-emerald-400">2 langkah aktif</div>}
+                          {u.lockedUntil && <div className="text-xs text-red-600 dark:text-red-400">Login dikunci sampai {fmt(u.lockedUntil)}</div>}
                         </TableCell>
                         <TableCell className="whitespace-nowrap text-[13px]">{fmt(u.lastLoginAt)}</TableCell>
                         <TableCell>
@@ -240,6 +258,11 @@ function AdminConsole({ username, onLoggedOut }: { username: string; onLoggedOut
                             <Button size="sm" variant="outline" disabled={u.status !== 'active'} onClick={() => void sendReset(u)}>
                               Kirim link reset
                             </Button>
+                            {u.mfaEnabled && (
+                              <Button size="sm" variant="outline" onClick={() => void resetMfa(u)}>
+                                Matikan 2 langkah
+                              </Button>
+                            )}
                             <Button size="sm" variant={u.status === 'suspended' ? 'outline' : 'danger'} disabled={u.status === 'pending'} onClick={() => void toggleSuspend(u)}>
                               {u.status === 'suspended' ? 'Aktifkan' : 'Tangguhkan'}
                             </Button>

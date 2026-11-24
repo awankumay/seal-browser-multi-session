@@ -1,4 +1,6 @@
 import type {
+  MfaSetup,
+  MfaStatus,
   AdminAuditEntry,
   AdminAuthStatus,
   AdminGrantSlotRequest,
@@ -68,7 +70,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   const data = text ? (JSON.parse(text) as unknown) : undefined;
   if (!res.ok) {
     const err = (data ?? {}) as Partial<ApiError>;
-    if (res.status === 401 && !adminRealm && path !== '/api/auth/login') {
+    if (res.status === 401 && !adminRealm && !path.startsWith('/api/auth/login')) {
       csrfToken = null;
       onUnauthenticated?.();
     }
@@ -88,6 +90,16 @@ export const api = {
     csrfToken = s.csrfToken ?? null;
     return s;
   },
+  /** Second login step (SaaS, two-step verification on). */
+  async loginMfa(mfaToken: string, code: string): Promise<AuthStatus> {
+    const s = await request<AuthStatus>('POST', '/api/auth/login/mfa', { mfaToken, code });
+    csrfToken = s.csrfToken ?? null;
+    return s;
+  },
+  mfaStatus: () => request<MfaStatus>('GET', '/api/account/mfa'),
+  mfaSetup: () => request<MfaSetup>('POST', '/api/account/mfa/setup'),
+  mfaEnable: (code: string) => request<{ recoveryCodes: string[] }>('POST', '/api/account/mfa/enable', { code }),
+  mfaDisable: (code: string) => request<{ ok: true }>('POST', '/api/account/mfa/disable', { code }),
   async logout(): Promise<void> {
     await request('POST', '/api/auth/logout');
     csrfToken = null;
@@ -144,6 +156,7 @@ export const adminApi = {
   invite: (req: AdminInviteRequest) => request<AdminUser>('POST', '/api/admin/users/invite', req),
   updateUser: (id: string, req: AdminUpdateUserRequest) => request<AdminUser>('PATCH', `/api/admin/users/${encodeURIComponent(id)}`, req),
   sendReset: (id: string) => request<{ ok: true }>('POST', `/api/admin/users/${encodeURIComponent(id)}/password-reset`),
+  resetMfa: (id: string) => request<{ ok: true }>('POST', `/api/admin/users/${encodeURIComponent(id)}/mfa-reset`),
   logs: (limit = 100) => request<{ entries: AdminAuditEntry[] }>('GET', `/api/admin/logs?limit=${limit}`),
   plans: () => request<{ plans: Plan[] }>('GET', '/api/admin/plans'),
   tenantSlots: (tenantId: string) => request<{ slots: AdminSlot[] }>('GET', `/api/admin/tenants/${encodeURIComponent(tenantId)}/slots`),

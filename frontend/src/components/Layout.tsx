@@ -54,6 +54,11 @@ export function Layout({
               Paket
             </Link>
           )}
+          {showPlans && (
+            <Link to="/account" active={path === '/account'} className={navLink}>
+              Keamanan
+            </Link>
+          )}
           {showSystem && (
             <Link to="/system" active={onSystem} className={navLink}>
               Sistem

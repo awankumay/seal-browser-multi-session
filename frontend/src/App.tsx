@@ -11,6 +11,7 @@ import { SystemPage } from './pages/SystemPage';
 import { AcceptInvitePage, ForgotPasswordPage, RegisterPage, ResetPasswordPage, VerifyEmailPage } from './pages/AccountPages';
 import { AdminApp } from './pages/AdminPage';
 import { PlansPage } from './pages/PlansPage';
+import { AccountSecurityPage } from './pages/AccountSecurityPage';
 import { DeployModeContext } from './deployMode';
 import type { DeployMode } from '@seal-msb/shared';
 
@@ -87,6 +88,7 @@ export function App() {
   // Settings became the Konfigurasi tab of Sistem; the old address still works.
   else if (mode === 'saas' && (path === '/system' || path === '/settings')) page = <ErrorAlert error="Halaman Sistem hanya untuk operator server." />;
   else if (mode === 'saas' && path === '/plans') page = <PlansPage />;
+  else if (mode === 'saas' && path === '/account') page = <AccountSecurityPage />;
   else if (path === '/settings') page = <SystemPage key="config" initialTab="config" />;
   else if (path === '/system') page = <SystemPage key="status" />;
   else if (path === '/' || path === '/login') page = <DashboardPage />;

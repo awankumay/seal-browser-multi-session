@@ -42,7 +42,7 @@ export function adminRoutes(
       }
       if (req.superAdmin) superAdmins.destroy(req.superAdmin.id);
       const s = superAdmins.create(config.auth.username, { userId: config.auth.username });
-      setSessionCookie(reply, config, s.id, cookie);
+      setSessionCookie(reply, config, s.token, cookie);
       await accounts.audit({ actorType: 'superadmin', actor: s.username, action: 'admin.login', ip: req.ip });
       return { authenticated: true, username: s.username, csrfToken: s.csrfToken };
     },
@@ -86,6 +86,11 @@ export function adminRoutes(
   app.post('/api/admin/users/:userId/password-reset', { config: { policy: 'admin.users.write' } }, async (req, reply) => {
     await accounts.adminSendReset(parseOrThrow(userParams, req.params).userId, actor(req));
     return reply.code(202).send({ ok: true });
+  });
+
+  app.post('/api/admin/users/:userId/mfa-reset', { config: { policy: 'admin.users.write' } }, async (req) => {
+    await accounts.adminResetMfa(parseOrThrow(userParams, req.params).userId, actor(req));
+    return { ok: true };
   });
 
   // Packages: the Super Admin grants, changes and revokes slots. Slots never reveal sessions.

@@ -210,7 +210,7 @@ describe('SaaS: Super Admin', () => {
     const admin = await adminLogin(ctx);
     const users = (await req(ctx, admin, 'GET', '/api/admin/users')).json().users;
     expect(users).toHaveLength(1);
-    expect(Object.keys(users[0]).sort()).toEqual(['createdAt', 'displayName', 'email', 'emailVerified', 'id', 'lastLoginAt', 'role', 'status', 'tenantId', 'tenantName']);
+    expect(Object.keys(users[0]).sort()).toEqual(['createdAt', 'displayName', 'email', 'emailVerified', 'id', 'lastLoginAt', 'lockedUntil', 'mfaEnabled', 'role', 'status', 'tenantId', 'tenantName']);
     const tenants = (await req(ctx, admin, 'GET', '/api/admin/tenants')).json().tenants;
     expect(tenants[0]).toMatchObject({ name: 'Guild Ana', memberCount: 1, sessionCount: 1 });
     const everything = JSON.stringify(users) + JSON.stringify(tenants) + (await req(ctx, admin, 'GET', '/api/admin/logs')).body;
