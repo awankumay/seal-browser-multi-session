@@ -138,7 +138,7 @@ describe('SaaS: registration and login', () => {
     const first = await req(ctx, NOBODY, 'POST', '/api/auth/register', body);
     const second = await req(ctx, NOBODY, 'POST', '/api/auth/register', { ...body, password: 'another password 22' });
     expect([first.statusCode, first.body]).toEqual([second.statusCode, second.body]);
-    expect(ctx.mail.sent.at(-1)!.subject).toBe('Akun Seal MSB sudah ada');
+    expect(ctx.mail.sent.at(-1)!.subject).toBe('Akun Guildbox sudah ada');
     expect((await ctx.db.query<{ n: number }>('SELECT count(*)::int AS n FROM users'))[0]!.n).toBe(1);
   });
 
@@ -277,7 +277,7 @@ describe('SaaS: Super Admin', () => {
     expect(ctx.instance.manager.get(sid('ana1')).state).toBe('STOPPED');
     const again = await req(ctx, NOBODY, 'POST', '/api/auth/login', { username: 'ana@example.com', password: PW });
     expect(again.json().error).toBe('ACCOUNT_SUSPENDED');
-    expect(ctx.mail.sent.at(-1)!.subject).toBe('Akun Seal MSB ditangguhkan');
+    expect(ctx.mail.sent.at(-1)!.subject).toBe('Akun Guildbox ditangguhkan');
     expect((await req(ctx, admin, 'PATCH', `/api/admin/users/${id}`, { status: 'active' })).json().status).toBe('active');
     await login(ctx, 'ana@example.com', PW);
   });
@@ -523,5 +523,92 @@ describe('SaaS: packages (slots) and capacity', () => {
     expect((await req(ctx, admin, 'GET', '/api/slots')).statusCode).toBe(401);
     // Trial is given once per tenant, not again on a second verification.
     expect((await ctx.db.query<{ n: number }>("SELECT count(*)::int AS n FROM slots WHERE trial")) [0]!.n).toBe(1);
+  });
+});
+
+describe('SaaS: own account pages (Profil, Keamanan)', () => {
+  const UA_WIN = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36';
+  const UA_IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+
+  async function loginWithAgent(ctx: Ctx, email: string, password: string, ua: string): Promise<Who> {
+    const r = await ctx.instance.app.inject({ method: 'POST', url: '/api/auth/login', headers: { 'content-type': 'application/json', 'user-agent': ua }, payload: JSON.stringify({ username: email, password }) });
+    expect(r.statusCode, r.body).toBe(200);
+    return { cookie: cookieFrom(r, 'msb_sid'), csrf: r.json().csrfToken };
+  }
+
+  it('shows and edits the profile; only the owner renames the guild', async () => {
+    const ctx = await setup();
+    const owner = await registerAndVerify(ctx, 'dewi@example.com', 'Guild Dewi');
+    const p = (await req(ctx, owner, 'GET', '/api/account/profile')).json();
+    expect(p).toMatchObject({ email: 'dewi@example.com', displayName: 'Guild Dewi', tenantName: 'Guild Dewi', role: 'owner', passwordChangedAt: null, memberCount: 1 });
+
+    const upd = await req(ctx, owner, 'PATCH', '/api/account/profile', { displayName: 'Dewi Lestari' });
+    expect(upd.statusCode).toBe(200);
+    expect(upd.json().displayName).toBe('Dewi Lestari');
+    expect((await req(ctx, owner, 'PATCH', '/api/account/profile', { displayName: '' })).statusCode).toBe(400);
+    expect((await req(ctx, owner, 'PATCH', '/api/account/profile', { displayName: 'x', email: 'evil@example.com' })).statusCode).toBe(400);
+
+    expect((await req(ctx, owner, 'PATCH', '/api/tenant', { name: 'Guild Lestari' })).statusCode).toBe(200);
+    const me = (await req(ctx, owner, 'GET', '/api/auth/me')).json();
+    expect(me).toMatchObject({ displayName: 'Dewi Lestari', tenantName: 'Guild Lestari', role: 'owner' });
+
+    // A player of the same guild cannot rename it.
+    expect((await req(ctx, owner, 'POST', '/api/members/invite', { email: 'budi@example.com', role: 'player' })).statusCode).toBe(201);
+    expect((await req(ctx, NOBODY, 'POST', '/api/auth/accept-invite', { token: tokenOf(ctx.mail.lastLink('budi@example.com')), password: PW, displayName: 'Budi' })).statusCode).toBe(200);
+    const budi = await login(ctx, 'budi@example.com', PW);
+    expect((await req(ctx, budi, 'PATCH', '/api/tenant', { name: 'Guild Budi' })).statusCode).toBe(403);
+    expect((await req(ctx, budi, 'GET', '/api/account/profile')).json()).toMatchObject({ tenantName: 'Guild Lestari', role: 'player', memberCount: 2 });
+  });
+
+  it('changes the password: checks the current one, refuses reuse, signs other devices out, mails a notice', async () => {
+    const ctx = await setup();
+    const a = await registerAndVerify(ctx, 'ana@example.com', 'Guild Ana');
+    const other = await login(ctx, 'ana@example.com', PW);
+    const NEW = 'another long password 22';
+
+    expect((await req(ctx, a, 'POST', '/api/account/password', { currentPassword: 'wrong password!!', newPassword: NEW })).statusCode).toBe(400);
+    expect((await req(ctx, a, 'POST', '/api/account/password', { currentPassword: PW, newPassword: PW })).statusCode).toBe(400);
+    expect((await req(ctx, a, 'POST', '/api/account/password', { currentPassword: PW, newPassword: 'short' })).statusCode).toBe(400);
+    const ok = await req(ctx, a, 'POST', '/api/account/password', { currentPassword: PW, newPassword: NEW });
+    expect(ok.statusCode, ok.body).toBe(200);
+
+    expect((await req(ctx, a, 'GET', '/api/account/profile')).json().passwordChangedAt).not.toBeNull();
+    expect((await req(ctx, other, 'GET', '/api/account/profile')).statusCode).toBe(401);
+    expect(ctx.mail.sent.at(-1)!.subject).toBe('Password Guildbox diubah');
+    expect((await req(ctx, NOBODY, 'POST', '/api/auth/login', { username: 'ana@example.com', password: PW })).statusCode).toBe(401);
+    await login(ctx, 'ana@example.com', NEW);
+
+    const acts = (await req(ctx, a, 'GET', '/api/account/activity')).json().activity as Array<{ action: string; result: string }>;
+    expect(acts[0]).toMatchObject({ action: 'auth.login', result: 'ok' });
+    expect(acts.some((x) => x.action === 'auth.password_change' && x.result === 'ok')).toBe(true);
+    expect(acts.some((x) => x.action === 'auth.password_change' && x.result === 'failed')).toBe(true);
+    expect(JSON.stringify(acts)).not.toMatch(/ip|127\.0\.0\.1/);
+  });
+
+  it('lists the devices logged in and signs one or all others out, never another user', async () => {
+    const ctx = await setup();
+    await registerAndVerify(ctx, 'dewi@example.com', 'Guild Dewi');
+    const phone = await loginWithAgent(ctx, 'dewi@example.com', PW, UA_IPHONE);
+    const pc = await loginWithAgent(ctx, 'dewi@example.com', PW, UA_WIN);
+    const budi = await registerAndVerify(ctx, 'budi@example.com', 'Guild Budi');
+
+    const list = (await req(ctx, phone, 'GET', '/api/account/logins')).json().logins as Array<{ id: string; label: string; method: string; current: boolean }>;
+    expect(list).toHaveLength(3);
+    expect(list.find((l) => l.current)).toMatchObject({ label: 'Safari di iPhone', method: 'password' });
+    const win = list.find((l) => l.label === 'Chrome di Windows')!;
+    expect(win.id).toMatch(/^[0-9a-f]{16}$/);
+
+    // Not the current login, not another user's login.
+    expect((await req(ctx, phone, 'DELETE', `/api/account/logins/${list.find((l) => l.current)!.id}`)).statusCode).toBe(400);
+    expect((await req(ctx, budi, 'DELETE', `/api/account/logins/${win.id}`)).statusCode).toBe(404);
+    expect((await req(ctx, pc, 'GET', '/api/account/profile')).statusCode).toBe(200);
+
+    expect((await req(ctx, phone, 'DELETE', `/api/account/logins/${win.id}`)).statusCode).toBe(200);
+    expect((await req(ctx, pc, 'GET', '/api/account/profile')).statusCode).toBe(401);
+    expect((await req(ctx, phone, 'GET', '/api/account/logins')).json().logins).toHaveLength(2);
+
+    expect((await req(ctx, phone, 'POST', '/api/account/logins/revoke-others')).statusCode).toBe(200);
+    expect((await req(ctx, phone, 'GET', '/api/account/logins')).json().logins).toHaveLength(1);
+    expect((await req(ctx, budi, 'GET', '/api/account/profile')).statusCode).toBe(200);
   });
 });

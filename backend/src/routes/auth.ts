@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { loginMfaSchema, loginSchema, mfaCodeSchema, passkeyRegisterSchema, passkeyVerifySchema, stepUpSchema, type AuthConfig, type AuthStatus, type MfaSetup, type MfaStatus, type StepUpInfo } from '@seal-msb/shared';
+import { loginMfaSchema, loginSchema, mfaCodeSchema, passkeyRegisterSchema, passkeyRenameSchema, passkeyVerifySchema, stepUpSchema, type AuthConfig, type AuthStatus, type MfaSetup, type MfaStatus, type StepUpInfo } from '@seal-msb/shared';
 import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
 import { z } from 'zod';
 import type { PasskeyService } from '../accounts/passkeys.js';
@@ -11,11 +11,13 @@ import { clearSessionCookie, setSessionCookie } from '../auth/plugin.js';
 import { safeEqual, verifyPassword } from '../auth/password.js';
 import { DEFAULT_TENANT } from '../authz/policy.js';
 import { MfaChallenges } from '../auth/mfaChallenges.js';
+import { deviceLabel } from '../auth/device.js';
 
 const passkeyParams = z.object({ credentialId: z.string().regex(/^[A-Za-z0-9_-]{1,1024}$/) }).strict();
 
 export function authRoutes(app: FastifyInstance, config: AppConfig, store: AdminSessionStore, accounts: AccountService | null, passkeys: PasskeyService | null = null): void {
   const challenges = new MfaChallenges();
+  const device = (req: { headers: { 'user-agent'?: string } }, method: 'password' | 'code' | 'passkey') => ({ label: deviceLabel(req.headers['user-agent']), method });
   const loginLimit = { max: config.auth.loginRateLimitMax, timeWindow: config.auth.loginRateLimitWindowMs };
   app.get('/api/auth/config', { config: { policy: 'public' } }, async (): Promise<AuthConfig> => ({ mode: config.mode, ...(config.mode === 'saas' ? { registration: config.saas.registration } : {}) }));
 
@@ -43,7 +45,7 @@ export function authRoutes(app: FastifyInstance, config: AppConfig, store: Admin
           return res;
         }
         if (req.adminSession) store.destroy(req.adminSession.id);
-        const session = store.create(r.email, r.principal);
+        const session = store.create(r.email, r.principal, device(req, 'password'));
         setSessionCookie(reply, config, session.token);
         const res: AuthStatus = { authenticated: true, username: session.username, csrfToken: session.csrfToken, role: r.principal.role };
         return res;
@@ -57,7 +59,7 @@ export function authRoutes(app: FastifyInstance, config: AppConfig, store: Admin
       }
       if (req.adminSession) store.destroy(req.adminSession.id);
       // Single-admin mode: the one admin owns the default tenant and operates the host.
-      const session = store.create(config.auth.username, { tenantId: DEFAULT_TENANT, userId: config.auth.username, role: 'owner', operator: true });
+      const session = store.create(config.auth.username, { tenantId: DEFAULT_TENANT, userId: config.auth.username, role: 'owner', operator: true }, device(req, 'password'));
       setSessionCookie(reply, config, session.token);
       req.log.info({ ip: req.ip }, 'admin login');
       const res: AuthStatus = { authenticated: true, username: session.username, csrfToken: session.csrfToken };
@@ -79,7 +81,7 @@ export function authRoutes(app: FastifyInstance, config: AppConfig, store: Admin
       challenges.done(body.mfaToken);
       await accounts.finishLogin(c.principal.userId, c.principal.tenantId, req.ip);
       if (req.adminSession) store.destroy(req.adminSession.id);
-      const session = store.create(c.email, c.principal);
+      const session = store.create(c.email, c.principal, device(req, 'code'));
       setSessionCookie(reply, config, session.token);
       const res: AuthStatus = { authenticated: true, username: session.username, csrfToken: session.csrfToken, role: c.principal.role };
       return res;
@@ -102,9 +104,9 @@ export function authRoutes(app: FastifyInstance, config: AppConfig, store: Admin
   }
 
   if (accounts && passkeys) {
-    const loggedIn = (reply: Parameters<typeof setSessionCookie>[0], req: { adminSession: { id: string } | null }, email: string, principal: Parameters<typeof store.create>[1]): AuthStatus => {
+    const loggedIn = (reply: Parameters<typeof setSessionCookie>[0], req: { adminSession: { id: string } | null; headers: { 'user-agent'?: string } }, email: string, principal: Parameters<typeof store.create>[1]): AuthStatus => {
       if (req.adminSession) store.destroy(req.adminSession.id);
-      const session = store.create(email, principal);
+      const session = store.create(email, principal, device(req, 'passkey'));
       setSessionCookie(reply, config, session.token);
       return { authenticated: true, username: session.username, csrfToken: session.csrfToken, role: principal.role };
     };
@@ -127,6 +129,10 @@ export function authRoutes(app: FastifyInstance, config: AppConfig, store: Admin
     app.post('/api/account/passkeys', { config: { policy: 'self', stepUp: true } }, async (req, reply) => {
       const body = parseOrThrow(passkeyRegisterSchema, req.body ?? {});
       return reply.code(201).send(await passkeys.register(req.adminSession!.principal.userId, body.flowId, body.response as unknown as RegistrationResponseJSON, body.name ?? '', req.ip));
+    });
+    app.patch('/api/account/passkeys/:credentialId', { config: { policy: 'self' } }, async (req) => {
+      await passkeys.rename(req.adminSession!.principal.userId, parseOrThrow(passkeyParams, req.params).credentialId, parseOrThrow(passkeyRenameSchema, req.body ?? {}).name);
+      return { ok: true };
     });
     app.delete('/api/account/passkeys/:credentialId', { config: { policy: 'self', stepUp: true } }, async (req) => {
       await passkeys.remove(req.adminSession!.principal.userId, parseOrThrow(passkeyParams, req.params).credentialId, req.ip);
@@ -177,6 +183,8 @@ export function authRoutes(app: FastifyInstance, config: AppConfig, store: Admin
   app.get('/api/auth/me', { config: { policy: 'public' } }, async (req): Promise<AuthStatus> => {
     if (!req.adminSession) return { authenticated: false };
     const s = req.adminSession;
-    return { authenticated: true, username: s.username, csrfToken: s.csrfToken, ...(config.mode === 'saas' ? { role: s.principal.role } : {}) };
+    if (config.mode !== 'saas' || !accounts) return { authenticated: true, username: s.username, csrfToken: s.csrfToken };
+    const p = await accounts.profile(s.principal.userId).catch(() => null);
+    return { authenticated: true, username: s.username, csrfToken: s.csrfToken, role: s.principal.role, ...(p ? { displayName: p.displayName, tenantName: p.tenantName } : {}) };
   });
 }

@@ -92,7 +92,7 @@ export class PasskeyService {
     const existing = await this.rows(userId);
     if (existing.length >= 10) throw new AccountError('CONFLICT', 'Maksimal 10 passkey per akun. Hapus yang tidak dipakai.');
     const options = await generateRegistrationOptions({
-      rpName: 'Seal MSB',
+      rpName: 'Guildbox',
       rpID: this.rpId,
       userName: email,
       userID: Buffer.from(userId.replace(/-/g, ''), 'hex'),
@@ -121,6 +121,11 @@ export class PasskeyService {
     const gone = await this.deps.db.query('DELETE FROM webauthn_credentials WHERE id = $1 AND user_id = $2 RETURNING id', [credentialId, userId]);
     if (!gone.length) throw new AccountError('NOT_FOUND', 'Passkey tidak ditemukan');
     await this.deps.accounts.audit({ actorType: 'user', actor: userId, action: 'passkey.remove', target: `user:${userId}`, ip });
+  }
+
+  async rename(userId: string, credentialId: string, name: string): Promise<void> {
+    const r = await this.deps.db.query('UPDATE webauthn_credentials SET name = $3 WHERE id = $1 AND user_id = $2 RETURNING id', [credentialId, userId, name]);
+    if (!r.length) throw new AccountError('NOT_FOUND', 'Passkey tidak ditemukan');
   }
 
   /** Options for a sign-in; with a user (step-up) only that user's passkeys are offered. */

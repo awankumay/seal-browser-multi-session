@@ -182,6 +182,12 @@ const MIGRATIONS: string[] = [
   ALTER TABLE audit_log FORCE ROW LEVEL SECURITY;
   CREATE POLICY tenant_isolation ON audit_log USING (${tenantMatches('tenant_id')}) WITH CHECK (tenant_id IS NULL OR ${tenantMatches('tenant_id')})
   `,
+  // 7: account pages. When the password last changed, and a coarse label of each login's
+  // browser and OS (no IP, no full user agent) for the owner's device list.
+  `
+  ALTER TABLE users ADD COLUMN password_changed_at timestamptz;
+  ALTER TABLE login_sessions ADD COLUMN device jsonb
+  `,
 ];
 
 /** The RLS condition: no tenant set (system context), or the row belongs to the tenant set. */

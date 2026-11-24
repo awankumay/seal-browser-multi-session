@@ -113,7 +113,7 @@ const envSchema = z.object({
   PUBLIC_URL: optionalString,
   /** smtp(s)://user:pass@host:port; without it, links are written to the server log (development only). */
   SMTP_URL: optionalString,
-  MAIL_FROM: z.string().default('Seal MSB <no-reply@localhost>'),
+  MAIL_FROM: z.string().default('Guildbox <no-reply@localhost>'),
   /** Secret mixed into every customer password hash (HMAC before argon2id); keep it outside the database. */
   PASSWORD_PEPPER: optionalString,
   ARGON2_MEMORY_KIB: int(65536, 1024, 1048576),
