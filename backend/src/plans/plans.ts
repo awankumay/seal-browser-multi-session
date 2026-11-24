@@ -107,7 +107,7 @@ export class PlanService implements StartGate {
   }
 
   /** Refuse to sell a slot the node could not run (SLOT_OVERSELL sets how strict). */
-  private async assertSellable(plan: Plan, excludeSlotId?: string): Promise<void> {
+  async assertSellable(plan: Plan, excludeSlotId?: string): Promise<void> {
     if (this.deps.capacity.sellable(plan, this.deps.plans, await this.soldCounts(excludeSlotId)) < 1) {
       throw new PlanError('CONFLICT', `Kuota node untuk paket ${plan.name} sudah habis. Cabut slot lain, atau tambah kapasitas server.`);
     }
@@ -127,20 +127,31 @@ export class PlanService implements StartGate {
     if (!trial) await this.assertSellable(plan);
     const tenant = await this.deps.db.query('SELECT 1 FROM tenants WHERE id = $1', [tenantId]);
     if (!tenant.length) throw new PlanError('NOT_FOUND', 'Tenant tidak ditemukan');
-    const id = randomUUID();
-    const row = await this.deps.db.tx(async (q) => {
-      await q.query('INSERT INTO slots (id, tenant_id, plan_id, trial, expires_at, created_by) VALUES ($1, $2, $3, $4, $5, $6)', [
-        id,
-        tenantId,
-        planId,
-        trial,
-        new Date(Date.now() + durationMs).toISOString(),
-        by.actor,
-      ]);
-      await this.deps.accounts.audit({ tenantId, actorType: by.actorType, actor: by.actor, action: trial ? 'slot.trial' : 'slot.grant', target: `slot:${id}`, ip: by.ip ?? null }, q);
-      return (await this.row(id, q))!;
+    const id = await this.deps.db.tx(async (q) => {
+      const slotId = await this.insertSlot(q, tenantId, planId, durationMs, trial, by.actor);
+      await this.deps.accounts.audit({ tenantId, actorType: by.actorType, actor: by.actor, action: trial ? 'slot.trial' : 'slot.grant', target: `slot:${slotId}`, ip: by.ip ?? null }, q);
+      return slotId;
     });
-    return this.toAdminSlot(row);
+    return this.toAdminSlot((await this.row(id))!);
+  }
+
+  /** Inserts a slot inside the caller's transaction and returns its id. */
+  async insertSlot(q: Queryable, tenantId: string, planId: string, durationMs: number, trial: boolean, createdBy: string): Promise<string> {
+    const id = randomUUID();
+    await q.query('INSERT INTO slots (id, tenant_id, plan_id, trial, expires_at, created_by) VALUES ($1, $2, $3, $4, $5, $6)', [
+      id,
+      tenantId,
+      planId,
+      trial,
+      new Date(Date.now() + durationMs).toISOString(),
+      createdBy,
+    ]);
+    return id;
+  }
+
+  async slotForTenant(slotId: string): Promise<PlanSlot | null> {
+    const r = await this.row(slotId);
+    return r ? this.toSlot(r) : null;
   }
 
   /** Trial slot, once per tenant (only when the tenant never had a slot). */

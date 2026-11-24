@@ -14,12 +14,14 @@ export function Layout({
   onLoggedOut,
   showSystem = true,
   showPlans = false,
+  showMembers = false,
 }: {
   children: ReactNode;
   username: string;
   onLoggedOut: () => void;
   showSystem?: boolean;
   showPlans?: boolean;
+  showMembers?: boolean;
 }) {
   const confirm = useConfirm();
   const { navigate, path } = useRouter();
@@ -52,6 +54,11 @@ export function Layout({
           {showPlans && (
             <Link to="/plans" active={path === '/plans'} className={navLink}>
               Paket
+            </Link>
+          )}
+          {showMembers && (
+            <Link to="/members" active={path === '/members'} className={navLink}>
+              Anggota
             </Link>
           )}
           {showPlans && (

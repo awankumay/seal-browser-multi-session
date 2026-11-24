@@ -15,6 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { AuthShell, Field } from './AccountPages';
+import { VouchersTab } from './AdminVouchers';
 
 /**
  * Super Admin console (SaaS mode). It can invite and update users, send a password-reset
@@ -165,6 +166,15 @@ function AdminConsole({ username, onLoggedOut }: { username: string; onLoggedOut
     }
   };
 
+  const resendInvite = async (u: AdminUser) => {
+    try {
+      await adminApi.resendInvite(u.id);
+      toast('success', `Undangan baru dikirim ke ${u.email}. Link lama tidak berlaku lagi.`);
+    } catch (err) {
+      toast('error', (err as Error).message);
+    }
+  };
+
   const resetMfa = async (u: AdminUser) => {
     const ok = await confirm({
       title: `Matikan verifikasi 2 langkah ${u.email}?`,
@@ -204,6 +214,7 @@ function AdminConsole({ username, onLoggedOut }: { username: string; onLoggedOut
             <TabsList>
               <TabsTrigger value="users">Pengguna</TabsTrigger>
               <TabsTrigger value="tenants">Tenant</TabsTrigger>
+              <TabsTrigger value="vouchers">Voucher</TabsTrigger>
               <TabsTrigger value="capacity">Kapasitas</TabsTrigger>
               <TabsTrigger value="logs">Log</TabsTrigger>
             </TabsList>
@@ -255,9 +266,15 @@ function AdminConsole({ username, onLoggedOut }: { username: string; onLoggedOut
                         <TableCell className="whitespace-nowrap text-[13px]">{fmt(u.lastLoginAt)}</TableCell>
                         <TableCell>
                           <div className="flex justify-end gap-2">
-                            <Button size="sm" variant="outline" disabled={u.status !== 'active'} onClick={() => void sendReset(u)}>
-                              Kirim link reset
-                            </Button>
+                            {u.status === 'pending' ? (
+                              <Button size="sm" variant="outline" onClick={() => void resendInvite(u)}>
+                                Kirim ulang undangan
+                              </Button>
+                            ) : (
+                              <Button size="sm" variant="outline" disabled={u.status !== 'active'} onClick={() => void sendReset(u)}>
+                                Kirim link reset
+                              </Button>
+                            )}
                             {u.mfaEnabled && (
                               <Button size="sm" variant="outline" onClick={() => void resetMfa(u)}>
                                 Matikan 2 langkah
@@ -313,6 +330,8 @@ function AdminConsole({ username, onLoggedOut }: { username: string; onLoggedOut
             )}
             <p className="mt-2 text-xs text-muted-foreground">Hanya jumlah sesi yang ditampilkan, tanpa nama, isi, atau status sesi.</p>
           </TabsContent>
+
+          <TabsContent value="vouchers">{tab === 'vouchers' && <VouchersTab onUnauthorized={onLoggedOut} />}</TabsContent>
 
           <TabsContent value="capacity">{!capacity ? <Loading /> : <CapacityView c={capacity} onRefresh={() => openTab('capacity')} />}</TabsContent>
 

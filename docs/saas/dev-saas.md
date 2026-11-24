@@ -28,12 +28,18 @@ Status: branch `feat/saas-dev`. Belum untuk produksi (lihat "Belum ada" di bawah
 
 ## Paket dan kapasitas (High / Medium / Low)
 - Paket = spek per sesi: core CPU, RAM, GPU (`none` / `preferred` / `required`), resolusi, FPS, dan apakah CPU-nya dijamin. Default: Trial, Low, Medium, High (`backend/src/config.ts`, `DEFAULT_PLANS`). Ganti dengan `PLANS_FILE` (array JSON dengan field yang sama).
-- Tenant memegang **slot**. Satu slot = satu sesi, dengan masa berlaku. Trial (`TRIAL_HOURS`, default 24 jam) diberikan sekali setelah verifikasi e-mail. Slot lain diberikan Super Admin di tab Tenant → Kelola paket (tambah, ganti paket, +30 hari, cabut).
+- Tenant memegang **slot**. Satu slot = satu sesi, dengan masa berlaku. Trial (`TRIAL_HOURS`, default 24 jam) diberikan sekali setelah verifikasi e-mail (hanya bila pendaftaran publik dibuka). Slot lain didapat dari voucher atau diberikan Super Admin di tab Tenant → Kelola paket (tambah, ganti paket, +30 hari, cabut).
 - Saat Start, server memesan jatah paket dari anggaran host (`HOST_*` dikurangi cadangan). Gagal → 409 `CAPACITY` dengan pesan "Server/Slot GPU untuk paket X sedang penuh", tanpa info tenant lain. High butuh slot GPU (`GPU_SESSION_SLOTS`), Medium turun ke CPU bila GPU penuh, Low/Trial CPU-nya boleh overcommit (`CPU_OVERCOMMIT`).
 - Spek diterapkan ke sesi: ukuran layar Xvfb, FPS x11vnc (`-wait`/`-defer`), WebGL GPU atau SwiftShader. Batas keras CPU/RAM per sesi hanya bila `SESSION_CGROUP_ROOT` menunjuk cgroup v2 yang didelegasikan (systemd `Delegate=yes`); tanpa itu jatah hanya dihitung saat start.
 - Kuota node: Super Admin tidak bisa menambah (atau mengganti ke) paket yang sudah tidak muat di node. Hitungannya: jumlah jatah semua slot aktif ≤ anggaran node × `SLOT_OVERSELL` (default 1: semua slot terjual bisa berjalan bersamaan). High juga dibatasi jumlah slot GPU. Trial otomatis tetap diberikan, tapi ikut dihitung. Tab Kapasitas menampilkan per paket: slot terjual, sedang berjalan, maks per node, sisa bisa dijual, bisa start sekarang.
 - Slot habis atau dicabut → sesinya dihentikan (cek tiap menit) dan tidak bisa di-start lagi. Profil tetap tersimpan.
 - Super Admin melihat kapasitas (angka saja) di tab Kapasitas, dan slot hanya "Dipakai/Belum dipakai", tanpa nama sesi.
+
+## Pengguna masuk lewat undangan dan voucher (`backend/test/unit/vouchers.test.ts`)
+- Pendaftaran publik tertutup secara default (`REGISTRATION_ENABLED=false`): link "Daftar akun baru" hilang dan `POST /api/auth/register` menjawab 404 `REGISTRATION_CLOSED`. Pengguna masuk lewat undangan Super Admin (tab Pengguna → Undang pengguna, biasanya sebagai owner tenant baru). Undangan yang belum diterima bisa dikirim ulang; link lama langsung tidak berlaku.
+- **Voucher** (tab Voucher di Super Admin): satu kode untuk satu paket dan masa berlaku slot (jam/hari), dengan kuota klaim (mis. 50 pengguna) dan batas tanggal klaim opsional. Kode boleh ditulis sendiri (mis. `TRIAL-50`) atau acak; huruf besar/kecil dan tanda `-` tidak dibedakan. Voucher bisa dinonaktifkan; daftar klaim menunjukkan siapa yang sudah mengklaim.
+- Owner memasukkan kode di halaman **Paket**, lalu dapat satu slot paket itu. Satu voucher hanya bisa diklaim sekali per pengguna **dan** per tenant (anggota lain di tenant yang sama tidak bisa mengklaim kode yang sama lagi). Klaim terakhir diambil secara atomik, jadi kuota tidak pernah terlampaui. Paket berbayar ditolak (`CAPACITY_FULL`) bila node sudah penuh, tanpa memakai kuota voucher; Trial selalu diberikan. Klaim dibatasi 10 percobaan per 15 menit per IP, dan kode yang salah ketik tidak dicatat di log.
+- Owner mengelola **Anggota** sendiri: undang (owner/player/viewer), kirim ulang undangan, ubah peran (anggota langsung logout supaya peran baru berlaku), dan hapus (akun dihapus, sesi browser tetap milik tenant). Player dan viewer tidak bisa mengelola anggota atau mengklaim voucher.
 
 ## Container per sesi (`SESSION_RUNTIME=container`)
 Default `process`: Xvfb dan Chromium jalan sebagai anak proses backend (cocok untuk mode single). Untuk pelanggan SaaS pakai `container`: setiap sesi punya container sendiri (session pod).
@@ -84,6 +90,5 @@ Set `PROFILE_MASTER_KEY` (32 byte, `openssl rand -hex 32`) atau `PROFILE_MASTER_
 - Passkey, step-up MFA untuk aksi sensitif, jeda sebelum reset MFA oleh admin, cek password bocor (HIBP).
 - ID sesi masih global (1.4); RLS PostgreSQL (1.16) belum karena sesi masih di `sessions.json`.
 - Sisa Tahap 2: UID per tenant (pod semua tenant masih memakai UID yang sama), KMS/Vault untuk kunci master, sandbox Chromium di dalam pod (seccomp khusus), node-agent untuk banyak server.
-- Owner belum bisa mengundang anggota tenant sendiri (saat ini lewat Super Admin).
-- Pembayaran (Midtrans/Xendit) untuk membeli slot sendiri: Tahap 4.5. Saat ini slot diberikan Super Admin.
+- Pembayaran (Midtrans/Xendit) untuk membeli slot sendiri: Tahap 4.5. Saat ini slot didapat dari voucher atau diberikan Super Admin.
 - Multi-node (pool node high/medium/low): Tahap 5.1; sekarang semua paket berjalan di satu server.

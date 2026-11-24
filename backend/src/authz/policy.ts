@@ -38,6 +38,10 @@ export const ACTIONS = [
   'automation.read',
   /** The tenant's own package slots and the plan catalog. */
   'plan.read',
+  /** Redeem a voucher code into a new slot for the tenant. */
+  'plan.claim',
+  /** List, invite, change and remove the tenant's own members. */
+  'member.manage',
   'system.read',
   'system.manage',
   /** Super Admin realm (/api/admin/*): a separate login that never reaches customer sessions. */
@@ -62,7 +66,7 @@ export const RESOURCE_ACTIONS: ReadonlySet<Action> = new Set([
 ]);
 
 const ROLE_ACTIONS: Record<Role, ReadonlySet<Action>> = {
-  owner: new Set(['self', 'session.list', 'session.create', 'session.read', 'session.update', 'session.delete', 'session.control', 'session.view', 'session.logs', 'session.automation', 'automation.read', 'plan.read']),
+  owner: new Set(['self', 'session.list', 'session.create', 'session.read', 'session.update', 'session.delete', 'session.control', 'session.view', 'session.logs', 'session.automation', 'automation.read', 'plan.read', 'plan.claim', 'member.manage']),
   player: new Set(['self', 'session.list', 'session.read', 'session.control', 'session.view', 'session.logs', 'automation.read', 'plan.read']),
   viewer: new Set(['self', 'session.list', 'session.read', 'session.view', 'plan.read']),
 };
