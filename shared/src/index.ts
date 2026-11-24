@@ -149,6 +149,41 @@ export const stepUpSchema = z
 
 export const acceptInviteSchema = z.object({ token, password, displayName: z.string().trim().min(1).max(80) }).strict();
 
+// ---------------------------------------------------------------- Own account pages (SaaS)
+
+export interface AccountProfile {
+  email: string;
+  displayName: string;
+  tenantName: string;
+  role: Role;
+  createdAt: string;
+  /** null when the password was set at sign-up and never changed. */
+  passwordChangedAt: string | null;
+  memberCount: number;
+}
+export const updateProfileSchema = z.object({ displayName: z.string().trim().min(1).max(80) }).strict();
+export const tenantRenameSchema = z.object({ name: z.string().trim().min(1).max(80) }).strict();
+export const changePasswordSchema = z.object({ currentPassword: z.string().min(1).max(256), newPassword: password }).strict();
+export const passkeyRenameSchema = z.object({ name: z.string().trim().min(1).max(60) }).strict();
+
+/** One place this account is logged in. Only a coarse browser/OS label is kept, never the IP or full user agent. */
+export interface LoginDevice {
+  /** Short public id of the login (not the cookie). */
+  id: string;
+  label: string;
+  method: 'password' | 'code' | 'passkey' | null;
+  createdAt: string;
+  lastSeenAt: string;
+  current: boolean;
+}
+
+/** A recent security event on the caller's own account. */
+export interface AccountActivity {
+  at: string;
+  action: string;
+  result: 'ok' | 'denied' | 'failed';
+}
+
 export const adminInviteSchema = z
   .object({
     email,
@@ -540,7 +575,8 @@ export interface AuthStatus {
   authenticated: boolean;
   username?: string;
   csrfToken?: string;
-  /** SaaS mode: the caller's tenant and role. */
+  /** SaaS mode: the caller's name, tenant and role. */
+  displayName?: string;
   tenantName?: string;
   role?: Role;
   /** SaaS: the password was right and a second step is needed; send mfaToken with the code to /api/auth/login/mfa. */

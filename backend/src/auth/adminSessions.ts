@@ -13,7 +13,17 @@ export interface AdminSession<P = Principal> {
   lastSeenAt: number;
   /** Last time this login proved its owner (login, password, code or passkey); kept in memory only. */
   verifiedAt: number;
+  /** Coarse browser/OS label and how the login was made; shown on the account's device list. */
+  device?: LoginDeviceInfo;
 }
+
+export interface LoginDeviceInfo {
+  label: string;
+  method: 'password' | 'code' | 'passkey' | null;
+}
+
+/** The id shown to the account owner for one of their logins: a prefix of the hash, never the cookie. */
+export const publicLoginId = (id: string) => id.slice(0, 16);
 
 /** Where logins are kept across restarts (SaaS: PostgreSQL). Keys are hashes of the login id. */
 export interface LoginPersistence<P> {
@@ -61,7 +71,7 @@ export class AdminSessionStore<P extends { userId: string } = Principal> {
   }
 
   /** Start a login. `token` goes into the cookie and is never stored; the session is keyed by its hash. */
-  create(username: string, principal: P): AdminSession<P> & { token: string } {
+  create(username: string, principal: P, device?: LoginDeviceInfo): AdminSession<P> & { token: string } {
     this.prune();
     const t = this.now();
     const token = randomBytes(32).toString('base64url');
@@ -74,6 +84,7 @@ export class AdminSessionStore<P extends { userId: string } = Principal> {
       expiresAt: t + this.ttlMs,
       lastSeenAt: t,
       verifiedAt: t,
+      ...(device ? { device } : {}),
     };
     this.sessions.set(session.id, session);
     void this.persist?.save(session.id, session).catch(this.onPersistError);
@@ -130,6 +141,23 @@ export class AdminSessionStore<P extends { userId: string } = Principal> {
   /** End every login of one user (password reset, suspension). */
   destroyForUser(userId: string): void {
     for (const [key, s] of this.sessions) if (s.principal.userId === userId) this.destroy(key);
+  }
+
+  /** The user's live logins, newest first. */
+  listForUser(userId: string): AdminSession<P>[] {
+    this.prune();
+    return [...this.sessions.values()].filter((s) => s.principal.userId === userId).sort((a, b) => b.createdAt - a.createdAt);
+  }
+
+  /** End one of the user's logins by its public id; false when the user has no such login. */
+  destroyForUserById(userId: string, publicId: string): boolean {
+    for (const [key, s] of this.sessions) {
+      if (s.principal.userId === userId && publicLoginId(key) === publicId) {
+        this.destroy(key);
+        return true;
+      }
+    }
+    return false;
   }
 
   count(): number {

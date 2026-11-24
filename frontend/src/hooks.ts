@@ -104,3 +104,16 @@ export function useAway(ref: RefObject<Element | null>, enabled: boolean, delayM
   }, [gone, delayMs]);
   return gone && away;
 }
+
+/** True while the media query matches (e.g. a wide screen), following resizes. */
+export function useMediaQuery(query: string): boolean {
+  const [match, setMatch] = useState(() => typeof window !== 'undefined' && window.matchMedia(query).matches);
+  useEffect(() => {
+    const m = window.matchMedia(query);
+    const on = () => setMatch(m.matches);
+    on();
+    m.addEventListener('change', on);
+    return () => m.removeEventListener('change', on);
+  }, [query]);
+  return match;
+}

@@ -195,6 +195,12 @@ describe('Passkeys', () => {
     const rudi = await register(ctx, 'rudi@example.com');
     expect((await req(ctx, rudi, 'POST', '/api/account/step-up/passkey/options')).statusCode).toBe(400);
 
+    // Renaming: only one's own passkey.
+    expect((await req(ctx, rudi, 'PATCH', `/api/account/passkeys/${id}`, { name: 'Curian' })).statusCode).toBe(404);
+    expect((await req(ctx, viaKey, 'PATCH', `/api/account/passkeys/${id}`, { name: 'Laptop Dewi' })).statusCode).toBe(200);
+    expect((await req(ctx, viaKey, 'GET', '/api/account/passkeys')).json().passkeys[0].name).toBe('Laptop Dewi');
+    expect((await req(ctx, viaKey, 'GET', '/api/account/logins')).json().logins.find((l: { current: boolean }) => l.current).method).toBe('passkey');
+
     expect((await req(ctx, viaKey, 'DELETE', `/api/account/passkeys/${id}`)).statusCode).toBe(200);
     const o4 = (await req(ctx, NOBODY, 'POST', '/api/auth/passkey/options')).json();
     expect((await req(ctx, NOBODY, 'POST', '/api/auth/passkey/login', { flowId: o4.flowId, response: key.get(o4.options) })).statusCode).toBe(401);

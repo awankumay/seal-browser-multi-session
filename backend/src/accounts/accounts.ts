@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import type { AdminAuditEntry, AdminTenant, AdminUser, Role, TenantMember, UserStatus } from '@seal-msb/shared';
+import type { AccountActivity, AccountProfile, AdminAuditEntry, AdminTenant, AdminUser, Role, TenantMember, UserStatus } from '@seal-msb/shared';
 import { withTenant, type Db, type Queryable } from '../db/db.js';
 import type { Logger } from '../logger.js';
 import type { Mailer } from '../mail/mailer.js';
@@ -7,6 +7,21 @@ import type { Principal } from '../authz/policy.js';
 import type { PasswordHasher } from './passwordHash.js';
 import type { BreachChecker } from './breach.js';
 import { SecretBox, generateRecoveryCodes, generateSecret, hashRecoveryCode, otpauthUri, verifyTotp } from './totp.js';
+
+/** Audit actions shown to a user on their own Keamanan page. */
+const ACTIVITY_ACTIONS = [
+  'auth.login',
+  'auth.locked',
+  'auth.password_change',
+  'auth.password_reset',
+  'mfa.enable',
+  'mfa.disable',
+  'mfa.admin_reset',
+  'mfa.recovery_code_used',
+  'passkey.add',
+  'passkey.remove',
+  'auth.logins_revoked',
+];
 
 /** Failed logins (password or second factor) before an account is locked, and for how long. */
 export const LOCK_AFTER_FAILURES = 10;
@@ -55,6 +70,7 @@ interface UserRow {
   email_verified_at: Date | string | null;
   last_login_at: Date | string | null;
   created_at: Date | string;
+  password_changed_at: Date | string | null;
   failed_logins: number;
   locked_until: Date | string | null;
   totp_secret: string | null;
@@ -71,7 +87,7 @@ const hashToken = (token: string) => createHash('sha256').update(token).digest('
 export const normalizeEmail = (email: string) => email.trim().toLowerCase();
 
 const USER_SELECT = `
-  SELECT u.id, u.email, u.display_name, u.password_hash, u.status, u.email_verified_at, u.last_login_at, u.created_at,
+  SELECT u.id, u.email, u.display_name, u.password_hash, u.status, u.email_verified_at, u.last_login_at, u.created_at, u.password_changed_at,
          u.failed_logins, u.locked_until, u.totp_secret, u.totp_enabled_at, u.totp_last_step, u.recovery_codes,
          m.tenant_id, t.name AS tenant_name, m.role
     FROM users u
@@ -164,7 +180,7 @@ export class AccountService {
     if (existing) {
       await this.deps.mailer.send({
         to: email,
-        subject: 'Akun Seal MSB sudah ada',
+        subject: 'Akun Guildbox sudah ada',
         text: `Ada yang mencoba mendaftar dengan e-mail ini, tetapi akunnya sudah ada.\n\nJika itu Anda dan lupa password, buka:\n${this.deps.publicUrl}/forgot-password\n\nJika bukan Anda, abaikan e-mail ini.`,
       });
       await this.audit({ actorType: 'anonymous', action: 'auth.register', target: `user:${existing.id}`, ip, result: 'denied' });
@@ -182,7 +198,7 @@ export class AccountService {
     });
     await this.deps.mailer.send({
       to: email,
-      subject: 'Verifikasi e-mail Seal MSB',
+      subject: 'Verifikasi e-mail Guildbox',
       text: `Halo ${input.displayName},\n\nBuka link ini untuk mengaktifkan akun (berlaku 24 jam):\n${this.link('/verify-email', token)}\n\nJika Anda tidak mendaftar, abaikan e-mail ini.`,
     });
   }
@@ -281,7 +297,7 @@ export class AccountService {
     await this.deps.mailer
       .send({
         to: user.email,
-        subject: 'Login Seal MSB dikunci sementara',
+        subject: 'Login Guildbox dikunci sementara',
         text: `Halo ${user.display_name || user.email},\n\nAda ${LOCK_AFTER_FAILURES} percobaan login yang salah ke akun Anda, jadi login dikunci ${LOCK_MS / 60_000} menit.\nJika itu bukan Anda, ganti password lewat "Lupa password" setelah kunci berakhir, dan aktifkan verifikasi 2 langkah.`,
       })
       .catch((err: Error) => this.deps.logger.warn({ err: err.message }, 'lock notice not sent'));
@@ -303,7 +319,7 @@ export class AccountService {
     const secret = generateSecret();
     await this.db.query('UPDATE users SET totp_secret = $2, totp_last_step = NULL WHERE id = $1', [userId, this.deps.secrets.seal(secret)]);
     await this.audit({ tenantId: u.tenant_id, actorType: 'user', actor: userId, action: 'mfa.setup', target: `user:${userId}`, ip });
-    return { secret, uri: otpauthUri('Seal MSB', u.email, secret) };
+    return { secret, uri: otpauthUri('Guildbox', u.email, secret) };
   }
 
   /** Confirm enrolment with a code from the app; returns the recovery codes (shown once). */
@@ -369,7 +385,7 @@ export class AccountService {
     await this.audit({ tenantId: u.tenant_id, actorType: 'superadmin', actor: actor.name, action: 'mfa.admin_reset', target: `user:${id}`, ip: actor.ip });
     await this.deps.mailer.send({
       to: u.email,
-      subject: 'Verifikasi 2 langkah Seal MSB dimatikan',
+      subject: 'Verifikasi 2 langkah Guildbox dimatikan',
       text: `Halo ${u.display_name || u.email},\n\nAdministrator mematikan verifikasi 2 langkah di akun Anda atas permintaan pemulihan akses.\nLogin lalu aktifkan lagi di menu Keamanan akun. Jika Anda tidak memintanya, segera ganti password dan hubungi kami.`,
     });
   }
@@ -400,7 +416,7 @@ export class AccountService {
     });
     await this.deps.mailer.send({
       to: user.email,
-      subject: 'Reset password Seal MSB',
+      subject: 'Reset password Guildbox',
       text: `Halo ${user.display_name || user.email},\n\nBuka link ini untuk membuat password baru (berlaku 30 menit, sekali pakai):\n${this.link('/reset-password', token)}\n\nSetelah password diganti, semua perangkat yang sedang login akan keluar.\nJika Anda tidak meminta ini, abaikan e-mail ini; password lama tetap berlaku.`,
     });
   }
@@ -412,7 +428,7 @@ export class AccountService {
     return this.db.tx(async (q) => {
       const userId = await this.consumeToken(q, token, 'reset_password');
       // A reset link proves control of the mailbox, so it also verifies the address.
-      await q.query("UPDATE users SET password_hash = $2, email_verified_at = COALESCE(email_verified_at, now()), status = CASE WHEN status = 'pending' THEN 'active' ELSE status END WHERE id = $1", [userId, passwordHash]);
+      await q.query("UPDATE users SET password_hash = $2, password_changed_at = now(), email_verified_at = COALESCE(email_verified_at, now()), status = CASE WHEN status = 'pending' THEN 'active' ELSE status END WHERE id = $1", [userId, passwordHash]);
       await this.audit({ actorType: 'user', actor: userId, action: 'auth.password_reset', target: `user:${userId}`, ip }, q);
       return userId;
     });
@@ -426,6 +442,75 @@ export class AccountService {
       await q.query("UPDATE users SET password_hash = $2, display_name = $3, email_verified_at = now(), status = 'active' WHERE id = $1 AND status = 'pending'", [userId, passwordHash, displayName]);
       await this.audit({ actorType: 'user', actor: userId, action: 'auth.accept_invite', target: `user:${userId}`, ip }, q);
     });
+  }
+
+  // ------------------------------------------------------------------ own account pages
+
+  async profile(userId: string): Promise<AccountProfile> {
+    const u = await this.findById(userId);
+    if (!u || !u.tenant_id || !u.role) throw new AccountError('NOT_FOUND', 'User not found');
+    const tenantId = u.tenant_id;
+    const members = await withTenant(this.db, tenantId, (q) => q.query<{ n: string | number }>('SELECT count(*) AS n FROM memberships WHERE tenant_id = $1', [tenantId]));
+    return {
+      email: u.email,
+      displayName: u.display_name,
+      tenantName: u.tenant_name ?? '',
+      role: u.role,
+      createdAt: iso(u.created_at)!,
+      passwordChangedAt: iso(u.password_changed_at),
+      memberCount: Number(members[0]?.n ?? 0),
+    };
+  }
+
+  async updateDisplayName(userId: string, tenantId: string, displayName: string, ip: string): Promise<void> {
+    await this.db.query('UPDATE users SET display_name = $2 WHERE id = $1', [userId, displayName]);
+    await this.audit({ tenantId, actorType: 'user', actor: userId, action: 'account.profile_update', target: `user:${userId}`, ip });
+  }
+
+  /** Owner only (route policy member.manage). */
+  async renameTenant(tenantId: string, name: string, actor: { userId: string; ip: string }): Promise<void> {
+    await withTenant(this.db, tenantId, async (q) => {
+      const r = await q.query('UPDATE tenants SET name = $2 WHERE id = $1 RETURNING id', [tenantId, name]);
+      if (!r.length) throw new AccountError('NOT_FOUND', 'Tenant not found');
+      await this.audit({ tenantId, actorType: 'user', actor: actor.userId, action: 'tenant.rename', target: `tenant:${tenantId}`, ip: actor.ip }, q);
+    });
+  }
+
+  /**
+   * Change the password while logged in. The current password is asked again (a wrong one counts
+   * toward the lock), the new one must not be breached, and the owner gets a notice by e-mail.
+   * The caller ends the user's other logins.
+   */
+  async changePassword(userId: string, currentPassword: string, newPassword: string, ip: string): Promise<void> {
+    const u = await this.findById(userId);
+    if (!u) throw new AccountError('NOT_FOUND', 'User not found');
+    if (this.isLocked(u)) throw new AccountError('LOCKED', 'Terlalu banyak percobaan. Coba lagi nanti.');
+    if (!(await this.deps.hasher.verify(currentPassword, u.password_hash))) {
+      await this.audit({ tenantId: u.tenant_id, actorType: 'user', actor: userId, action: 'auth.password_change', target: `user:${userId}`, ip, result: 'failed' });
+      await this.recordFailure(u, ip);
+      throw new AccountError('INVALID', 'Password saat ini salah');
+    }
+    if (currentPassword === newPassword) throw new AccountError('INVALID', 'Password baru harus berbeda dari yang lama');
+    await this.assertNotBreached(newPassword);
+    const passwordHash = await this.deps.hasher.hash(newPassword);
+    await this.db.query('UPDATE users SET password_hash = $2, password_changed_at = now(), failed_logins = 0 WHERE id = $1', [userId, passwordHash]);
+    await this.audit({ tenantId: u.tenant_id, actorType: 'user', actor: userId, action: 'auth.password_change', target: `user:${userId}`, ip });
+    await this.deps.mailer
+      .send({
+        to: u.email,
+        subject: 'Password Guildbox diubah',
+        text: `Halo ${u.display_name || u.email},\n\nPassword akun Anda baru saja diubah, dan perangkat lain sudah dikeluarkan.\nJika itu bukan Anda, segera buka ${this.deps.publicUrl}/forgot-password untuk mengatur ulang password.`,
+      })
+      .catch((err: Error) => this.deps.logger.warn({ err: err.message }, 'password change notice not sent'));
+  }
+
+  /** The last security events on the user's own account (no IPs: the page only says what happened and when). */
+  async activity(userId: string, limit = 10): Promise<AccountActivity[]> {
+    const rows = await this.db.query<{ at: Date | string; action: string; result: AccountActivity['result'] }>(
+      `SELECT at, action, result FROM audit_log WHERE target = $1 AND action = ANY($2) ORDER BY id DESC LIMIT $3`,
+      [`user:${userId}`, ACTIVITY_ACTIONS, limit],
+    );
+    return rows.map((r) => ({ at: iso(r.at)!, action: r.action, result: r.result }));
   }
 
   // ------------------------------------------------------------------ Super Admin
@@ -497,8 +582,8 @@ export class AccountService {
   private async mailInvite(email: string, token: string): Promise<void> {
     await this.deps.mailer.send({
       to: email,
-      subject: 'Undangan Seal MSB',
-      text: `Anda diundang ke Seal MSB.\n\nBuka link ini untuk membuat password dan mengaktifkan akun (berlaku 72 jam):\n${this.link('/accept-invite', token)}\n\nJika Anda tidak mengharapkan undangan ini, abaikan e-mail ini.`,
+      subject: 'Undangan Guildbox',
+      text: `Anda diundang ke Guildbox.\n\nBuka link ini untuk membuat password dan mengaktifkan akun (berlaku 72 jam):\n${this.link('/accept-invite', token)}\n\nJika Anda tidak mengharapkan undangan ini, abaikan e-mail ini.`,
     });
   }
 
@@ -544,7 +629,7 @@ export class AccountService {
       await this.audit({ tenantId, actorType: 'user', actor: actor.userId, action: 'member.removed', target: `user:${userId}`, ip: actor.ip }, q);
       await q.query('DELETE FROM users WHERE id = $1', [userId]);
     });
-    if (user.status !== 'pending') await this.deps.mailer.send({ to: user.email, subject: 'Akses Seal MSB dicabut', text: 'Pemilik tenant menghapus akun Anda dari tenantnya. Anda tidak bisa login lagi dengan akun ini.' });
+    if (user.status !== 'pending') await this.deps.mailer.send({ to: user.email, subject: 'Akses Guildbox dicabut', text: 'Pemilik tenant menghapus akun Anda dari tenantnya. Anda tidak bisa login lagi dengan akun ini.' });
   }
 
   async updateUser(id: string, patch: { displayName?: string; status?: 'active' | 'suspended' }, actor: { name: string; ip: string }): Promise<AdminUser> {
@@ -559,7 +644,7 @@ export class AccountService {
     if (patch.status && patch.status !== before.status) {
       await this.deps.mailer.send({
         to: before.email,
-        subject: patch.status === 'suspended' ? 'Akun Seal MSB ditangguhkan' : 'Akun Seal MSB aktif kembali',
+        subject: patch.status === 'suspended' ? 'Akun Guildbox ditangguhkan' : 'Akun Guildbox aktif kembali',
         text: patch.status === 'suspended' ? 'Akun Anda ditangguhkan oleh administrator. Semua sesi browser Anda dihentikan. Hubungi kami jika ini keliru.' : 'Akun Anda sudah aktif kembali. Anda bisa login lagi.',
       });
     }

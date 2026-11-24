@@ -37,6 +37,7 @@ import { SessionCgroups } from './capacity/sessionCgroups.js';
 import { pgLogins } from './auth/pgLogins.js';
 import { PlanError, PlanService } from './plans/plans.js';
 import { planRoutes } from './routes/plans.js';
+import { accountSelfRoutes } from './routes/accountSelf.js';
 import { memberRoutes } from './routes/members.js';
 import { VoucherService } from './plans/vouchers.js';
 import { ResourceMonitor } from './system/resourceMonitor.js';
@@ -270,6 +271,7 @@ export async function buildApp(deps: AppDeps): Promise<App> {
     adminRoutes(app, { config, accounts, superAdmins, logins: adminSessions, manager, plans, vouchers });
     planRoutes(app, plans, vouchers);
     memberRoutes(app, accounts, adminSessions);
+    accountSelfRoutes(app, config, accounts, adminSessions);
   }
   sessionRoutes(app, { config, manager, logs, tokens, proxy, cgroupCpu: new CgroupCpu(), plans });
   systemRoutes(app, { config, manager, monitor });

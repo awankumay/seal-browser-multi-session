@@ -30,3 +30,13 @@ export function remaining(expiresAt: string, now = Date.now()): string {
   if (h >= 1) return `${h} jam lagi`;
   return `${Math.max(1, Math.floor(ms / 60_000))} menit lagi`;
 }
+
+export const memText = (mb: number) => (mb >= 1024 ? `${Math.round((mb / 1024) * 10) / 10} GB`.replace('.', ',') : `${mb} MB`);
+
+/** Share of the slot's time still left, 0..1 (for the time bar). */
+export function timeLeft(startsAt: string, expiresAt: string, now = Date.now()): number {
+  const start = new Date(startsAt).getTime();
+  const end = new Date(expiresAt).getTime();
+  if (end <= start) return 0;
+  return Math.min(1, Math.max(0, (end - now) / (end - start)));
+}
