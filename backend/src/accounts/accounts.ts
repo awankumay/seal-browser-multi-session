@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { AdminAuditEntry, AdminTenant, AdminUser, Role, TenantMember, UserStatus } from '@seal-msb/shared';
-import type { Db, Queryable } from '../db/db.js';
+import { withTenant, type Db, type Queryable } from '../db/db.js';
 import type { Logger } from '../logger.js';
 import type { Mailer } from '../mail/mailer.js';
 import type { Principal } from '../authz/policy.js';
@@ -517,7 +517,7 @@ export class AccountService {
   // ------------------------------------------------------------------ Tenant owner: members
 
   async listMembers(tenantId: string, selfId: string): Promise<TenantMember[]> {
-    const rows = await this.db.query<UserRow>(`${USER_SELECT} WHERE m.tenant_id = $1 ORDER BY u.created_at`, [tenantId]);
+    const rows = await withTenant(this.db, tenantId, (q) => q.query<UserRow>(`${USER_SELECT} WHERE m.tenant_id = $1 ORDER BY u.created_at`, [tenantId]));
     return rows.map((r) => ({ id: r.id, email: r.email, displayName: r.display_name, role: r.role!, status: r.status, lastLoginAt: iso(r.last_login_at), self: r.id === selfId }));
   }
 

@@ -2,7 +2,7 @@ import { randomInt, randomUUID } from 'node:crypto';
 import type { AdminCreateVoucherRequest, AdminUpdateVoucherRequest, AdminVoucher, AdminVoucherClaim, PlanSlot, VoucherState } from '@seal-msb/shared';
 import type { AccountService } from '../accounts/accounts.js';
 import type { Principal } from '../authz/policy.js';
-import type { Db } from '../db/db.js';
+import { withTenant, type Db } from '../db/db.js';
 import { HttpError } from '../errors.js';
 import { PlanError, type PlanService } from './plans.js';
 
@@ -150,25 +150,23 @@ export class VoucherService {
       }
     }
 
-    const slotId = await this.deps.db
-      .tx(async (q) => {
-        // One atomic step takes a claim, so two customers can never both get the last one.
-        const took = await q.query(
-          "UPDATE vouchers SET claimed = claimed + 1 WHERE id = $1 AND status = 'active' AND claimed < max_claims AND (valid_until IS NULL OR valid_until > now()) RETURNING id",
-          [v.id],
-        );
-        if (!took.length) throw new HttpError(409, 'VOUCHER_USED_UP', 'Kuota voucher ini sudah habis');
-        const id = await this.deps.plans.insertSlot(q, who.tenantId, plan.id, v.duration_hours * 3600_000, plan.trial, `voucher:${v.code}`);
-        await q.query('INSERT INTO voucher_claims (voucher_id, tenant_id, user_id, slot_id) VALUES ($1,$2,$3,$4)', [v.id, who.tenantId, who.userId, id]);
-        await this.deps.accounts.audit({ tenantId: who.tenantId, actorType: 'user', actor: who.userId, action: 'voucher.claim', target: `slot:${id}`, ip }, q);
-        return id;
-      })
-      .catch((err: unknown) => {
-        // Two clicks at once from the same tenant: the claims table refuses the second.
-        if (err instanceof HttpError) throw err;
-        if (/duplicate key|unique/i.test(String((err as Error)?.message))) throw new HttpError(409, 'VOUCHER_ALREADY_CLAIMED', 'Voucher ini sudah pernah Anda klaim');
-        throw err;
-      });
+    const slotId = await withTenant(this.deps.db, who.tenantId, async (q) => {
+      // One atomic step takes a claim, so two customers can never both get the last one.
+      const took = await q.query(
+        "UPDATE vouchers SET claimed = claimed + 1 WHERE id = $1 AND status = 'active' AND claimed < max_claims AND (valid_until IS NULL OR valid_until > now()) RETURNING id",
+        [v.id],
+      );
+      if (!took.length) throw new HttpError(409, 'VOUCHER_USED_UP', 'Kuota voucher ini sudah habis');
+      const id = await this.deps.plans.insertSlot(q, who.tenantId, plan.id, v.duration_hours * 3600_000, plan.trial, `voucher:${v.code}`);
+      await q.query('INSERT INTO voucher_claims (voucher_id, tenant_id, user_id, slot_id) VALUES ($1,$2,$3,$4)', [v.id, who.tenantId, who.userId, id]);
+      await this.deps.accounts.audit({ tenantId: who.tenantId, actorType: 'user', actor: who.userId, action: 'voucher.claim', target: `slot:${id}`, ip }, q);
+      return id;
+    }).catch((err: unknown) => {
+      // Two clicks at once from the same tenant: the claims table refuses the second.
+      if (err instanceof HttpError) throw err;
+      if (/duplicate key|unique/i.test(String((err as Error)?.message))) throw new HttpError(409, 'VOUCHER_ALREADY_CLAIMED', 'Voucher ini sudah pernah Anda klaim');
+      throw err;
+    });
     return (await this.deps.plans.slotForTenant(slotId))!;
   }
 }

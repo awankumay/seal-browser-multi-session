@@ -23,7 +23,7 @@ import { HibpChecker, type BreachChecker } from './accounts/breach.js';
 import { PasskeyService } from './accounts/passkeys.js';
 import { SecretBox } from './accounts/totp.js';
 import { PasswordHasher } from './accounts/passwordHash.js';
-import { connectPostgres, migrate, type Db } from './db/db.js';
+import { connectPostgres, migrate, rlsBypassed, type Db } from './db/db.js';
 import { logMailer, smtpMailer, type Mailer } from './mail/mailer.js';
 import type { SuperAdminPrincipal } from './auth/plugin.js';
 import { sessionRoutes } from './routes/sessions.js';
@@ -118,6 +118,7 @@ export async function buildApp(deps: AppDeps): Promise<App> {
     db = deps.db ?? connectPostgres(config.saas.databaseUrl!);
     const applied = await migrate(db);
     if (applied) logger.info({ applied }, 'database migrations applied');
+    if (await rlsBypassed(db)) logger.warn('the database role is a superuser or has BYPASSRLS, so row-level security between tenants is not enforced; use a normal role (docs/saas/dev-saas.md)');
     const mailer = deps.mailer ?? (config.saas.smtpUrl ? smtpMailer(config.saas.smtpUrl, config.saas.mailFrom) : logMailer(logger));
     accounts = new AccountService({ db, hasher: new PasswordHasher(config.saas.pepper, config.saas.argon2MemoryKib), mailer, publicUrl: config.saas.publicUrl, logger, secrets: new SecretBox(config.saas.pepper), breach: deps.breachChecker !== undefined ? deps.breachChecker : config.saas.hibp.enabled ? new HibpChecker(config.saas.hibp.url, logger) : null });
     passkeys = new PasskeyService({ db, accounts, publicUrl: config.saas.publicUrl });

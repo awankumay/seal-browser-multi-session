@@ -162,7 +162,49 @@ const MIGRATIONS: string[] = [
   );
   CREATE INDEX webauthn_credentials_user ON webauthn_credentials(user_id)
   `,
+  // 6: row-level security on tenant data (task list 1.16). Inside withTenant() only that
+  // tenant's rows are visible or writable; without a tenant set (system work such as the
+  // slot sweep or Super Admin pages) every row is. FORCE makes it apply to the table owner.
+  `
+  ALTER TABLE tenants ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE tenants FORCE ROW LEVEL SECURITY;
+  CREATE POLICY tenant_isolation ON tenants USING (${tenantMatches('id')});
+  ALTER TABLE memberships ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE memberships FORCE ROW LEVEL SECURITY;
+  CREATE POLICY tenant_isolation ON memberships USING (${tenantMatches('tenant_id')});
+  ALTER TABLE slots ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE slots FORCE ROW LEVEL SECURITY;
+  CREATE POLICY tenant_isolation ON slots USING (${tenantMatches('tenant_id')});
+  ALTER TABLE voucher_claims ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE voucher_claims FORCE ROW LEVEL SECURITY;
+  CREATE POLICY tenant_isolation ON voucher_claims USING (${tenantMatches('tenant_id')});
+  ALTER TABLE audit_log ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE audit_log FORCE ROW LEVEL SECURITY;
+  CREATE POLICY tenant_isolation ON audit_log USING (${tenantMatches('tenant_id')}) WITH CHECK (tenant_id IS NULL OR ${tenantMatches('tenant_id')})
+  `,
 ];
+
+/** The RLS condition: no tenant set (system context), or the row belongs to the tenant set. */
+function tenantMatches(column: string): string {
+  return `NULLIF(current_setting('app.tenant_id', true), '') IS NULL OR ${column}::text = current_setting('app.tenant_id', true)`;
+}
+
+/**
+ * Runs fn in a transaction in which PostgreSQL itself only shows and accepts rows of this
+ * tenant (row-level security), so a query that forgets its tenant filter still cannot leak.
+ */
+export function withTenant<T>(db: Db, tenantId: string, fn: (q: Queryable) => Promise<T>): Promise<T> {
+  return db.tx(async (q) => {
+    await q.query("SELECT set_config('app.tenant_id', $1, true)", [tenantId]);
+    return fn(q);
+  });
+}
+
+/** Row-level security does not apply to superusers or roles with BYPASSRLS; say so at startup. */
+export async function rlsBypassed(db: Queryable): Promise<boolean> {
+  const r = await db.query<{ bypass: boolean }>('SELECT rolsuper OR rolbypassrls AS bypass FROM pg_roles WHERE rolname = current_user');
+  return Boolean(r[0]?.bypass);
+}
 
 export async function migrate(db: Db): Promise<number> {
   await db.query('CREATE TABLE IF NOT EXISTS schema_migrations (version int PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())');

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { createSessionSchema, sessionIdSchema, updateSessionSchema, type StreamStats, type ViewerTokenResponse } from '@seal-msb/shared';
@@ -40,16 +41,20 @@ export function sessionRoutes(
     const body = parseOrThrow(createSessionSchema, req.body ?? {});
     const { tenantId, userId } = req.adminSession!.principal;
     if (!plans) {
-      const { planSlotId: _ignored, ...rest } = body;
-      return reply.code(201).send(await manager.create(rest, { tenantId, userId }));
+      const { planSlotId: _ignored, id: sid, ...rest } = body;
+      if (!sid) throw new HttpError(400, 'INVALID', 'Session ID is required');
+      return reply.code(201).send(await manager.create({ ...rest, id: sid }, { tenantId, userId }));
     }
-    // SaaS: every session runs in one of the tenant's package slots.
-    if (manager.has(body.id)) throw new HttpError(409, 'ALREADY_EXISTS', `Session ${body.id} already exists`);
-    await plans.bind(tenantId, body.planSlotId, body.id);
+    // SaaS: the server picks the id, so ids never collide between customers and a taken
+    // id cannot reveal that another customer has a session by that name.
+    if (body.id !== undefined) throw new HttpError(400, 'INVALID', 'Session ID is assigned by the server; send only a label');
+    const sid = randomUUID().replace(/-/g, '');
+    // Every session runs in one of the tenant's package slots.
+    await plans.bind(tenantId, body.planSlotId, sid);
     try {
-      return reply.code(201).send(await manager.create(body, { tenantId, userId }));
+      return reply.code(201).send(await manager.create({ ...body, id: sid }, { tenantId, userId }));
     } catch (err) {
-      await plans.unbind(body.id);
+      await plans.unbind(sid);
       throw err;
     }
   });

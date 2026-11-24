@@ -8,6 +8,7 @@ Status: branch `feat/saas-dev`. Belum untuk produksi (lihat "Belum ada" di bawah
    sudo apt install postgresql
    sudo -u postgres psql -c "CREATE USER msb PASSWORD 'ganti-ini'" -c "CREATE DATABASE msb OWNER msb"
    ```
+   Pakai user biasa seperti di atas, **bukan** `postgres` atau role dengan `SUPERUSER`/`BYPASSRLS`: PostgreSQL tidak menerapkan row-level security untuk role seperti itu. Server menulis peringatan di log saat start bila role-nya bisa melewati RLS.
 2. Tambahkan ke `.env`:
    ```env
    DEPLOY_MODE=saas
@@ -79,6 +80,8 @@ Set `PROFILE_MASTER_KEY` (32 byte, `openssl rand -hex 32`) atau `PROFILE_MASTER_
 - Sesi tenant lain selalu 404. Super Admin punya cookie terpisah (`msb_adm`) yang tidak berlaku di API sesi, dan tidak ada route admin yang menyentuh sesi.
 - Super Admin tidak bisa mengatur atau melihat password: reset dan undangan hanya mengirim link ke e-mail user.
 - Audit log tanpa konten: user ditulis sebagai `user:<id>`, e-mail atau password yang salah ketik tidak disimpan.
+- **ID sesi dibuat server** (32 karakter hex acak). Pelanggan hanya mengisi nama sesi, jadi nama yang sama boleh dipakai di dua tenant, dan ID tidak bisa ditebak atau dipakai untuk mengecek apakah tenant lain punya sesi tertentu. Request yang mengirim `id` sendiri ditolak (400).
+- **Row-level security PostgreSQL** (`backend/test/unit/rls.test.ts`, migrasi 6) pada `tenants`, `memberships`, `slots`, `voucher_claims` dan `audit_log`. Query atas nama pelanggan (daftar slot, memasang sesi ke slot, klaim voucher, daftar anggota) berjalan di dalam `withTenant()`, sehingga PostgreSQL sendiri hanya menampilkan dan menerima baris tenant itu, walaupun query-nya lupa memfilter `tenant_id`. Batasannya: pekerjaan sistem (sweep slot, halaman Super Admin, login) berjalan tanpa tenant dan melihat semua baris, tabel `users` dan `webauthn_credentials` tidak memakai RLS (dijaga di kode lewat `user_id`), dan daftar sesi sendiri masih di `sessions.json`, dijaga oleh pemeriksaan kepemilikan di hook auth.
 
 ## Keamanan akun (`backend/test/unit/accountSecurity.test.ts`)
 - Login customer dan Super Admin disimpan di tabel `login_sessions`, jadi restart server tidak mengeluarkan siapa pun. Yang disimpan hanya SHA-256 token cookie, bukan token itu sendiri. Logout dan reset password menghapus barisnya.
@@ -91,7 +94,7 @@ Set `PROFILE_MASTER_KEY` (32 byte, `openssl rand -hex 32`) atau `PROFILE_MASTER_
 
 ## Belum ada (task list `docs/saas/task-list-saas.md`)
 - Jeda sebelum reset MFA oleh admin (3A.8). Passkey untuk login Super Admin.
-- ID sesi masih global (1.4); RLS PostgreSQL (1.16) belum karena sesi masih di `sessions.json`.
+- Daftar sesi masih di `sessions.json` (belum di PostgreSQL), jadi RLS belum mencakup sesi.
 - Sisa Tahap 2: UID per tenant (pod semua tenant masih memakai UID yang sama), KMS/Vault untuk kunci master, sandbox Chromium di dalam pod (seccomp khusus), node-agent untuk banyak server.
 - Pembayaran (Midtrans/Xendit) untuk membeli slot sendiri: Tahap 4.5. Saat ini slot didapat dari voucher atau diberikan Super Admin.
 - Multi-node (pool node high/medium/low): Tahap 5.1; sekarang semua paket berjalan di satu server.

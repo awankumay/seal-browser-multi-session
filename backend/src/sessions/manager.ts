@@ -191,7 +191,7 @@ export class SessionManager extends EventEmitter {
 
   // ---------------------------------------------------------------- CRUD
 
-  async create(req: CreateSessionRequest, owner: { tenantId: string; userId: string } = { tenantId: DEFAULT_TENANT, userId: 'admin' }): Promise<SessionInfo> {
+  async create(req: CreateSessionRequest & { id: string }, owner: { tenantId: string; userId: string } = { tenantId: DEFAULT_TENANT, userId: 'admin' }): Promise<SessionInfo> {
     const { store } = this.deps;
     if (store.get(req.id)) throw new SessionError('ALREADY_EXISTS', `Session ${req.id} already exists`);
     if (store.list().length >= this.config.maxSessions) {

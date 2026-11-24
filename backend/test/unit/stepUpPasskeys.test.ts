@@ -120,12 +120,14 @@ describe('Step-up before sensitive actions', () => {
     const ctx = await start();
     const dewi = await register(ctx, 'dewi@example.com');
     const slot = (await req(ctx, dewi, 'GET', '/api/slots')).json().slots[0].id as string;
-    expect((await req(ctx, dewi, 'POST', '/api/sessions', { id: 'main', planSlotId: slot })).statusCode).toBe(201);
+    const made = await req(ctx, dewi, 'POST', '/api/sessions', { label: 'main', planSlotId: slot });
+    expect(made.statusCode).toBe(201);
+    const main = made.json().id as string;
 
     // Fresh from login: no extra question.
     expect((await req(ctx, dewi, 'GET', '/api/account/step-up')).json()).toEqual({ methods: ['password'], fresh: true });
     age(ctx, dewi);
-    const blocked = await req(ctx, dewi, 'DELETE', '/api/sessions/main');
+    const blocked = await req(ctx, dewi, 'DELETE', `/api/sessions/${main}`);
     expect([blocked.statusCode, blocked.json().error]).toEqual([403, 'STEP_UP_REQUIRED']);
     expect((await req(ctx, dewi, 'POST', '/api/members/invite', { email: 'p@example.com', role: 'player' })).json().error).toBe('STEP_UP_REQUIRED');
     expect((await req(ctx, dewi, 'POST', '/api/account/mfa/setup')).json().error).toBe('STEP_UP_REQUIRED');
@@ -134,7 +136,7 @@ describe('Step-up before sensitive actions', () => {
 
     expect((await req(ctx, dewi, 'POST', '/api/account/step-up', { password: 'wrong password 123' })).statusCode).toBe(400);
     expect((await req(ctx, dewi, 'POST', '/api/account/step-up', { password: PW })).statusCode).toBe(200);
-    expect((await req(ctx, dewi, 'DELETE', '/api/sessions/main')).statusCode).toBe(200);
+    expect((await req(ctx, dewi, 'DELETE', `/api/sessions/${main}`)).statusCode).toBe(200);
 
     // With 2FA on, the password alone no longer unlocks sensitive actions.
     const { secret } = (await req(ctx, dewi, 'POST', '/api/account/mfa/setup')).json() as { secret: string };

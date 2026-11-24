@@ -42,7 +42,7 @@ export function SessionPage({ id }: { id: string }) {
       </nav>
 
       <div className="flex flex-wrap items-center gap-3.5">
-        <SessionId id={s.id} />
+        <SessionId id={s.id} label={s.label} />
         <div className="min-w-[220px] flex-1">
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="m-0 text-2xl font-semibold">{s.label}</h1>
