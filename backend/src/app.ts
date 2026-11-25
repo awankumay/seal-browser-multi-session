@@ -8,6 +8,7 @@ import fastifyStatic from '@fastify/static';
 import type { ApiError } from '@seal-msb/shared';
 import type { AppConfig } from './config.js';
 import type { Logger } from './logger.js';
+import { AdminAccountStore } from './auth/adminAccount.js';
 import { AdminSessionStore } from './auth/adminSessions.js';
 import { adminSessionFromRaw, originMatches, registerAuth } from './auth/plugin.js';
 import { BrowserRegistry } from './browser/registry.js';
@@ -69,6 +70,8 @@ export async function buildApp(deps: AppDeps): Promise<App> {
   await manager.init();
   const monitor = new ResourceMonitor(config, manager, logger);
   const adminSessions = new AdminSessionStore(config.auth.sessionTtlMs);
+  const adminAccount = new AdminAccountStore(config.paths.state, config.auth.username, config.auth.passwordHash);
+  await adminAccount.load();
   const tokens = new ViewerTokenStore(config.viewer.tokenTtlMs);
 
   const app = Fastify({
@@ -162,7 +165,7 @@ export async function buildApp(deps: AppDeps): Promise<App> {
     logger,
   );
 
-  authRoutes(app, config, adminSessions);
+  authRoutes(app, config, adminSessions, adminAccount);
   sessionRoutes(app, { config, manager, logs, tokens, proxy, cgroupCpu: new CgroupCpu() });
   systemRoutes(app, { config, manager, monitor });
 

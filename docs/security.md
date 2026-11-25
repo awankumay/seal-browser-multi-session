@@ -11,7 +11,7 @@ HTTPS entry point.
 
 | Requirement | Implementation |
 |---|---|
-| Admin authentication | Single admin (`ADMIN_USERNAME`), password verified against `ADMIN_PASSWORD_HASH` |
+| Admin authentication | Single admin (`ADMIN_USERNAME`), password verified against `ADMIN_PASSWORD_HASH`. A password changed on Akun → Keamanan is stored as a scrypt hash in `<DATA_DIR>/state/admin-account.json` (0600) and is used only while `ADMIN_PASSWORD_HASH` stays the same, so setting a new hash in the env file always resets it. Changing it signs out every other login; Keamanan also lists logins (coarse "Chrome di Windows" label, no IP/UA stored) and can sign them out |
 | Password hashing | scrypt (N=2^17, r=8, p=1, 16-byte salt, 64-byte key), constant-time compare; KDF always runs to avoid username probing |
 | Session cookie | Random 256-bit ID, HMAC-signed, `HttpOnly`, `SameSite=Strict`, `Secure` + `__Host-` prefix when `COOKIE_SECURE=true` (required in production); server-side store with TTL; logout destroys it |
 | CSRF | Per-login token required in `X-CSRF-Token` on every non-GET API call, plus `Origin` must match `Host` |
