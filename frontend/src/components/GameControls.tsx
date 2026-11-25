@@ -6,6 +6,7 @@ import { sessionInitials } from '../format';
 import { HANDLE_KEY, handleXY, isTap, parseHandle, snapHandle, type HandlePos } from '../gameMode';
 import { MouseButton, TrackpadSurface, useRemoteMouse } from './TrackpadPanel';
 import { toView } from '../rotation';
+import { ArrowPan, MultiTouchGestures, type PanMode } from '../multiTouch';
 
 /** True while the media query matches; follows rotation. */
 export function useMedia(query: string): boolean {
@@ -322,46 +323,96 @@ export function GameConnCard({ conn, message, onReconnect, onExit }: { conn: str
  * left button right there, dragging moves with the button held, lifting
  * releases it. Unlike noVNC's own touch handling there is no 50 px dead zone
  * before a drag starts, so the game's own on-screen trackpad / joystick
- * follows the finger. VNC carries a single pointer: a second finger is ignored.
+ * follows the finger. VNC carries a single pointer, so two fingers become
+ * mouse input: pinch = wheel (zoom), two-finger drag = pan (see multiTouch.ts).
  */
-export function DirectTouchLayer({ stageRef }: { stageRef: RefObject<HTMLDivElement | null> }) {
-  const active = useRef<number | null>(null);
+/** Mouse / wheel / key output for the Sentuh langsung gestures, on noVNC's canvas. */
+function directTouch(stage: () => HTMLElement | null, getRfb: () => KeySink | null, getMode: () => PanMode): MultiTouchGestures {
+  const held = new HeldKeys(getRfb);
+  const arrows = new ArrowPan((k, down) => (down ? held.down(k, [k]) : held.up(k)));
+  let panButton = 0;
+  let panAt = { x: 0, y: 0 };
+  const canvas = () => stage()?.querySelector('canvas') ?? null;
+  const mouse = (type: 'mousedown' | 'mousemove' | 'mouseup', x: number, y: number, button: number, buttons: number) => {
+    // rotated landscape: noVNC reads the canvas box unrotated, so hand it the point in the same space
+    const p = toView(x, y);
+    canvas()?.dispatchEvent(new MouseEvent(type, { clientX: p.x, clientY: p.y, button, buttons, bubbles: true, cancelable: true, view: window }));
+  };
+  const g = new MultiTouchGestures({
+    press: (x, y) => {
+      mouse('mousemove', x, y, 0, 0);
+      mouse('mousedown', x, y, 0, 1);
+    },
+    move: (x, y) => mouse('mousemove', x, y, 0, 1),
+    release: (x, y) => mouse('mouseup', x, y, 0, 0),
+    zoom: (steps, x, y) => {
+      const p = toView(x, y);
+      // noVNC sends one wheel click per 50 px; wheel up (negative) = zoom in
+      canvas()?.dispatchEvent(new WheelEvent('wheel', { clientX: p.x, clientY: p.y, deltaY: -steps * 50, deltaMode: 0, bubbles: true, cancelable: true }));
+    },
+    panStart: (x, y) => {
+      const mode = getMode();
+      if (mode === 'arrows') return;
+      // browser button numbers: middle = 1 (buttons 4), right = 2 (buttons 2)
+      panButton = mode === 'middle' ? 4 : 2;
+      panAt = { x, y };
+      mouse('mousemove', x, y, 0, 0);
+      mouse('mousedown', x, y, mode === 'middle' ? 1 : 2, panButton);
+    },
+    panMove: (x, y, dx) => {
+      panAt = { x, y };
+      if (panButton) mouse('mousemove', x, y, 0, panButton);
+      else arrows.move(dx);
+    },
+    panEnd: () => {
+      arrows.end();
+      held.releaseAll();
+      if (panButton) mouse('mouseup', panAt.x, panAt.y, panButton === 4 ? 1 : 2, 0);
+      panButton = 0;
+    },
+  });
+  return g;
+}
+
+export function DirectTouchLayer({ stageRef, getRfb, panMode }: { stageRef: RefObject<HTMLDivElement | null>; getRfb: () => KeySink | null; panMode: PanMode }) {
+  const modeRef = useRef(panMode);
+  const gRef = useRef<MultiTouchGestures | null>(null);
+  useEffect(() => {
+    modeRef.current = panMode;
+  }, [panMode]);
 
   useEffect(() => {
+    const g = directTouch(() => stageRef.current, getRfb, () => modeRef.current);
+    gRef.current = g;
     document.body.classList.add('trackpad-on');
-    return () => document.body.classList.remove('trackpad-on');
-  }, []);
-
-  const send = (type: 'mousedown' | 'mousemove' | 'mouseup', clientX: number, clientY: number, buttons: number) => {
-    const canvas = stageRef.current?.querySelector('canvas');
-    if (!canvas) return;
-    // rotated landscape: noVNC reads the canvas box unrotated, so hand it the point in the same space
-    const p = toView(clientX, clientY);
-    canvas.dispatchEvent(new MouseEvent(type, { clientX: p.x, clientY: p.y, button: 0, buttons, bubbles: true, cancelable: true, view: window }));
-  };
-  const end = (e: { pointerId: number; clientX: number; clientY: number }) => {
-    if (active.current !== e.pointerId) return;
-    active.current = null;
-    send('mouseup', e.clientX, e.clientY, 0);
-  };
+    const off = () => g.reset();
+    // iPhone Safari: a pinch must zoom the game, not the dashboard page
+    const noPageZoom = (e: Event) => e.preventDefault();
+    window.addEventListener('blur', off);
+    document.addEventListener('gesturestart', noPageZoom);
+    return () => {
+      window.removeEventListener('blur', off);
+      document.removeEventListener('gesturestart', noPageZoom);
+      g.reset();
+      gRef.current = null;
+      document.body.classList.remove('trackpad-on');
+    };
+  }, [stageRef, getRfb]);
 
   return (
     <div
       className="game-direct"
       data-testid="direct-touch"
-      aria-label="Sentuh langsung: sentuh dan geser di layar game"
+      aria-label="Sentuh langsung: sentuh dan geser di layar game, cubit untuk zoom, geser dua jari untuk menggeser"
       onPointerDown={(e) => {
         e.preventDefault();
-        if (active.current !== null) return;
-        active.current = e.pointerId;
         e.currentTarget.setPointerCapture(e.pointerId);
-        send('mousemove', e.clientX, e.clientY, 0);
-        send('mousedown', e.clientX, e.clientY, 1);
+        gRef.current?.down(e.pointerId, e.clientX, e.clientY);
       }}
-      onPointerMove={(e) => active.current === e.pointerId && send('mousemove', e.clientX, e.clientY, 1)}
-      onPointerUp={end}
-      onPointerCancel={end}
-      onLostPointerCapture={end}
+      onPointerMove={(e) => gRef.current?.move(e.pointerId, e.clientX, e.clientY)}
+      onPointerUp={(e) => gRef.current?.up(e.pointerId)}
+      onPointerCancel={(e) => gRef.current?.cancel(e.pointerId)}
+      onLostPointerCapture={(e) => gRef.current?.up(e.pointerId)}
       onContextMenu={(e) => e.preventDefault()}
     />
   );
