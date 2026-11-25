@@ -2,6 +2,10 @@ import { randomBytes } from 'node:crypto';
 
 export interface AdminSession {
   id: string;
+  /** Safe to show in the device list; the cookie id itself never leaves the server. */
+  publicId: string;
+  /** Coarse "Chrome di Windows" label from the login request. */
+  device: string;
   username: string;
   csrfToken: string;
   createdAt: number;
@@ -24,11 +28,13 @@ export class AdminSessionStore {
     private readonly now: () => number = Date.now,
   ) {}
 
-  create(username: string): AdminSession {
+  create(username: string, device = 'Perangkat tidak dikenal'): AdminSession {
     this.prune();
     const t = this.now();
     const session: AdminSession = {
       id: randomBytes(32).toString('base64url'),
+      publicId: randomBytes(9).toString('base64url'),
+      device,
       username,
       csrfToken: randomBytes(32).toString('base64url'),
       createdAt: t,
@@ -58,6 +64,30 @@ export class AdminSessionStore {
   /** Notified when a login ends, so open viewer connections can be closed. */
   onDestroy(listener: (id: string) => void): void {
     this.listeners.add(listener);
+  }
+
+  list(): AdminSession[] {
+    this.prune();
+    return [...this.sessions.values()];
+  }
+
+  /** Ends the login with this public id; false if there is none. */
+  destroyPublic(publicId: string): boolean {
+    const s = this.list().find((x) => x.publicId === publicId);
+    if (!s) return false;
+    this.destroy(s.id);
+    return true;
+  }
+
+  /** Ends every login except `keepId` (after a password change, or "Keluarkan semua yang lain"). */
+  destroyAllExcept(keepId: string | null): number {
+    let n = 0;
+    for (const id of [...this.sessions.keys()])
+      if (id !== keepId) {
+        this.destroy(id);
+        n++;
+      }
+    return n;
   }
 
   count(): number {

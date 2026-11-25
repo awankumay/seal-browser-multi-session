@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import type { LightMyRequestResponse } from 'fastify';
@@ -473,5 +473,90 @@ describe('browser selection API', () => {
   it('requires login', async () => {
     const { instance } = await setup();
     expect((await instance.app.inject({ method: 'GET', url: '/api/system/browsers' })).statusCode).toBe(401);
+  });
+});
+
+describe('admin account (Profil & Keamanan)', () => {
+  const NEW_PASSWORD = 'kalimat sandi baru yang panjang';
+  const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
+
+  it('reports the configurable app name before and after login', async () => {
+    const { instance } = await setup({ APP_NAME: 'Guild Kita' });
+    const anon = await instance.app.inject({ method: 'GET', url: '/api/auth/me' });
+    expect(anon.json()).toEqual({ authenticated: false, appName: 'Guild Kita' });
+    const def = await setupLoggedIn();
+    const me = await call(def, 'GET', '/api/auth/me');
+    expect(me.json()).toMatchObject({ authenticated: true, username: 'admin', appName: 'Seal Miriel Sessions' });
+  });
+
+  it('saves the display name', async () => {
+    const ctx = await setupLoggedIn();
+    expect((await call(ctx, 'GET', '/api/account')).json()).toEqual({ username: 'admin', displayName: '', passwordChangedAt: null, passwordSource: 'env' });
+    const res = await call(ctx, 'PATCH', '/api/account', { displayName: '  Andi  ' });
+    expect(res.json()).toMatchObject({ displayName: 'Andi' });
+    expect((await call(ctx, 'GET', '/api/auth/me')).json()).toMatchObject({ displayName: 'Andi' });
+    expect((await call(ctx, 'PATCH', '/api/account', { displayName: 'x'.repeat(81) })).statusCode).toBe(400);
+  });
+
+  it('lists logins by device and signs out the others', async () => {
+    const ctx = await setupLoggedIn();
+    const other = await ctx.instance.app.inject({ method: 'POST', url: '/api/auth/login', headers: { 'user-agent': UA }, payload: { username: 'admin', password: TEST_PASSWORD } });
+    const otherCookie = cookieOf(other);
+    const list = (await call(ctx, 'GET', '/api/account/logins')).json().logins as { id: string; label: string; current: boolean }[];
+    expect(list).toHaveLength(2);
+    const win = list.find((l) => !l.current)!;
+    expect(win.label).toBe('Chrome di Windows');
+    expect(JSON.stringify(list)).not.toContain(otherCookie.split('=')[1]!.split('.')[0]);
+    expect((await call(ctx, 'DELETE', `/api/account/logins/${list.find((l) => l.current)!.id}`)).statusCode).toBe(400);
+    expect((await call(ctx, 'DELETE', `/api/account/logins/${win.id}`)).statusCode).toBe(200);
+    expect((await ctx.instance.app.inject({ method: 'GET', url: '/api/sessions', headers: { cookie: otherCookie } })).statusCode).toBe(401);
+    expect((await call(ctx, 'POST', '/api/account/logins/revoke-others')).json()).toEqual({ signedOut: 0 });
+  });
+
+  it('changes the password, signs out other logins and keeps it after a restart', async () => {
+    const DATA_DIR = path.join(tempDir(), 'data');
+    const ctx = await setupLoggedIn({ DATA_DIR });
+    const other = await login(ctx.instance);
+    const wrong = await call(ctx, 'POST', '/api/account/password', { currentPassword: 'not the password', newPassword: NEW_PASSWORD });
+    expect(wrong.statusCode).toBe(400);
+    expect(wrong.json().error).toBe('WRONG_PASSWORD');
+    expect((await call(ctx, 'POST', '/api/account/password', { currentPassword: TEST_PASSWORD, newPassword: 'short' })).statusCode).toBe(400);
+
+    const ok = await call(ctx, 'POST', '/api/account/password', { currentPassword: TEST_PASSWORD, newPassword: NEW_PASSWORD });
+    expect(ok.statusCode).toBe(200);
+    expect(ok.json()).toMatchObject({ passwordSource: 'dashboard', signedOut: 1 });
+    expect(ok.json().passwordChangedAt).toEqual(expect.any(String));
+    expect((await ctx.instance.app.inject({ method: 'GET', url: '/api/sessions', headers: { cookie: other.cookie } })).statusCode).toBe(401);
+    expect((await call(ctx, 'GET', '/api/sessions')).statusCode).toBe(200);
+    const file = path.join(DATA_DIR, 'state', 'admin-account.json');
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(readFileSync(file, 'utf8')).not.toContain(NEW_PASSWORD);
+
+    // A fresh backend on the same data directory accepts only the new password.
+    const login2 = async (instance: App, password: string) =>
+      (await instance.app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'admin', password } })).statusCode;
+    const restarted = (await setup({ DATA_DIR })).instance;
+    expect(await login2(restarted, TEST_PASSWORD)).toBe(401);
+    expect(await login2(restarted, NEW_PASSWORD)).toBe(200);
+  });
+
+  it('lets a new ADMIN_PASSWORD_HASH in the env file override a dashboard password', async () => {
+    const DATA_DIR = path.join(tempDir(), 'data');
+    const ctx = await setupLoggedIn({ DATA_DIR });
+    expect((await call(ctx, 'POST', '/api/account/password', { currentPassword: TEST_PASSWORD, newPassword: NEW_PASSWORD })).statusCode).toBe(200);
+    const resetPassword = 'reset dari server lewat env';
+    const browser = new FakeBrowserDriver();
+    const instance = await buildApp({
+      config: testConfig(await hashPassword(resetPassword, { N: 1024 }), { DATA_DIR }),
+      logger: silentLogger,
+      browserDriver: browser,
+      displayDriver: new FakeDisplayDriver(),
+      startMonitor: false,
+    });
+    instances.push(instance);
+    const res = await instance.app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'admin', password: resetPassword } });
+    expect(res.statusCode).toBe(200);
+    const fresh = { instance, browser, display: new FakeDisplayDriver(), cookie: cookieOf(res), csrf: res.json().csrfToken };
+    expect((await call(fresh, 'GET', '/api/account')).json()).toMatchObject({ passwordSource: 'env', passwordChangedAt: null });
   });
 });

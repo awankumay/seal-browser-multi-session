@@ -1,5 +1,9 @@
 # How To Install: Windows 10 / 11 (Docker Desktop atau Podman Desktop)
 
+> **Cara cepat:** installer sekali klik (Docker Desktop) ada di
+> [install-desktop.md](install-desktop.md). Panduan di bawah ini adalah cara manual,
+> untuk Podman atau jika ingin mengatur semuanya sendiri.
+
 Panduan ini menjalankan Seal Miriel Multi-Session Browser di PC Windows memakai container
 Linux di atas **WSL2**. Image dan `compose.yaml` sama dengan yang dipakai di server Ubuntu
 ([install-ubuntu.md](install-ubuntu.md)); yang berbeda hanya cara memasang engine dan

@@ -2,6 +2,8 @@
 # otherwise write CRLF into shell scripts, the Dockerfile and .env.example, which then break
 # inside the Linux container ("bad interpreter", values ending in \r).
 * text=auto eol=lf
+# Windows batch files misparse labels with LF endings.
+*.cmd text eol=crlf
 *.png binary
 *.jpg binary
 *.ico binary

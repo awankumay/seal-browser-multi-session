@@ -208,7 +208,42 @@ export interface AuthStatus {
   authenticated: boolean;
   username?: string;
   csrfToken?: string;
+  /** Product name for the header and login page (APP_NAME). */
+  appName?: string;
+  /** Name shown on the avatar; falls back to the username. */
+  displayName?: string;
 }
+
+/** The single administrator's account as shown on Profil and Keamanan. */
+export interface AdminAccount {
+  username: string;
+  displayName: string;
+  /** null while the password still comes from ADMIN_PASSWORD_HASH as installed. */
+  passwordChangedAt: string | null;
+  /** 'env': ADMIN_PASSWORD_HASH from the env file; 'dashboard': changed in Keamanan. */
+  passwordSource: 'env' | 'dashboard';
+}
+
+/** One dashboard login (browser) of the administrator. */
+export interface AdminLogin {
+  id: string;
+  /** Coarse "Chrome di Windows" label; the full user agent and IP are not kept. */
+  label: string;
+  createdAt: string;
+  lastSeenAt: string;
+  current: boolean;
+}
+
+export const updateProfileSchema = z.object({ displayName: z.string().trim().max(80) }).strict();
+export type UpdateProfileRequest = z.infer<typeof updateProfileSchema>;
+
+export const changePasswordSchema = z
+  .object({
+    currentPassword: z.string().min(1).max(256),
+    newPassword: z.string().min(12).max(256),
+  })
+  .strict();
+export type ChangePasswordRequest = z.infer<typeof changePasswordSchema>;
 
 export interface PublicSettings {
   gameUrl: string;

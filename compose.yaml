@@ -13,7 +13,8 @@ services:
         # Extra browsers baked into the image: any of "chrome brave opera" (set in .env).
         # Chrome and Opera are proprietary: never push such an image to a public registry.
         EXTRA_BROWSERS: ${EXTRA_BROWSERS:-}
-    image: localhost/seal-msb:latest
+    # MSB_IMAGE in .env: the installers (installer/) record the image they built or pulled here.
+    image: ${MSB_IMAGE:-localhost/seal-msb:latest}
     env_file: .env
     environment:
       # Container-specific overrides of the shared template.

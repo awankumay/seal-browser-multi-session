@@ -25,6 +25,13 @@ describe('configuration', () => {
     expect(c.resources.autoStopOnMemoryPercent).toBeNull();
   });
 
+  it('names the app from APP_NAME, defaulting to Seal Miriel Sessions', () => {
+    expect(loadConfig(base).appName).toBe('Seal Miriel Sessions');
+    expect(loadConfig({ ...base, APP_NAME: ' ' }).appName).toBe('Seal Miriel Sessions');
+    expect(loadConfig({ ...base, APP_NAME: ' Guild Kita ' }).appName).toBe('Guild Kita');
+    expect(() => loadConfig({ ...base, APP_NAME: 'x'.repeat(41) })).toThrow(ConfigError);
+  });
+
   it('allows up to four sessions and more only up to the hard cap', () => {
     expect(loadConfig({ ...base, MAX_SESSIONS: '4' }).maxSessions).toBe(4);
     expect(() => loadConfig({ ...base, MAX_SESSIONS: '9' })).toThrow(ConfigError);

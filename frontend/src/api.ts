@@ -1,4 +1,6 @@
 import type {
+  AdminAccount,
+  AdminLogin,
   ApiError,
   AuthStatus,
   AutomationResult,
@@ -74,6 +76,13 @@ export const api = {
     await request('POST', '/api/auth/logout');
     csrfToken = null;
   },
+  account: () => request<AdminAccount>('GET', '/api/account'),
+  updateProfile: (displayName: string) => request<AdminAccount>('PATCH', '/api/account', { displayName }),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    request<AdminAccount & { signedOut: number }>('POST', '/api/account/password', { currentPassword, newPassword }),
+  logins: () => request<{ logins: AdminLogin[] }>('GET', '/api/account/logins'),
+  revokeLogin: (id: string) => request<{ ok: true }>('DELETE', `/api/account/logins/${encodeURIComponent(id)}`),
+  revokeOtherLogins: () => request<{ signedOut: number }>('POST', '/api/account/logins/revoke-others'),
   health: () => request<HealthResponse>('GET', '/api/health'),
   sessions: () => request<{ sessions: SessionInfo[]; max: number }>('GET', '/api/sessions'),
   session: (id: string) => request<SessionInfo>('GET', `/api/sessions/${encodeURIComponent(id)}`),

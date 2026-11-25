@@ -25,7 +25,7 @@ case "$cmd" in
   check-env)
     source "$DIR/lib/common.sh"
     if [[ "$(detect_mode)" == container ]]; then compose exec -T seal-msb node backend/dist/cli/check-env.js
-    else (set -a; . "$MSB_ENV_FILE"; set +a; node "$MSB_APP_DIR/backend/dist/cli/check-env.js"); fi ;;
+    else node --env-file="$MSB_ENV_FILE" "$MSB_APP_DIR/backend/dist/cli/check-env.js"; fi ;;
   hash-password)
     source "$DIR/lib/common.sh"
     if [[ -f "$MSB_APP_DIR/backend/dist/cli/hash-password.js" ]]; then exec node "$MSB_APP_DIR/backend/dist/cli/hash-password.js"

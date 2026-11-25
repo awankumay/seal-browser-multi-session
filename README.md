@@ -22,6 +22,12 @@ persistent profile, viewable and controllable from a PC or Android browser throu
 
 ## Quick start (Bahasa Indonesia)
 
+**Windows / macOS (paling mudah):** pasang Docker Desktop, ekstrak ZIP source aplikasi,
+lalu klik dua kali `installer/Install-Windows.cmd` atau `installer/Install-macOS.command`.
+Panduan: [docs/install-desktop.md](docs/install-desktop.md).
+
+**Ubuntu Server:**
+
 ```bash
 git clone https://github.com/awankumay/seal-browser-multi-session.git
 cd seal-browser-multi-session
@@ -36,7 +42,8 @@ sudo scripts/setup.sh --mode container
 
 Panduan instalasi lengkap (container, Docker atau Podman):
 - **Ubuntu Server 24.04**: [docs/install-ubuntu.md](docs/install-ubuntu.md)
-- **Windows 10/11** (Docker Desktop atau Podman Desktop di WSL2): [docs/install-windows.md](docs/install-windows.md)
+- **Windows / macOS, installer sekali klik**: [docs/install-desktop.md](docs/install-desktop.md)
+- **Windows 10/11 manual** (Docker Desktop atau Podman Desktop di WSL2): [docs/install-windows.md](docs/install-windows.md)
 
 Setelah selesai, buka `https://msb.domainanda.com/`, login sebagai `admin`, buat session
 (misalnya A dan B), lalu tekan **Start** dan **Open viewer**.
@@ -59,6 +66,7 @@ Untuk 4 session: ubah `MAX_SESSIONS=4` di file env lalu `sudo scripts/msb.sh res
 
 ## Documentation
 - [How To Install: Ubuntu Server](docs/install-ubuntu.md) (container, Docker/Podman, Bahasa Indonesia)
+- [How To Install: Windows/macOS installer](docs/install-desktop.md) (sekali klik, Bahasa Indonesia)
 - [How To Install: Windows 10/11](docs/install-windows.md) (Docker Desktop/Podman Desktop, Bahasa Indonesia)
 - [Installation](docs/installation.md): standalone, container, Podman, HTTPS, VPN
 - [Operations](docs/operations.md): start/stop, logs, update, backup, scaling, sizing

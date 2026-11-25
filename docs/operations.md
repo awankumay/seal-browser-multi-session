@@ -16,6 +16,17 @@ back automatically (staggered by `BOOT_START_STAGGER_MS`).
 Individual sessions are started/stopped/restarted from the dashboard; stopping one never
 touches the others.
 
+## Admin account (Profil, Keamanan)
+The avatar at the top right opens **Profil** (display name) and **Keamanan** (change the
+password, see which browsers are logged in and sign them out) and **Keluar**. A password changed
+there is stored hashed in `DATA_DIR/state/admin-account.json` and survives restarts.
+
+Forgot it? Set a new one from the server and restart: installer menu *Ganti password admin*, or
+`scripts/msb.sh hash-password` and put the result in `ADMIN_PASSWORD_HASH`. A changed
+`ADMIN_PASSWORD_HASH` always replaces the password set in the dashboard.
+
+The name in the header, login page and tab title is `APP_NAME` (default *Seal Miriel Sessions*).
+
 ## Logs
 ```bash
 scripts/msb.sh logs app -f          # backend log (JSON, pino)
@@ -188,6 +199,13 @@ the dashboard chrome so the screen shows only the game. The browser goes full sc
 - **Phone, landscape:** the game uses the full height; small translucent buttons float at the side
   edges. Left: **⋯**, **Pintas**, **⌨**. Right: **✥ Pad** (the game picture becomes the dashboard
   trackpad, Klik Kiri / Klik Kanan appear) and **Spasi**.
+- **Landscape without the phone's auto-rotate:** the **⟳** button next to **⋯** in portrait (or
+  **Putar ke landscape** in the menu) switches to landscape while auto-rotate stays off. Android
+  Chrome enters full screen and locks the screen to landscape. iPhone (and Android when the lock is
+  refused) turns the dashboard view itself 90°: hold the phone sideways with its top to the left.
+  Touches, Pad and the keyboard follow the turned view. **↺** on the left rail (or **Kembali ke
+  portrait** in the menu) goes back. The choice is remembered per browser. In iPhone Safari (not
+  the home-screen icon) Safari's bars take part of the long side, so the turned picture is smaller.
 - **iPhone:** Safari has no full screen for web pages, so its bars stay. Add the dashboard to the home
   screen (Share → Add to Home Screen) and open it from the icon: it then runs without Safari's bars
   (log in once more there). The game menu shows this hint on iPhone.

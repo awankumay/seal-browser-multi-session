@@ -253,7 +253,7 @@ setup_standalone() {
   run chown root:"$MSB_USER" "$MSB_ENV_FILE"
   run chmod 0640 "$MSB_ENV_FILE"
   info "validating env file"
-  [[ "$DRY_RUN" == 1 ]] || (set -a; . "$MSB_ENV_FILE"; set +a; node "$MSB_APP_DIR/backend/dist/cli/check-env.js")
+  [[ "$DRY_RUN" == 1 ]] || node --env-file="$MSB_ENV_FILE" "$MSB_APP_DIR/backend/dist/cli/check-env.js"
   save_mode standalone
   install_systemd
   (( NGINX )) && install_nginx

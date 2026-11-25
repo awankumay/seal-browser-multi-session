@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import type { AuthStatus } from '@seal-msb/shared';
 import { api, ApiRequestError } from '@/api';
 import { Logo } from '@/components/common';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -6,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 
-export function LoginPage({ onLoggedIn }: { onLoggedIn: (username: string) => void }) {
+export function LoginPage({ brand, onLoggedIn }: { brand: string; onLoggedIn: (status: AuthStatus) => void }) {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -19,7 +20,7 @@ export function LoginPage({ onLoggedIn }: { onLoggedIn: (username: string) => vo
     try {
       const s = await api.login(username, password);
       setPassword('');
-      onLoggedIn(s.username ?? username);
+      onLoggedIn({ ...s, username: s.username ?? username });
     } catch (err) {
       const ae = err as ApiRequestError;
       setError(
@@ -40,7 +41,7 @@ export function LoginPage({ onLoggedIn }: { onLoggedIn: (username: string) => vo
         <div className="flex flex-col items-start gap-3">
           <Logo size={36} />
           <div>
-            <h1 className="m-0 text-[22px] font-semibold">Masuk ke Seal Miriel Sessions</h1>
+            <h1 className="m-0 text-[22px] font-semibold">Masuk ke {brand}</h1>
             <p className="m-0 mt-1 text-muted-foreground">Khusus administrator server ini.</p>
           </div>
         </div>

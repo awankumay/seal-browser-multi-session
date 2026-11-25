@@ -32,6 +32,8 @@ const envSchema = z.object({
   RUNTIME_DIR: optionalString,
   FRONTEND_DIST: optionalString,
 
+  APP_NAME: optionalString.pipe(z.string().max(40).optional()),
+
   GAME_URL: z.url({ protocol: /^https?$/ }).default('https://seal-miriel.my.id/'),
   ALLOWED_START_ORIGINS: optionalString,
   MAX_SESSIONS: int(2, 1, HARD_MAX_SESSIONS),
@@ -90,6 +92,8 @@ export interface AppConfig {
   port: number;
   trustProxy: boolean | string;
   logLevel: string;
+  /** Name shown in the dashboard header, login page and tab title. */
+  appName: string;
   paths: { data: string; sessions: string; state: string; logs: string; runtime: string; frontendDist: string | null };
   gameUrl: string;
   allowedStartOrigins: string[];
@@ -200,6 +204,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, version = '0.1.
       runtime: path.resolve(e.RUNTIME_DIR ?? path.join(os.tmpdir(), `seal-msb-${process.getuid?.() ?? 'user'}`)),
       frontendDist: e.FRONTEND_DIST ? path.resolve(e.FRONTEND_DIST) : null,
     },
+    appName: e.APP_NAME ?? 'Seal Miriel Sessions',
     gameUrl: e.GAME_URL,
     allowedStartOrigins,
     maxSessions: e.MAX_SESSIONS,
