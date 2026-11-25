@@ -808,7 +808,8 @@ test('account menu: Profil name, Keamanan devices and password change', { skip, 
   await p.screenshot({ path: path.join(shots, '33-account-security-phone.png'), fullPage: true });
 
   await page.goto(`${BASE}/account/security`);
-  await page.getByText('Chrome di Android').waitFor();
+  // earlier tests' phone logins are listed too
+  await page.getByText('Chrome di Android').first().waitFor();
   await page.getByRole('button', { name: 'Ubah password' }).click();
   await page.getByLabel('Password saat ini').fill('salah sekali ya');
   await page.getByLabel('Password baru', { exact: true }).fill(NEW_PASSWORD);
@@ -817,8 +818,8 @@ test('account menu: Profil name, Keamanan devices and password change', { skip, 
   await page.getByText('Password saat ini salah.').waitFor();
   await page.getByLabel('Password saat ini').fill(PASSWORD);
   await page.getByRole('button', { name: 'Simpan password' }).click();
-  await page.getByText('1 perangkat lain sudah dikeluarkan').waitFor();
-  await page.getByText('Chrome di Android').waitFor({ state: 'detached' });
+  await page.getByText(/\d+ perangkat lain sudah dikeluarkan/).waitFor();
+  await waitUntil(async () => (await page.getByTestId('devices').locator('li').count()) === 1, 10_000, 'other logins still listed');
   await page.screenshot({ path: path.join(shots, '34-account-security.png'), fullPage: true });
 
   // the phone was signed out; the old password no longer works, the new one does
