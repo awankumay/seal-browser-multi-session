@@ -16,6 +16,17 @@ back automatically (staggered by `BOOT_START_STAGGER_MS`).
 Individual sessions are started/stopped/restarted from the dashboard; stopping one never
 touches the others.
 
+## Admin account (Profil, Keamanan)
+The avatar at the top right opens **Profil** (display name) and **Keamanan** (change the
+password, see which browsers are logged in and sign them out) and **Keluar**. A password changed
+there is stored hashed in `DATA_DIR/state/admin-account.json` and survives restarts.
+
+Forgot it? Set a new one from the server and restart: installer menu *Ganti password admin*, or
+`scripts/msb.sh hash-password` and put the result in `ADMIN_PASSWORD_HASH`. A changed
+`ADMIN_PASSWORD_HASH` always replaces the password set in the dashboard.
+
+The name in the header, login page and tab title is `APP_NAME` (default *Seal Miriel Sessions*).
+
 ## Logs
 ```bash
 scripts/msb.sh logs app -f          # backend log (JSON, pino)

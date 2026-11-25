@@ -102,6 +102,8 @@ before(async () => {
     LOG_LEVEL: 'warn',
     // the tests poll the API several times a second on top of the dashboard's own polling
     API_RATE_LIMIT_PER_MINUTE: '1000',
+    // several logins across tests (and the account test's wrong-password check)
+    LOGIN_RATE_LIMIT_MAX: '50',
   };
   await startServer();
   browser = await chromium.launch();
@@ -765,4 +767,68 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
   });
 
   await ctx.close();
+});
+
+test('account menu: Profil name, Keamanan devices and password change', { skip, timeout: 120_000 }, async () => {
+  const NEW_PASSWORD = 'password baru e2e 456';
+  const loginAs = async (p, password) => {
+    await p.goto(BASE);
+    await p.getByLabel('Username').fill('admin');
+    await p.getByLabel('Password').fill(password);
+    await p.getByRole('button', { name: 'Masuk', exact: true }).click();
+    await p.getByRole('heading', { name: 'Sesi', exact: true }).waitFor();
+  };
+  const desk = await browser.newContext({ viewport: { width: 1280, height: 860 } });
+  const page = await desk.newPage();
+  await loginAs(page, PASSWORD);
+  assert.equal(await page.title(), 'Seal Miriel Sessions');
+
+  // the avatar opens the account menu with Profil, Keamanan and Keluar
+  await page.getByRole('button', { name: 'Akun: admin' }).click();
+  await page.getByRole('link', { name: 'Keamanan' }).waitFor();
+  await page.getByRole('button', { name: 'Keluar' }).waitFor();
+  await page.waitForTimeout(400); // let the open animation finish
+  await page.screenshot({ path: path.join(shots, '30-account-menu.png') });
+  await page.getByRole('link', { name: 'Profil' }).click();
+  await page.getByLabel('Nama tampilan').fill('Andika');
+  await page.getByRole('button', { name: 'Simpan perubahan' }).click();
+  await page.getByRole('button', { name: 'Akun: Andika' }).waitFor();
+  await page.screenshot({ path: path.join(shots, '31-account-profile.png') });
+
+  // a phone login shows up on Keamanan and the bottom sheet menu works
+  const phone = await browser.newContext({ ...devices['Pixel 7'] });
+  const p = await phone.newPage();
+  await loginAs(p, PASSWORD);
+  await p.getByRole('button', { name: 'Akun: Andika' }).tap();
+  await p.getByRole('dialog').getByRole('link', { name: 'Keamanan' }).waitFor();
+  await p.waitForTimeout(600);
+  await p.screenshot({ path: path.join(shots, '32-account-menu-phone.png') });
+  await p.getByRole('dialog').getByRole('link', { name: 'Keamanan' }).tap();
+  await p.getByText('Perangkat ini').waitFor();
+  await p.screenshot({ path: path.join(shots, '33-account-security-phone.png'), fullPage: true });
+
+  await page.goto(`${BASE}/account/security`);
+  await page.getByText('Chrome di Android').waitFor();
+  await page.getByRole('button', { name: 'Ubah password' }).click();
+  await page.getByLabel('Password saat ini').fill('salah sekali ya');
+  await page.getByLabel('Password baru', { exact: true }).fill(NEW_PASSWORD);
+  await page.getByLabel('Ulangi password baru').fill(NEW_PASSWORD);
+  await page.getByRole('button', { name: 'Simpan password' }).click();
+  await page.getByText('Password saat ini salah.').waitFor();
+  await page.getByLabel('Password saat ini').fill(PASSWORD);
+  await page.getByRole('button', { name: 'Simpan password' }).click();
+  await page.getByText('1 perangkat lain sudah dikeluarkan').waitFor();
+  await page.getByText('Chrome di Android').waitFor({ state: 'detached' });
+  await page.screenshot({ path: path.join(shots, '34-account-security.png'), fullPage: true });
+
+  // the phone was signed out; the old password no longer works, the new one does
+  await p.reload();
+  await p.getByLabel('Username').waitFor();
+  await p.getByLabel('Username').fill('admin');
+  await p.getByLabel('Password').fill(PASSWORD);
+  await p.getByRole('button', { name: 'Masuk', exact: true }).click();
+  await p.getByText('Username atau password salah').waitFor();
+  await loginAs(p, NEW_PASSWORD);
+  await phone.close();
+  await desk.close();
 });
