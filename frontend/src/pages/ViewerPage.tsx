@@ -18,6 +18,7 @@ import { LivePreview, openRfb } from '../components/LivePreview';
 import { StreamStatsOverlay } from '../components/StreamStats';
 import { DirectTouchLayer, GameConnCard, GameHandle, GameMenu, GamePad, HoldKey, IOS, STANDALONE, useFullscreen, useMedia, useWakeLock } from '../components/GameControls';
 import { lockLandscape, patchRects, setRotatedRoot, unlockOrientation } from '../rotation';
+import { loadPanMode, savePanMode, type PanMode } from '../multiTouch';
 import { loadGameControl, loadGameFlag, saveGameControl, saveGameFlag, type GameControl, type GameLayout } from '../gameMode';
 
 
@@ -171,6 +172,7 @@ export function ViewerPage({ id }: { id: string }) {
   const [fsHint, setFsHint] = useState(false);
   // phones: how a finger on the game acts (direct touch by default; trackpad / keyboard on request)
   const [ctl, setCtl] = useState<GameControl>(loadGameControl);
+  const [panMode, setPanMode] = useState<PanMode>(loadPanMode);
   const [iosHint, setIosHint] = useState(false);
   const isFs = useFullscreen();
   const portraitPhone = !useMedia('(orientation: landscape)');
@@ -321,6 +323,17 @@ export function ViewerPage({ id }: { id: string }) {
           : undefined
       }
       fullscreen={inGame && FS_SUPPORTED && !isFs ? requestFs : undefined}
+      pan={
+        inGame && touch
+          ? {
+              mode: panMode,
+              onMode: (m) => {
+                setPanMode(m);
+                savePanMode(m);
+              },
+            }
+          : undefined
+      }
     />
   );
   const settings = settingsFor(false);
@@ -380,7 +393,7 @@ export function ViewerPage({ id }: { id: string }) {
       {game && sideCols && ctl === 'trackpad' && conn === 'connected' && (
         <GamePad key={`${id}-${attempt}`} stageRef={stageRef} cursorRef={cursorRef} buttonsIn={rightCol} />
       )}
-      {game && touch && ctl !== 'trackpad' && conn === 'connected' && <DirectTouchLayer stageRef={stageRef} />}
+      {game && touch && ctl !== 'trackpad' && conn === 'connected' && <DirectTouchLayer stageRef={stageRef} getRfb={getRfb} panMode={panMode} />}
       {game && !touch && (
         <GameHandle open={menu} onToggle={() => setMenu((v) => !v)} alert={lost}>
           {menuEl}

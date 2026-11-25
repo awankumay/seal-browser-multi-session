@@ -645,6 +645,29 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
     assert.equal(await p.locator('body > canvas').evaluateAll((cs) => cs.filter((c) => getComputedStyle(c).display !== 'none' && getComputedStyle(c).visibility !== 'hidden').length), 0, 'a mouse arrow is drawn over the game');
     await p.screenshot({ path: path.join(shots, '19a-game-phone-portrait-direct.png') });
 
+    // two fingers: VNC has one pointer, so pinch = mouse wheel and a two-finger drag = right-button drag
+    const cdp = await phone.newCDPSession(p);
+    const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+    const mx = screenBox.x + screenBox.width / 2;
+    const my = screenBox.y + screenBox.height / 2;
+    const fingers = async (from, to, steps = 10) => {
+      await touch('touchStart', from);
+      for (let i = 1; i <= steps; i++) {
+        await touch('touchMove', from.map(([x, y], k) => [x + ((to[k][0] - x) * i) / steps, y + ((to[k][1] - y) * i) / steps]));
+        await p.waitForTimeout(16);
+      }
+      await touch('touchEnd', []);
+    };
+    const tPinch = await title();
+    await fingers([[mx - 30, my], [mx + 30, my]], [[mx - 120, my], [mx + 120, my]]);
+    await waitUntil(async () => (await title()) === 'wheel:up', 15_000, `spreading two fingers did not send wheel up (title ${await title()}, before ${tPinch})`);
+    await fingers([[mx - 120, my], [mx + 120, my]], [[mx - 30, my], [mx + 30, my]]);
+    await waitUntil(async () => (await title()) === 'wheel:down', 15_000, 'pinching did not send wheel down');
+    await fingers([[mx - 40, my], [mx + 40, my]], [[mx + 60, my], [mx + 140, my]]);
+    await waitUntil(async () => (await title()) === 'drag:2', 15_000, `two-finger drag did not right-drag (title ${await title()})`);
+    // none of it clicked the left button
+    assert.ok(!(await title()).startsWith('clicked:'), 'a two-finger gesture left-clicked');
+
     // Trackpad on request: it sits under the game, nothing covers the game
     await p.getByRole('button', { name: 'Trackpad', exact: true }).tap();
     const pad = p.getByTestId('trackpad-surface');

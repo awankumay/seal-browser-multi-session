@@ -1,5 +1,6 @@
 import { useId, type ReactNode } from 'react';
-import { ChartLineIcon, ImageIcon, Maximize2Icon, PanelRightIcon, RotateCwIcon, ScalingIcon, ZapIcon } from 'lucide-react';
+import { ChartLineIcon, HandIcon, ImageIcon, Maximize2Icon, PanelRightIcon, RotateCwIcon, ScalingIcon, ZapIcon } from 'lucide-react';
+import type { PanMode } from '../multiTouch';
 import { Switch } from '@/components/ui/switch';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 
@@ -20,6 +21,8 @@ export interface ViewerSettingsProps {
   landscape?: Toggle;
   /** Browser full screen, offered while it is off. */
   fullscreen?: () => void;
+  /** Phones in game mode with Sentuh langsung: what a two-finger drag sends. */
+  pan?: { mode: PanMode; onMode: (m: PanMode) => void };
 }
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
@@ -53,6 +56,12 @@ function SwitchRow({ icon, label, hint, value }: { icon: ReactNode; label: strin
   );
 }
 
+const PANS: [PanMode, string][] = [
+  ['right', 'Klik kanan'],
+  ['middle', 'Klik tengah'],
+  ['arrows', 'Panah ← →'],
+];
+
 const QUALITIES: [Quality, string][] = [
   ['high', 'Tinggi'],
   ['medium', 'Sedang'],
@@ -63,7 +72,7 @@ const QUALITIES: [Quality, string][] = [
  * The viewer's less-used settings in one list: the "Tampilan" sheet / popover
  * and the game-mode menu show the same rows.
  */
-export function ViewerSettings({ scale, onScale, quality, onQuality, stats, pins, rail, landscape, fullscreen }: ViewerSettingsProps) {
+export function ViewerSettings({ scale, onScale, quality, onQuality, stats, pins, rail, landscape, fullscreen, pan }: ViewerSettingsProps) {
   return (
     <div className="flex flex-col" data-testid="viewer-settings">
       <Group title="Layar">
@@ -82,6 +91,20 @@ export function ViewerSettings({ scale, onScale, quality, onQuality, stats, pins
           </Row>
         )}
       </Group>
+      {pan && (
+        <Group title="Sentuh">
+          <Row icon={<HandIcon />} label="Geser 2 jari" hint="Cubit = zoom (scroll). Geser 2 jari dikirim sebagai:">
+            <span />
+          </Row>
+          <ToggleGroup type="single" value={pan.mode} onValueChange={(v) => v && pan.onMode(v as PanMode)} aria-label="Geser 2 jari" className="grid w-full grid-cols-3">
+            {PANS.map(([m, label]) => (
+              <ToggleGroupItem key={m} value={m}>
+                {label}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        </Group>
+      )}
       <Group title="Stream">
         <Row icon={<ImageIcon />} label="Kualitas gambar" hint="Hemat = lebih lancar di koneksi lambat">
           <span />

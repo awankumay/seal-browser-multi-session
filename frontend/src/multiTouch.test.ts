@@ -1,0 +1,161 @@
+import { describe, expect, it } from 'vitest';
+import { ArrowPan, MultiTouchGestures, parsePanMode, type MultiTouchHandlers } from './multiTouch';
+
+function setup() {
+  const events: string[] = [];
+  let fire: (() => void) | null = null;
+  const h: MultiTouchHandlers = {
+    press: (x, y) => events.push(`press ${x},${y}`),
+    move: (x, y) => events.push(`move ${x},${y}`),
+    release: (x, y) => events.push(`release ${x},${y}`),
+    zoom: (s, x, y) => events.push(`zoom ${s} @${x},${y}`),
+    panStart: (x, y) => events.push(`panStart ${x},${y}`),
+    panMove: (x, y, dx, dy) => events.push(`pan ${dx},${dy}`),
+    panEnd: () => events.push('panEnd'),
+  };
+  const g = new MultiTouchGestures(h, {
+    later: (fn) => {
+      fire = fn;
+      return () => {
+        fire = null;
+      };
+    },
+  });
+  return { g, events, tick: () => fire?.() };
+}
+
+describe('MultiTouchGestures: one finger', () => {
+  it('presses after the wait, drags, releases', () => {
+    const { g, events, tick } = setup();
+    g.down(1, 10, 10);
+    expect(events).toEqual([]);
+    tick();
+    g.move(1, 12, 11);
+    g.up(1);
+    expect(events).toEqual(['press 10,10', 'move 12,11', 'release 12,11']);
+    expect(g.current).toBe('idle');
+  });
+
+  it('presses at once when the finger moves before the wait ends', () => {
+    const { g, events } = setup();
+    g.down(1, 10, 10);
+    g.move(1, 30, 10);
+    expect(events).toEqual(['press 10,10', 'move 30,10']);
+  });
+
+  it('a quick tap clicks', () => {
+    const { g, events } = setup();
+    g.down(1, 5, 5);
+    g.up(1);
+    expect(events).toEqual(['press 5,5', 'release 5,5']);
+  });
+
+  it('a cancelled touch never clicks', () => {
+    const { g, events } = setup();
+    g.down(1, 5, 5);
+    g.cancel(1);
+    expect(events).toEqual([]);
+    expect(g.current).toBe('idle');
+  });
+});
+
+describe('MultiTouchGestures: two fingers', () => {
+  it('a second finger before the wait cancels the click', () => {
+    const { g, events, tick } = setup();
+    g.down(1, 100, 100);
+    g.down(2, 200, 100);
+    tick();
+    g.up(1);
+    g.up(2);
+    expect(events).toEqual([]);
+  });
+
+  it('a second finger after the press releases the button first', () => {
+    const { g, events, tick } = setup();
+    g.down(1, 100, 100);
+    tick();
+    g.down(2, 200, 100);
+    expect(events).toEqual(['press 100,100', 'release 100,100']);
+  });
+
+  it('spreading the fingers zooms in, pinching zooms out, at the centre', () => {
+    const { g, events } = setup();
+    g.down(1, 100, 100);
+    g.down(2, 200, 100);
+    g.move(2, 280, 100); // distance 100 -> 180: two 36 px steps
+    expect(events).toEqual(['zoom 1 @190,100', 'zoom 1 @190,100']);
+    events.length = 0;
+    g.move(2, 150, 100); // 180 -> 50
+    expect(events.filter((e) => e.startsWith('zoom -1')).length).toBe(3);
+    expect(events.every((e) => e.startsWith('zoom -1'))).toBe(true);
+  });
+
+  it('dragging both fingers the same way pans, and lifting ends it', () => {
+    const { g, events } = setup();
+    g.down(1, 100, 100);
+    g.down(2, 200, 100);
+    g.move(1, 130, 100);
+    g.move(2, 230, 100);
+    g.move(1, 160, 100);
+    g.up(1);
+    g.move(2, 400, 100); // the finger left behind does nothing
+    g.up(2);
+    expect(events).toEqual(['panStart 150,100', 'pan 30,0', 'pan 15,0', 'panEnd']);
+    expect(g.current).toBe('idle');
+  });
+
+  it('a fast swipe reported one finger at a time is a pan, not a pinch', () => {
+    const { g, events } = setup();
+    g.down(1, 100, 100);
+    g.down(2, 200, 100);
+    g.move(1, 135, 100); // finger 2 has not reported yet: distance shrank by 35
+    g.move(2, 235, 100);
+    expect(events[0]).toBe('panStart 150,100');
+    expect(events.some((e) => e.startsWith('zoom'))).toBe(false);
+  });
+
+  it('small jitter is neither pinch nor pan', () => {
+    const { g, events } = setup();
+    g.down(1, 100, 100);
+    g.down(2, 200, 100);
+    g.move(1, 104, 103);
+    g.up(1);
+    g.up(2);
+    expect(events).toEqual([]);
+  });
+
+  it('a third finger is ignored; reset lets go of a pan', () => {
+    const { g, events } = setup();
+    g.down(1, 100, 100);
+    g.down(2, 200, 100);
+    g.down(3, 300, 300);
+    g.move(3, 0, 0);
+    g.move(1, 120, 140);
+    g.move(2, 220, 140);
+    g.reset();
+    expect(events[0]).toBe('panStart 150,100');
+    expect(events.at(-1)).toBe('panEnd');
+    expect(g.current).toBe('idle');
+  });
+});
+
+describe('ArrowPan', () => {
+  it('holds the arrow of the travel direction and switches on a turn back', () => {
+    const keys: string[] = [];
+    const a = new ArrowPan((k, d) => keys.push(`${k}:${d ? 'down' : 'up'}`), 10);
+    a.move(4);
+    expect(keys).toEqual([]);
+    a.move(8);
+    a.move(30);
+    a.move(-15);
+    a.move(-10);
+    a.end();
+    expect(keys).toEqual(['ArrowRight:down', 'ArrowRight:up', 'ArrowLeft:down', 'ArrowLeft:up']);
+  });
+});
+
+it('parsePanMode falls back to right-button drag', () => {
+  expect(parsePanMode('arrows')).toBe('arrows');
+  expect(parsePanMode('x')).toBe('right');
+  expect(parsePanMode(null)).toBe('right');
+});
