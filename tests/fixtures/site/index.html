@@ -31,6 +31,7 @@
     document.title = (e.button === 2 ? 'rclicked:' : 'clicked:') + e.clientX + ',' + e.clientY;
     document.getElementById('field').focus();
   });
+  document.addEventListener('mousemove', (e) => { if (e.buttons) document.title = 'drag:' + e.buttons; });
   document.addEventListener('contextmenu', (e) => e.preventDefault());
   document.addEventListener('wheel', (e) => { document.title = 'wheel:' + (e.deltaY > 0 ? 'down' : 'up'); });
   document.addEventListener('keydown', (e) => {
