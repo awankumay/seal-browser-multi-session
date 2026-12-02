@@ -650,9 +650,8 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
     const touch = (type, points) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
     const mx = screenBox.x + screenBox.width / 2;
     const my = screenBox.y + screenBox.height / 2;
-    const fingers = async (from, to, steps = 10, holdMs = 0) => {
+    const fingers = async (from, to, steps = 10) => {
       await touch('touchStart', from);
-      if (holdMs) await p.waitForTimeout(holdMs);
       for (let i = 1; i <= steps; i++) {
         await touch('touchMove', from.map(([x, y], k) => [x + ((to[k][0] - x) * i) / steps, y + ((to[k][1] - y) * i) / steps]));
         await p.waitForTimeout(16);
@@ -671,9 +670,9 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
     await waitUntil(async () => (await title()) === 'wheel:down', 15_000, `two fingers up did not scroll down (title ${await title()})`);
     await fingers([[mx - 40, my - 60], [mx + 40, my - 60]], [[mx - 40, my + 60], [mx + 40, my + 60]]);
     await waitUntil(async () => (await title()) === 'wheel:up', 15_000, `two fingers down did not scroll up (title ${await title()})`);
-    // two fingers held still first, then dragged up or down = right-button drag (pan the map vertically)
-    await fingers([[mx - 40, my + 60], [mx + 40, my + 60]], [[mx - 40, my - 60], [mx + 40, my - 60]], 10, 450);
-    await waitUntil(async () => (await title()) === 'drag:2', 15_000, `held two-finger drag up did not right-drag (title ${await title()})`);
+    // one finger resting, the other dragged up = right-button drag (pan the view vertically)
+    await fingers([[mx - 60, my + 60], [mx + 40, my + 60]], [[mx - 59, my + 60], [mx + 40, my - 60]]);
+    await waitUntil(async () => (await title()) === 'drag:2', 15_000, `one finger resting + the other dragged up did not right-drag (title ${await title()})`);
     // none of it clicked the left button
     assert.ok(!(await title()).startsWith('clicked:'), 'a two-finger gesture left-clicked');
 
