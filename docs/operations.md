@@ -122,7 +122,9 @@ on your server before and after with `pidstat -C 'x11vnc|node|chrom' 5` and `nlo
 With two or more sessions, each dashboard tile has a checkbox and a bar above the tiles runs one action
 on the selected sessions: **Start**, **Reload game**, **Restart** or **Stop**.
 
-- Sessions are handled one at a time, 3 seconds apart, so several Chromium starts do not saturate the CPU.
+- The dashboard sends the action for all selected sessions at once, so the server finishes the batch even
+  if the tab is closed or a phone puts it to sleep. Stop runs in parallel; browser launches (Start,
+  Restart) are spaced `BOOT_START_STAGGER_MS` apart (default 3 s) by the server so they do not saturate the CPU.
 - A button is disabled when no selected session can take that action; sessions in the wrong state are
   skipped and counted in the result toast (e.g. "Reload game: 1 done, 1 skipped").
 - **Restart** and **Stop** ask for confirmation first. A failure on one session does not stop the rest.
