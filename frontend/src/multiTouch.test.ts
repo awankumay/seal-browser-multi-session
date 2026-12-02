@@ -14,7 +14,9 @@ function setup() {
     panMove: (x, y, dx, dy) => events.push(`pan ${dx},${dy}`),
     panEnd: () => events.push('panEnd'),
   };
+  let t = 0;
   const g = new MultiTouchGestures(h, {
+    now: () => t,
     later: (fn) => {
       fire = fn;
       return () => {
@@ -22,7 +24,7 @@ function setup() {
       };
     },
   });
-  return { g, events, tick: () => fire?.() };
+  return { g, events, tick: () => fire?.(), wait: (ms: number) => (t += ms) };
 }
 
 describe('MultiTouchGestures: one finger', () => {
@@ -136,6 +138,21 @@ describe('MultiTouchGestures: two fingers', () => {
     g.up(1);
     g.up(2);
     expect(events.includes('panEnd')).toBe(false);
+  });
+
+  it('two fingers held still first, then dragged up, pan instead of scrolling', () => {
+    const { g, events, wait } = setup();
+    g.down(1, 100, 300);
+    g.down(2, 200, 300);
+    wait(350);
+    for (let y = 290; y >= 240; y -= 10) {
+      g.move(1, 100, y);
+      g.move(2, 200, y);
+    }
+    g.up(1);
+    expect(events[0]).toBe('panStart 150,300');
+    expect(events.some((e) => e.startsWith('scroll'))).toBe(false);
+    expect(events.at(-1)).toBe('panEnd');
   });
 
   it('small jitter is neither pinch nor pan', () => {

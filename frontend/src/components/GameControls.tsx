@@ -407,7 +407,7 @@ export function DirectTouchLayer({ stageRef, getRfb, panMode }: { stageRef: RefO
     <div
       className="game-direct"
       data-testid="direct-touch"
-      aria-label="Sentuh langsung: sentuh dan geser di layar game, cubit untuk zoom, dua jari atas bawah untuk scroll, dua jari kanan kiri untuk menggeser"
+      aria-label="Sentuh langsung: sentuh dan geser di layar game, cubit untuk zoom, dua jari atas bawah untuk scroll, dua jari kanan kiri, atau tahan dua jari lalu geser, untuk menggeser peta"
       onPointerDown={(e) => {
         e.preventDefault();
         e.currentTarget.setPointerCapture(e.pointerId);
