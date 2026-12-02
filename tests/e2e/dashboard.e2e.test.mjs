@@ -665,6 +665,11 @@ test('operator flow: login, two sessions, remote control, isolation, crash, rest
     await waitUntil(async () => (await title()) === 'wheel:down', 15_000, 'pinching did not send wheel down');
     await fingers([[mx - 40, my], [mx + 40, my]], [[mx + 60, my], [mx + 140, my]]);
     await waitUntil(async () => (await title()) === 'drag:2', 15_000, `two-finger drag did not right-drag (title ${await title()})`);
+    // two fingers up / down together = wheel (bags, menus), natural direction like the trackpad
+    await fingers([[mx - 40, my + 60], [mx + 40, my + 60]], [[mx - 40, my - 60], [mx + 40, my - 60]]);
+    await waitUntil(async () => (await title()) === 'wheel:down', 15_000, `two fingers up did not scroll down (title ${await title()})`);
+    await fingers([[mx - 40, my - 60], [mx + 40, my - 60]], [[mx - 40, my + 60], [mx + 40, my + 60]]);
+    await waitUntil(async () => (await title()) === 'wheel:up', 15_000, `two fingers down did not scroll up (title ${await title()})`);
     // none of it clicked the left button
     assert.ok(!(await title()).startsWith('clicked:'), 'a two-finger gesture left-clicked');
 
