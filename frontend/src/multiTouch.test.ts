@@ -83,10 +83,11 @@ describe('MultiTouchGestures: two fingers', () => {
     const { g, events } = setup();
     g.down(1, 100, 100);
     g.down(2, 200, 100);
-    g.move(2, 280, 100); // distance 100 -> 180: two 36 px steps
-    expect(events).toEqual(['zoom 1 @190,100', 'zoom 1 @190,100']);
+    g.move(1, 60, 100);
+    g.move(2, 240, 100); // distance 100 -> 180: two 36 px steps
+    expect(events).toEqual(['zoom 1 @150,100', 'zoom 1 @150,100']);
     events.length = 0;
-    g.move(2, 150, 100); // 180 -> 50
+    g.move(2, 110, 100); // 180 -> 50
     expect(events.filter((e) => e.startsWith('zoom -1')).length).toBe(3);
     expect(events.every((e) => e.startsWith('zoom -1'))).toBe(true);
   });
@@ -136,6 +137,21 @@ describe('MultiTouchGestures: two fingers', () => {
     g.up(1);
     g.up(2);
     expect(events.includes('panEnd')).toBe(false);
+  });
+
+  it('one finger resting, the other dragged up, pans along with the moving finger', () => {
+    const { g, events } = setup();
+    g.down(1, 100, 300);
+    g.down(2, 200, 300);
+    g.move(1, 101, 300); // the resting finger jitters: it is there, just not moving
+    for (let y = 290; y >= 240; y -= 10) g.move(2, 200, y);
+    g.up(1);
+    expect(events[0]).toBe('panStart 200,300');
+    const moves = events.filter((e) => e.startsWith('pan ')).map((e) => e.slice(4).split(',').map(Number));
+    expect(moves.every(([dx]) => dx === 0)).toBe(true);
+    expect(moves.reduce((sum, [, dy]) => sum + dy!, 0)).toBe(-60);
+    expect(events.some((e) => e.startsWith('scroll') || e.startsWith('zoom'))).toBe(false);
+    expect(events.at(-1)).toBe('panEnd');
   });
 
   it('small jitter is neither pinch nor pan', () => {
