@@ -93,7 +93,7 @@ export function ViewerSettings({ scale, onScale, quality, onQuality, stats, pins
       </Group>
       {pan && (
         <Group title="Sentuh">
-          <Row icon={<HandIcon />} label="Geser 2 jari" hint="Cubit = zoom. 2 jari atas/bawah = scroll (tas, menu). 2 jari kanan/kiri, atau tahan 2 jari sebentar lalu geser ke mana saja = geser peta, dikirim sebagai:">
+          <Row icon={<HandIcon />} label="Geser 2 jari" hint="Cubit = zoom. 2 jari atas/bawah = scroll (tas, menu). Tahan 1 jari, geser jari lain ke mana saja = geser view game, dikirim sebagai:">
             <span />
           </Row>
           <ToggleGroup type="single" value={pan.mode} onValueChange={(v) => v && pan.onMode(v as PanMode)} aria-label="Geser 2 jari" className="grid w-full grid-cols-3">
