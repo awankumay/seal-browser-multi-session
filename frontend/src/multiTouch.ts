@@ -5,7 +5,8 @@
  *
  *   1 finger              -> left button down where it lands, drag, up
  *   2 fingers pinch       -> mouse wheel at the pinch centre (spread = wheel up = zoom in)
- *   2 fingers drag        -> pan: right-button drag, middle-button drag or held arrow keys
+ *   2 fingers up / down   -> mouse wheel (scroll bags, lists, menus), natural direction like the trackpad
+ *   2 fingers left / right -> pan: right-button drag, middle-button drag or held arrow keys
  *
  * The left button goes down after a short wait (or as soon as the finger moves),
  * so a second finger landing right after the first cancels it instead of
@@ -41,6 +42,8 @@ export interface MultiTouchHandlers {
   release(x: number, y: number): void;
   /** +1 = zoom in (wheel up), -1 = zoom out (wheel down). */
   zoom(steps: number, x: number, y: number): void;
+  /** +1 = wheel down, -1 = wheel up. */
+  scroll(steps: number, x: number, y: number): void;
   panStart(x: number, y: number): void;
   panMove(x: number, y: number, dx: number, dy: number): void;
   panEnd(): void;
@@ -55,6 +58,8 @@ export interface MultiTouchOptions {
   classifyPx: number;
   /** Change in finger distance per wheel step. */
   pinchStepPx: number;
+  /** Two-finger vertical travel per wheel step (same as the trackpad). */
+  scrollStepPx: number;
   /** Timer, injectable for tests. Returns a cancel function. */
   later: (fn: () => void, ms: number) => () => void;
 }
@@ -64,13 +69,14 @@ const DEFAULTS: MultiTouchOptions = {
   slopPx: 8,
   classifyPx: 14,
   pinchStepPx: 36,
+  scrollStepPx: 18,
   later: (fn, ms) => {
     const t = setTimeout(fn, ms);
     return () => clearTimeout(t);
   },
 };
 
-type State = 'idle' | 'pending' | 'single' | 'two' | 'pinch' | 'pan' | 'done';
+type State = 'idle' | 'pending' | 'single' | 'two' | 'pinch' | 'pan' | 'scroll' | 'done';
 
 interface Pt {
   x: number;
@@ -89,6 +95,7 @@ export class MultiTouchGestures {
   private startMid: Pt = { x: 0, y: 0 };
   private lastMid: Pt = { x: 0, y: 0 };
   private startPts = new Map<number, Pt>();
+  private scrollAcc = 0;
 
   constructor(
     private readonly h: MultiTouchHandlers,
@@ -148,6 +155,7 @@ export class MultiTouchGestures {
       case 'two':
       case 'pinch':
       case 'pan':
+      case 'scroll':
         if (this.pair?.includes(id)) this.twoMove();
         return;
       default:
@@ -192,6 +200,7 @@ export class MultiTouchGestures {
       case 'two':
       case 'pinch':
       case 'pan':
+      case 'scroll':
         if (!this.pair?.includes(id)) return;
         if (this.state === 'pan') this.h.panEnd();
         this.pair = null;
@@ -225,10 +234,11 @@ export class MultiTouchGestures {
   /**
    * Fingers report one at a time, so a fast two-finger swipe briefly looks like
    * a pinch (one finger moved, the other not yet). Decide from both fingers'
-   * own travel: same direction = pan, opposite = pinch; one finger alone has to
-   * go much further to count as a pinch around the other.
+   * own travel: same direction = scroll (mostly up/down) or pan (mostly
+   * sideways), opposite = pinch; one finger alone has to go much further to
+   * count as a pinch around the other.
    */
-  private classify(dist: number): 'pinch' | 'pan' | null {
+  private classify(dist: number): 'pinch' | 'pan' | 'scroll' | null {
     const [a, b] = this.pair!.map((i) => {
       const p = this.pts.get(i)!;
       const s = this.startPts.get(i)!;
@@ -240,7 +250,7 @@ export class MultiTouchGestures {
     const c = this.opts.classifyPx;
     if (Math.min(ma, mb) >= c / 2) {
       const cos = (a.x * b.x + a.y * b.y) / (ma * mb);
-      if (cos > 0.5 && (ma + mb) / 2 >= c) return 'pan';
+      if (cos > 0.5 && (ma + mb) / 2 >= c) return Math.abs(a.y + b.y) > Math.abs(a.x + b.x) ? 'scroll' : 'pan';
       if (cos < 0 && spread >= c) return 'pinch';
       return null;
     }
@@ -254,6 +264,7 @@ export class MultiTouchGestures {
       if (!kind) return;
       this.state = kind;
       if (kind === 'pan') this.h.panStart(this.startMid.x, this.startMid.y);
+      if (kind === 'scroll') this.scrollAcc = 0;
     }
     if (this.state === 'pinch') {
       const step = this.opts.pinchStepPx;
@@ -261,6 +272,14 @@ export class MultiTouchGestures {
         const dir = dist > this.baseDist ? 1 : -1;
         this.h.zoom(dir, mid.x, mid.y);
         this.baseDist += dir * step;
+      }
+    } else if (this.state === 'scroll') {
+      const step = this.opts.scrollStepPx;
+      this.scrollAcc += mid.y - this.lastMid.y;
+      while (Math.abs(this.scrollAcc) >= step) {
+        const down = this.scrollAcc > 0; // fingers moving down = content down = wheel up
+        this.h.scroll(down ? -1 : 1, mid.x, mid.y);
+        this.scrollAcc += down ? -step : step;
       }
     } else {
       this.h.panMove(mid.x, mid.y, mid.x - this.lastMid.x, mid.y - this.lastMid.y);

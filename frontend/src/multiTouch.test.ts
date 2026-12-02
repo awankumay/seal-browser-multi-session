@@ -9,6 +9,7 @@ function setup() {
     move: (x, y) => events.push(`move ${x},${y}`),
     release: (x, y) => events.push(`release ${x},${y}`),
     zoom: (s, x, y) => events.push(`zoom ${s} @${x},${y}`),
+    scroll: (s) => events.push(`scroll ${s}`),
     panStart: (x, y) => events.push(`panStart ${x},${y}`),
     panMove: (x, y, dx, dy) => events.push(`pan ${dx},${dy}`),
     panEnd: () => events.push('panEnd'),
@@ -114,6 +115,29 @@ describe('MultiTouchGestures: two fingers', () => {
     expect(events.some((e) => e.startsWith('zoom'))).toBe(false);
   });
 
+  it('two fingers up / down together scroll (natural direction), no pan', () => {
+    const { g, events } = setup();
+    g.down(1, 100, 300);
+    g.down(2, 200, 300);
+    for (let y = 290; y >= 200; y -= 10) {
+      g.move(1, 100, y);
+      g.move(2, 200, y);
+    }
+    // fingers travelled 100 px up: wheel down, one step per 18 px after the 14 px decision
+    expect(events.length).toBeGreaterThanOrEqual(4);
+    expect(events.every((e) => e === 'scroll 1')).toBe(true);
+    events.length = 0;
+    for (let y = 210; y <= 300; y += 10) {
+      g.move(1, 100, y);
+      g.move(2, 200, y);
+    }
+    expect(events.length).toBeGreaterThanOrEqual(4);
+    expect(events.every((e) => e === 'scroll -1')).toBe(true);
+    g.up(1);
+    g.up(2);
+    expect(events.includes('panEnd')).toBe(false);
+  });
+
   it('small jitter is neither pinch nor pan', () => {
     const { g, events } = setup();
     g.down(1, 100, 100);
@@ -130,8 +154,8 @@ describe('MultiTouchGestures: two fingers', () => {
     g.down(2, 200, 100);
     g.down(3, 300, 300);
     g.move(3, 0, 0);
-    g.move(1, 120, 140);
-    g.move(2, 220, 140);
+    g.move(1, 140, 110);
+    g.move(2, 240, 110);
     g.reset();
     expect(events[0]).toBe('panStart 150,100');
     expect(events.at(-1)).toBe('panEnd');

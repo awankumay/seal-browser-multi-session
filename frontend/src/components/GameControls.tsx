@@ -324,7 +324,7 @@ export function GameConnCard({ conn, message, onReconnect, onExit }: { conn: str
  * releases it. Unlike noVNC's own touch handling there is no 50 px dead zone
  * before a drag starts, so the game's own on-screen trackpad / joystick
  * follows the finger. VNC carries a single pointer, so two fingers become
- * mouse input: pinch = wheel (zoom), two-finger drag = pan (see multiTouch.ts).
+ * mouse input: pinch = wheel (zoom), two fingers up/down = wheel (scroll), sideways = pan (see multiTouch.ts).
  */
 /** Mouse / wheel / key output for the Sentuh langsung gestures, on noVNC's canvas. */
 function directTouch(stage: () => HTMLElement | null, getRfb: () => KeySink | null, getMode: () => PanMode): MultiTouchGestures {
@@ -349,6 +349,10 @@ function directTouch(stage: () => HTMLElement | null, getRfb: () => KeySink | nu
       const p = toView(x, y);
       // noVNC sends one wheel click per 50 px; wheel up (negative) = zoom in
       canvas()?.dispatchEvent(new WheelEvent('wheel', { clientX: p.x, clientY: p.y, deltaY: -steps * 50, deltaMode: 0, bubbles: true, cancelable: true }));
+    },
+    scroll: (steps, x, y) => {
+      const p = toView(x, y);
+      canvas()?.dispatchEvent(new WheelEvent('wheel', { clientX: p.x, clientY: p.y, deltaY: steps * 50, deltaMode: 0, bubbles: true, cancelable: true }));
     },
     panStart: (x, y) => {
       const mode = getMode();
@@ -403,7 +407,7 @@ export function DirectTouchLayer({ stageRef, getRfb, panMode }: { stageRef: RefO
     <div
       className="game-direct"
       data-testid="direct-touch"
-      aria-label="Sentuh langsung: sentuh dan geser di layar game, cubit untuk zoom, geser dua jari untuk menggeser"
+      aria-label="Sentuh langsung: sentuh dan geser di layar game, cubit untuk zoom, dua jari atas bawah untuk scroll, dua jari kanan kiri untuk menggeser"
       onPointerDown={(e) => {
         e.preventDefault();
         e.currentTarget.setPointerCapture(e.pointerId);
