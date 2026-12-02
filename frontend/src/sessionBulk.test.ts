@@ -35,31 +35,28 @@ describe('canRun', () => {
 });
 
 describe('runBulk', () => {
-  it('runs eligible sessions one at a time with a pause between them', async () => {
-    const log: string[] = [];
-    const sleep = async (ms: number) => void log.push(`sleep ${ms}`);
-    let active = 0;
-    const exec = async (x: { id: string }) => {
-      active++;
-      expect(active).toBe(1);
-      log.push(`run ${x.id}`);
-      await Promise.resolve();
-      active--;
+  it('sends every eligible session at once and skips the rest', async () => {
+    const started: string[] = [];
+    const release: Array<() => void> = [];
+    const exec = (x: { id: string }) => {
+      started.push(x.id);
+      return new Promise<void>((r) => release.push(r));
     };
-    const out = await runBulk('restart', [s('A', 'RUNNING'), s('B', 'STOPPED'), s('C', 'RUNNING')], exec, { delayMs: 3000, sleep });
-    expect(log).toEqual(['run A', 'sleep 3000', 'run C']);
+    const steps: string[] = [];
+    const run = runBulk('stop', [s('A', 'RUNNING'), s('B', 'STOPPED'), s('C', 'RUNNING')], exec, (o) => steps.push(`${o.id}:${o.status}`));
+    // both requests are out before either one answers (a sleeping phone tab cannot hold back C)
+    await Promise.resolve();
+    expect(started).toEqual(['A', 'C']);
+    release.forEach((r) => r());
+    const out = await run;
     expect(out.map((o) => o.status)).toEqual(['done', 'skipped', 'done']);
+    expect(steps.sort()).toEqual(['A:done', 'B:skipped', 'C:done']);
   });
 
   it('keeps going after a failure and reports it', async () => {
-    const out = await runBulk(
-      'stop',
-      [s('A', 'RUNNING'), s('B', 'RUNNING')],
-      async (x) => {
-        if (x.id === 'A') throw new Error('boom');
-      },
-      { delayMs: 0 },
-    );
+    const out = await runBulk('stop', [s('A', 'RUNNING'), s('B', 'RUNNING')], async (x) => {
+      if (x.id === 'A') throw new Error('boom');
+    });
     expect(out).toEqual([
       { id: 'A', status: 'failed', error: 'boom' },
       { id: 'B', status: 'done' },

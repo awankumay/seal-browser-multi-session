@@ -79,6 +79,7 @@ export interface SessionManagerDeps {
 export class SessionManager extends EventEmitter {
   private readonly runtimes = new Map<string, Runtime>();
   private readonly queues = new Map<string, Promise<unknown>>();
+  private nextLaunchAt = 0;
   private shuttingDown = false;
   readonly browsers: BrowserRegistry;
 
@@ -380,20 +381,24 @@ export class SessionManager extends EventEmitter {
       rt.recoveryTimer = null;
     }
     if (reason === 'manual' || reason === 'restart') rt.recoveryAttempts = 0;
-    if (reason === 'manual') await this.deps.store.update(id, { desiredState: 'RUNNING' });
+    // Claim the slot before the first await: starts of several sessions may run in
+    // parallel (dashboard bulk actions) and must not get past MAX_SESSIONS together.
+    const before = rt.state;
+    rt.generation += 1;
+    const generation = rt.generation;
+    this.setState(id, rt, 'STARTING');
 
-    await this.cleanupRuntime(id, rt);
     let spec: SessionSpec | null;
     try {
+      if (reason === 'manual') await this.deps.store.update(id, { desiredState: 'RUNNING' });
+      await this.cleanupRuntime(id, rt);
       spec = (await this.deps.gate?.admit(record)) ?? null;
     } catch (err) {
+      this.setState(id, rt, before);
       if (err instanceof SessionError) this.log(id, 'warn', `Not started: ${err.message}`);
       throw err;
     }
     rt.spec = spec;
-    rt.generation += 1;
-    const generation = rt.generation;
-    this.setState(id, rt, 'STARTING');
     this.log(id, 'info', `Starting (${reason})${spec ? `, package ${spec.planId}: ${spec.cpuCores} CPU, ${spec.memoryMb} MB, ${spec.render === 'gpu' ? 'GPU' : 'software'} WebGL, ${spec.width}x${spec.height} @ ${spec.fps} fps` : ''}`);
     const width = spec?.width ?? this.config.display.width;
     const height = spec?.height ?? this.config.display.height;
@@ -402,6 +407,8 @@ export class SessionManager extends EventEmitter {
     const mode = record.browserMode ?? 'playwright';
     const kind = record.browser ?? 'chromium';
     try {
+      await this.waitLaunchTurn();
+      if (this.shuttingDown) throw new Error('Server is shutting down');
       const resolved = await this.browsers.resolve(kind, mode);
       rt.display = await this.deps.displayDriver.start(
         {
@@ -546,6 +553,18 @@ export class SessionManager extends EventEmitter {
   private webglModeFor(spec: SessionSpec): AppConfig['browser']['webglMode'] {
     if (spec.render === 'gpu') return 'gpu';
     return this.config.browser.webglMode === 'gpu' || this.config.capacity.gpuSlots > 0 ? 'swiftshader' : this.config.browser.webglMode;
+  }
+
+  /**
+   * Space browser launches BOOT_START_STAGGER_MS apart across all sessions, so a
+   * bulk Start/Restart from the dashboard (sent all at once) does not start
+   * several Chromiums on the same second. The turn is reserved synchronously.
+   */
+  private async waitLaunchTurn(): Promise<void> {
+    const now = Date.now();
+    const at = Math.max(now, this.nextLaunchAt);
+    this.nextLaunchAt = at + this.config.recovery.bootStaggerMs;
+    if (at > now) await sleep(at - now);
   }
 
   private clearTimers(rt: Runtime): void {
