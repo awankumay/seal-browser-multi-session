@@ -98,7 +98,7 @@ before(async () => {
     WINDOW_MANAGER: has('xfwm4') && has('dbus-run-session') ? 'xfwm4' : 'none',
     RESOURCE_SAMPLE_INTERVAL_MS: '1000',
     RECOVERY_BACKOFF_MS: '1000',
-    BOOT_START_STAGGER_MS: '0',
+    BOOT_START_STAGGER_MS: '3000',
     LOG_LEVEL: 'warn',
     // the tests poll the API several times a second on top of the dashboard's own polling
     API_RATE_LIMIT_PER_MINUTE: '1000',

@@ -16,9 +16,6 @@ export const BULK_LABEL: Record<BulkAction, string> = {
   stop: 'Stop',
 };
 
-/** Pause between sessions so several Chromium starts do not hit the CPU at once. */
-export const BULK_STEP_DELAY_MS = 3000;
-
 type SessionLike = Pick<SessionInfo, 'state' | 'controllable'>;
 
 /** Whether `action` makes sense for a session in its current state. */
@@ -46,45 +43,36 @@ export interface BulkOutcome {
   error?: string;
 }
 
-export interface BulkRunOptions {
-  delayMs?: number;
-  sleep?: (ms: number) => Promise<void>;
-  onStep?: (outcome: BulkOutcome) => void;
-}
-
 /**
- * Run one action over the given sessions one at a time (never in parallel),
- * with a pause between the sessions that actually ran. Ineligible sessions are
- * skipped and a failure does not stop the rest.
+ * Send the action for every eligible session at once and wait for all of them.
+ * The requests leave the browser right away, so the server finishes the whole
+ * batch even if this tab is closed or a phone puts it to sleep; the server
+ * spaces the browser launches itself (BOOT_START_STAGGER_MS). Ineligible
+ * sessions are skipped and a failure does not affect the rest.
  */
 export async function runBulk<T extends SessionLike & { id: string }>(
   action: BulkAction,
   sessions: T[],
   exec: (s: T) => Promise<unknown>,
-  opts: BulkRunOptions = {},
+  onStep?: (outcome: BulkOutcome) => void,
 ): Promise<BulkOutcome[]> {
-  const delay = opts.delayMs ?? BULK_STEP_DELAY_MS;
-  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
-  const out: BulkOutcome[] = [];
-  let ran = 0;
-  for (const s of sessions) {
-    let o: BulkOutcome;
-    if (!canRun(action, s)) {
-      o = { id: s.id, status: 'skipped' };
-    } else {
-      if (ran > 0 && delay > 0) await sleep(delay);
-      ran++;
-      try {
-        await exec(s);
-        o = { id: s.id, status: 'done' };
-      } catch (e) {
-        o = { id: s.id, status: 'failed', error: (e as Error).message };
+  return Promise.all(
+    sessions.map(async (s): Promise<BulkOutcome> => {
+      let o: BulkOutcome;
+      if (!canRun(action, s)) {
+        o = { id: s.id, status: 'skipped' };
+      } else {
+        try {
+          await exec(s);
+          o = { id: s.id, status: 'done' };
+        } catch (e) {
+          o = { id: s.id, status: 'failed', error: (e as Error).message };
+        }
       }
-    }
-    out.push(o);
-    opts.onStep?.(o);
-  }
-  return out;
+      onStep?.(o);
+      return o;
+    }),
+  );
 }
 
 /** One-line result for a toast, e.g. "Restart: 2 berhasil, 1 dilewati". */
