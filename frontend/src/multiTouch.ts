@@ -7,6 +7,7 @@
  *   2 fingers pinch       -> mouse wheel at the pinch centre (spread = wheel up = zoom in)
  *   2 fingers up / down   -> mouse wheel (scroll bags, lists, menus), natural direction like the trackpad
  *   2 fingers left / right -> pan: right-button drag, middle-button drag or held arrow keys
+ *   2 fingers held still a moment, then dragged -> pan in any direction (up / down too)
  *
  * The left button goes down after a short wait (or as soon as the finger moves),
  * so a second finger landing right after the first cancels it instead of
@@ -60,6 +61,10 @@ export interface MultiTouchOptions {
   pinchStepPx: number;
   /** Two-finger vertical travel per wheel step (same as the trackpad). */
   scrollStepPx: number;
+  /** Two fingers resting this long before they move: the drag pans in every direction. */
+  holdPanMs: number;
+  /** Clock in ms, injectable for tests. */
+  now: () => number;
   /** Timer, injectable for tests. Returns a cancel function. */
   later: (fn: () => void, ms: number) => () => void;
 }
@@ -70,6 +75,8 @@ const DEFAULTS: MultiTouchOptions = {
   classifyPx: 14,
   pinchStepPx: 36,
   scrollStepPx: 18,
+  holdPanMs: 300,
+  now: () => performance.now(),
   later: (fn, ms) => {
     const t = setTimeout(fn, ms);
     return () => clearTimeout(t);
@@ -96,6 +103,7 @@ export class MultiTouchGestures {
   private lastMid: Pt = { x: 0, y: 0 };
   private startPts = new Map<number, Pt>();
   private scrollAcc = 0;
+  private twoT = 0;
 
   constructor(
     private readonly h: MultiTouchHandlers,
@@ -131,6 +139,7 @@ export class MultiTouchGestures {
       const { dist, mid } = this.measure();
       this.startDist = this.baseDist = dist;
       this.startMid = this.lastMid = mid;
+      this.twoT = this.opts.now();
       this.startPts = new Map(this.pair.map((i) => [i, { ...this.pts.get(i)! }]));
     }
     // a third finger, or fingers landing after a two-finger gesture: ignored
@@ -250,7 +259,10 @@ export class MultiTouchGestures {
     const c = this.opts.classifyPx;
     if (Math.min(ma, mb) >= c / 2) {
       const cos = (a.x * b.x + a.y * b.y) / (ma * mb);
-      if (cos > 0.5 && (ma + mb) / 2 >= c) return Math.abs(a.y + b.y) > Math.abs(a.x + b.x) ? 'scroll' : 'pan';
+      if (cos > 0.5 && (ma + mb) / 2 >= c) {
+        const held = this.opts.now() - this.twoT >= this.opts.holdPanMs;
+        return !held && Math.abs(a.y + b.y) > Math.abs(a.x + b.x) ? 'scroll' : 'pan';
+      }
       if (cos < 0 && spread >= c) return 'pinch';
       return null;
     }
