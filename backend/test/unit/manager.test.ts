@@ -85,6 +85,48 @@ describe('SessionManager', () => {
     expect(browser.launches).toHaveLength(2);
   });
 
+  it('stops several sessions sent at once (dashboard bulk Stop)', async () => {
+    const { manager, browser } = await makeManager(testConfig(hash, { MAX_SESSIONS: '4' }));
+    for (const id of ['A', 'B', 'C', 'D']) {
+      await manager.create({ id });
+      await manager.start(id);
+    }
+    await Promise.all([manager.stop('B'), manager.stop('D')]);
+    expect(['A', 'B', 'C', 'D'].map((id) => manager.state(id))).toEqual(['RUNNING', 'STOPPED', 'RUNNING', 'STOPPED']);
+    expect(browser.closed.sort()).toEqual(['B', 'D']);
+    await manager.shutdown();
+  });
+
+  it('spaces browser launches sent at once by BOOT_START_STAGGER_MS', async () => {
+    const browser = new FakeBrowserDriver();
+    const { manager } = await makeManager(testConfig(hash, { MAX_SESSIONS: '4', BOOT_START_STAGGER_MS: '150' }), browser);
+    for (const id of ['A', 'B', 'C']) await manager.create({ id });
+    const at: number[] = [];
+    const launch = browser.launch.bind(browser);
+    browser.launch = (o, e) => (at.push(Date.now()), launch(o, e));
+    await Promise.all(['A', 'B', 'C'].map((id) => manager.start(id)));
+    expect(['A', 'B', 'C'].map((id) => manager.state(id))).toEqual(['RUNNING', 'RUNNING', 'RUNNING']);
+    expect(at[1]! - at[0]!).toBeGreaterThanOrEqual(140);
+    expect(at[2]! - at[1]!).toBeGreaterThanOrEqual(140);
+    await manager.shutdown();
+  });
+
+  it('does not pass MAX_SESSIONS when starts arrive at once', async () => {
+    const config = testConfig(hash, { MAX_SESSIONS: '2' });
+    const { manager, store } = await makeManager(config);
+    await manager.create({ id: 'A' });
+    await manager.create({ id: 'B' });
+    await store.put({ ...store.get('B')!, id: 'C', slot: 3 });
+    const browser = new FakeBrowserDriver();
+    browser.launchDelayMs = 30;
+    const m2 = (await makeManager(config, browser)).manager;
+    const results = await Promise.allSettled(['A', 'B', 'C'].map((id) => m2.start(id)));
+    expect(results.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled', 'rejected']);
+    expect(browser.launches).toHaveLength(2);
+    await m2.shutdown();
+    await manager.shutdown();
+  });
+
   it('enforces the concurrent running limit even if more sessions exist', async () => {
     const config = testConfig(hash, { MAX_SESSIONS: '2' });
     const { manager, store } = await makeManager(config);

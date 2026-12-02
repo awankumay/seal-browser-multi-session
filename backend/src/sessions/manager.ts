@@ -64,6 +64,7 @@ export interface SessionManagerDeps {
 export class SessionManager extends EventEmitter {
   private readonly runtimes = new Map<string, Runtime>();
   private readonly queues = new Map<string, Promise<unknown>>();
+  private nextLaunchAt = 0;
   private shuttingDown = false;
   readonly browsers: BrowserRegistry;
 
@@ -340,18 +341,21 @@ export class SessionManager extends EventEmitter {
       rt.recoveryTimer = null;
     }
     if (reason === 'manual' || reason === 'restart') rt.recoveryAttempts = 0;
-    if (reason === 'manual') await this.deps.store.update(id, { desiredState: 'RUNNING' });
-
-    await this.cleanupRuntime(rt);
+    // Claim the slot before the first await: starts of several sessions may run in
+    // parallel (dashboard bulk actions) and must not get past MAX_SESSIONS together.
     rt.generation += 1;
     const generation = rt.generation;
     this.setState(id, rt, 'STARTING');
-    this.log(id, 'info', `Starting (${reason})`);
 
     const displayNumber = this.displayNumber(record);
     const mode = record.browserMode ?? 'playwright';
     const kind = record.browser ?? 'chromium';
     try {
+      if (reason === 'manual') await this.deps.store.update(id, { desiredState: 'RUNNING' });
+      await this.cleanupRuntime(rt);
+      this.log(id, 'info', `Starting (${reason})`);
+      await this.waitLaunchTurn();
+      if (this.shuttingDown) throw new Error('Server is shutting down');
       const resolved = await this.browsers.resolve(kind, mode);
       rt.display = await this.deps.displayDriver.start(
         {
@@ -482,6 +486,18 @@ export class SessionManager extends EventEmitter {
     rt.display = null;
     if (browser) await browser.close(this.config.browser.shutdownTimeoutMs).catch(() => undefined);
     if (display) await display.stop().catch(() => undefined);
+  }
+
+  /**
+   * Space browser launches BOOT_START_STAGGER_MS apart across all sessions, so a
+   * bulk Start/Restart from the dashboard (sent all at once) does not start
+   * several Chromiums on the same second. The turn is reserved synchronously.
+   */
+  private async waitLaunchTurn(): Promise<void> {
+    const now = Date.now();
+    const at = Math.max(now, this.nextLaunchAt);
+    this.nextLaunchAt = at + this.config.recovery.bootStaggerMs;
+    if (at > now) await sleep(at - now);
   }
 
   private clearTimers(rt: Runtime): void {
