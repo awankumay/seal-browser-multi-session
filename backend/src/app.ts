@@ -12,6 +12,8 @@ import { AdminAccountStore } from './auth/adminAccount.js';
 import { AdminSessionStore } from './auth/adminSessions.js';
 import { adminSessionFromRaw, originMatches, registerAuth } from './auth/plugin.js';
 import { BrowserRegistry } from './browser/registry.js';
+import { ExtensionStore } from './extensions/store.js';
+import { extensionRoutes } from './routes/extensions.js';
 import type { BrowserDriver } from './browser/types.js';
 import type { DisplayDriver } from './display/types.js';
 import { HttpError } from './errors.js';
@@ -66,7 +68,9 @@ export async function buildApp(deps: AppDeps): Promise<App> {
   const browsers = deps.browsers ?? new BrowserRegistry(config.browser);
   const found = await browsers.scan();
   logger.info({ browsers: found.filter((b) => b.path).map((b) => `${b.kind}=${b.path}`) }, 'browsers detected');
-  const manager = new SessionManager({ config, store, logs, displayDriver: deps.displayDriver, browserDriver: deps.browserDriver, browsers, logger });
+  const extensions = new ExtensionStore(path.join(config.paths.data, 'extensions'));
+  await extensions.load();
+  const manager = new SessionManager({ config, store, logs, displayDriver: deps.displayDriver, browserDriver: deps.browserDriver, browsers, extensions, logger });
   await manager.init();
   const monitor = new ResourceMonitor(config, manager, logger);
   const adminSessions = new AdminSessionStore(config.auth.sessionTtlMs);
@@ -168,6 +172,7 @@ export async function buildApp(deps: AppDeps): Promise<App> {
   authRoutes(app, config, adminSessions, adminAccount);
   sessionRoutes(app, { config, manager, logs, tokens, proxy, cgroupCpu: new CgroupCpu() });
   systemRoutes(app, { config, manager, monitor });
+  extensionRoutes(app, { extensions });
 
   const dist = config.paths.frontendDist;
   if (dist && existsSync(path.join(dist, 'index.html'))) {

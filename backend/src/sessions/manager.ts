@@ -5,6 +5,7 @@ import { BROWSER_NAMES, type BrowserKind, type BrowserMode, type CreateSessionRe
 import { HARD_MAX_SESSIONS, isAllowedStartUrl, type AppConfig } from '../config.js';
 import { BrowserRegistry } from '../browser/registry.js';
 import type { BrowserDriver, BrowserHandle } from '../browser/types.js';
+import type { ExtensionStore } from '../extensions/store.js';
 import type { DisplayDriver, DisplayHandle } from '../display/types.js';
 import type { Logger } from '../logger.js';
 import { pathExists } from '../util/fsx.js';
@@ -53,6 +54,8 @@ export interface SessionManagerDeps {
   browserDriver: BrowserDriver;
   /** Installed-browser lookup; defaults to one built from the configuration. */
   browsers?: BrowserRegistry;
+  /** Uploaded extensions loaded into every session at start (absent in some tests). */
+  extensions?: ExtensionStore;
   logger: Logger;
 }
 
@@ -350,6 +353,7 @@ export class SessionManager extends EventEmitter {
     const displayNumber = this.displayNumber(record);
     const mode = record.browserMode ?? 'playwright';
     const kind = record.browser ?? 'chromium';
+    const extensions = this.deps.extensions?.enabled() ?? [];
     try {
       if (reason === 'manual') await this.deps.store.update(id, { desiredState: 'RUNNING' });
       await this.cleanupRuntime(rt);
@@ -379,6 +383,7 @@ export class SessionManager extends EventEmitter {
           browser: kind,
           executablePath: resolved.executablePath,
           profileDir: this.profileDir(id, kind),
+          extensionDirs: extensions.map((e) => e.dir),
           startUrl: record.startUrl,
           env: rt.display.env,
           width: this.config.display.width,
@@ -420,6 +425,7 @@ export class SessionManager extends EventEmitter {
     }, STABLE_RESET_MS);
     rt.stableTimer.unref();
     this.log(id, 'info', `Running on display :${displayNumber}${rt.display?.vncSocketPath() ? ' with remote viewer' : ' (remote viewer unavailable)'}`);
+    if (extensions.length) this.log(id, 'info', `Extensions loaded: ${extensions.map((e) => `${e.name} ${e.version}`).join(', ')}`);
     void this.refreshTitle(id);
   }
 

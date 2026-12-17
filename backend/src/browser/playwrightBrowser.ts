@@ -32,6 +32,9 @@ export class PlaywrightBrowserDriver implements BrowserDriver {
         headless: false,
         viewport: null,
         args: this.buildArgs(opts),
+        // Playwright starts Chromium with --disable-extensions, which would block the uploaded
+        // extensions (--load-extension) and ones installed by hand in the viewer.
+        ignoreDefaultArgs: ['--disable-extensions'],
         env: { ...process.env, ...opts.env } as Record<string, string>,
         chromiumSandbox: this.config.sandbox,
         executablePath: opts.executablePath ?? this.config.executablePath,
@@ -118,7 +121,7 @@ export class PlaywrightBrowserDriver implements BrowserDriver {
 }
 
 /** Launch flags shared by both browser modes. Remote-debugging flags are always dropped. */
-export function buildChromiumArgs(config: AppConfig['browser'], opts: Pick<BrowserLaunchOptions, 'width' | 'height'>): string[] {
+export function buildChromiumArgs(config: AppConfig['browser'], opts: Pick<BrowserLaunchOptions, 'width' | 'height' | 'extensionDirs'>): string[] {
   const args = [
     `--window-size=${opts.width},${opts.height}`,
     '--window-position=0,0',
@@ -140,6 +143,12 @@ export function buildChromiumArgs(config: AppConfig['browser'], opts: Pick<Brows
     if (/^--remote-debugging-(port|address)/.test(a)) continue;
     args.push(a);
   }
+  // Uploaded extensions (System → Extension). The flag takes a comma separated list, so a
+  // folder with a comma in its path cannot be passed. Branded Google Chrome 137+ ignores
+  // --load-extension; Chromium, Chrome for Testing, Brave and Opera honor it. No
+  // --disable-extensions-except: extensions installed by hand in a profile keep working.
+  const ext = (opts.extensionDirs ?? []).filter((d) => d && !d.includes(','));
+  if (ext.length) args.push(`--load-extension=${ext.join(',')}`);
   return args;
 }
 
