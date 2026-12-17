@@ -9,6 +9,8 @@ export interface BrowserLaunchOptions {
   /** Executable to start. Absent: CHROMIUM_EXECUTABLE_PATH or Playwright's bundled Chromium. */
   executablePath?: string;
   profileDir: string;
+  /** Unpacked extension folders to load with --load-extension (Chromium-based browsers). */
+  extensionDirs?: string[];
   startUrl: string;
   env: Record<string, string>;
   width: number;

@@ -263,6 +263,32 @@ Only Chromium and Google Chrome have been tested with this application so far. B
 have not been tested against the live game (login with Cloudflare, WebGL); check them on the server
 before relying on them.
 
+## Browser extensions (Sistem → Extension) {#extensions}
+Upload an unpacked Chrome extension as a `.zip` (Manifest V3, max 20 MB; the ZIP may hold
+the files at its root or inside one folder, as GitHub "Download ZIP" and `scripts/pack.sh`
+make them). Every **enabled** extension is loaded into every session with
+`--load-extension` the next time the session is started or restarted, in both browser
+modes; no Developer mode and no clicks in the viewer. The session log shows
+`Extensions loaded: <name> <version>`.
+
+- Files live in `DATA_DIR/extensions/<name>/` (part of `msb.sh backup`). Uploading a ZIP with
+  the same `name` in `manifest.json` replaces the files in the same folder, so the extension
+  keeps its ID and its saved settings (`chrome.storage`) in every session profile.
+- The switch turns an extension off for all sessions (at their next start); Hapus deletes the
+  files. Settings stored inside each profile are not deleted.
+- Works with Chromium (default), Chrome for Testing, Brave and Opera. **Google Chrome 137+**
+  ignores `--load-extension`; for a Chrome session open `chrome://extensions` in the viewer,
+  turn on Developer mode and use *Load unpacked* with the folder shown on the page.
+- The Firefox package (`-firefox.zip`, `background.scripts`) is rejected: sessions only run
+  Chromium-based browsers.
+- Playwright mode no longer passes `--disable-extensions`, so extensions installed by hand in a
+  session profile also run there.
+- **Nginx:** servers installed before this feature limit request bodies to 64 KB. Re-run
+  `sudo scripts/setup.sh` or copy the `location = /api/extensions` block from
+  `deploy/nginx/seal-msb.conf` into `/etc/nginx/sites-available/seal-msb`, then
+  `sudo nginx -t && sudo systemctl reload nginx`. Without it the upload fails with
+  "File terlalu besar".
+
 ## Scaling from 2 to 4 sessions
 1. Set `MAX_SESSIONS=4` in the env file (hard cap 8).
 2. `scripts/msb.sh restart`.

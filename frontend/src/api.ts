@@ -7,6 +7,8 @@ import type {
   AutomationRoutineInfo,
   BrowsersResponse,
   CreateSessionRequest,
+  ExtensionInfo,
+  ExtensionsResponse,
   HealthResponse,
   PublicSettings,
   SessionInfo,
@@ -36,20 +38,27 @@ export function setUnauthenticatedHandler(fn: () => void): void {
   onUnauthenticated = fn;
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+async function request<T>(method: string, path: string, body?: unknown, raw?: { contentType: string; data: Blob }): Promise<T> {
   const headers: Record<string, string> = { accept: 'application/json' };
   // Always typed: a proxy (Cloudflare) may forward a bodyless POST as chunked, which Fastify
   // rejects with 415 when there is no content type. An empty JSON body parses as no body.
-  if (method !== 'GET') headers['content-type'] = 'application/json';
+  if (method !== 'GET') headers['content-type'] = raw?.contentType ?? 'application/json';
   if (method !== 'GET' && csrfToken) headers['x-csrf-token'] = csrfToken;
   let res: Response;
   try {
-    res = await fetch(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), credentials: 'same-origin', cache: 'no-store' });
+    const payload = raw ? raw.data : body === undefined ? undefined : JSON.stringify(body);
+    res = await fetch(path, { method, headers, body: payload, credentials: 'same-origin', cache: 'no-store' });
   } catch {
     throw new ApiRequestError(0, 'NETWORK', 'Cannot reach the server. Check your connection.');
   }
   const text = await res.text();
-  const data = text ? (JSON.parse(text) as unknown) : undefined;
+  let data: unknown;
+  try {
+    data = text ? (JSON.parse(text) as unknown) : undefined;
+  } catch {
+    // e.g. an HTML error page from the reverse proxy (413 Request Entity Too Large).
+    data = { error: 'HTTP_ERROR', message: res.status === 413 ? 'File terlalu besar untuk server/reverse proxy' : `Request failed (${res.status})` };
+  }
   if (!res.ok) {
     const err = (data ?? {}) as Partial<ApiError>;
     if (res.status === 401 && path !== '/api/auth/login') {
@@ -99,6 +108,10 @@ export const api = {
   settings: () => request<PublicSettings>('GET', '/api/settings'),
   browsers: () => request<BrowsersResponse>('GET', '/api/system/browsers'),
   rescanBrowsers: () => request<BrowsersResponse>('POST', '/api/system/browsers/rescan'),
+  extensions: () => request<ExtensionsResponse>('GET', '/api/extensions'),
+  uploadExtension: (file: Blob) => request<{ extension: ExtensionInfo; updated: boolean }>('POST', '/api/extensions', undefined, { contentType: 'application/zip', data: file }),
+  setExtensionEnabled: (id: string, enabled: boolean) => request<ExtensionInfo>('PATCH', `/api/extensions/${encodeURIComponent(id)}`, { enabled }),
+  deleteExtension: (id: string) => request<{ ok: true }>('DELETE', `/api/extensions/${encodeURIComponent(id)}`),
   routines: () => request<{ enabled: boolean; routines: AutomationRoutineInfo[] }>('GET', '/api/automation/routines'),
   runRoutine: (id: string, routine: string) => request<AutomationResult>('POST', `/api/sessions/${encodeURIComponent(id)}/automation/${routine}`),
 };

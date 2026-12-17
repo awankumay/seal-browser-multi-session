@@ -282,6 +282,28 @@ export interface BrowsersResponse {
   scannedAt: string | null;
 }
 
+/** An uploaded, unpacked browser extension that sessions load at start (Standalone). */
+export interface ExtensionInfo {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  manifestVersion: number;
+  /** Enabled = loaded into every Chromium-based session at its next start. */
+  enabled: boolean;
+  installedAt: string;
+  updatedAt: string;
+  fileCount: number;
+  sizeBytes: number;
+  /** Folder on the server, for "Load unpacked" by hand where the flag is not honored. */
+  path: string;
+}
+
+export interface ExtensionsResponse {
+  extensions: ExtensionInfo[];
+  maxUploadBytes: number;
+}
+
 export interface ViewerTokenResponse {
   token: string;
   expiresAt: string;

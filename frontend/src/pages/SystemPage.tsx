@@ -1,19 +1,20 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { TriangleAlertIcon } from 'lucide-react';
 import { BROWSER_NAMES, type BrowsersResponse, type GpuDevice, type GpuStatus, type PublicSettings, type SessionInfo, type SystemResources } from '@seal-msb/shared';
 import { api } from '@/api';
 import { formatBytes, formatBytesPair, formatClock, formatDuration, gpuRenderingLabel } from '@/format';
 import { usePolling } from '@/hooks';
 import { Link } from '@/router';
-import { Dot, ErrorAlert, Loading, Meter, SessionId, StatusBadge, browserVersion, useToast } from '@/components/common';
+import { Dot, ErrorAlert, Loading, Meter, SessionId, StatusBadge, browserVersion, useConfirm, useToast } from '@/components/common';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Switch } from '@/components/ui/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
-type Tab = 'status' | 'browsers' | 'config';
+type Tab = 'status' | 'browsers' | 'extensions' | 'config';
 
 export function SystemPage({ initialTab = 'status' }: { initialTab?: Tab }) {
   const health = usePolling(() => api.health(), 10000);
@@ -35,6 +36,7 @@ export function SystemPage({ initialTab = 'status' }: { initialTab?: Tab }) {
         <TabsList aria-label="Bagian sistem">
           <TabsTrigger value="status">Status</TabsTrigger>
           <TabsTrigger value="browsers">Browser</TabsTrigger>
+          <TabsTrigger value="extensions">Extension</TabsTrigger>
           <TabsTrigger value="config">Konfigurasi</TabsTrigger>
         </TabsList>
         <TabsContent value="status">
@@ -42,6 +44,9 @@ export function SystemPage({ initialTab = 'status' }: { initialTab?: Tab }) {
         </TabsContent>
         <TabsContent value="browsers">
           <BrowsersTab />
+        </TabsContent>
+        <TabsContent value="extensions">
+          <ExtensionsTab />
         </TabsContent>
         <TabsContent value="config">
           <ConfigTab />
@@ -341,6 +346,108 @@ function BrowsersTab() {
       <CardDescription>
         Pasang browser lain di server dengan <code>sudo scripts/install-browser.sh chrome|brave|opera</code> (container: build dengan <code>EXTRA_BROWSERS</code>), lalu tekan Pindai ulang.
         Setiap browser punya profil sendiri per sesi.
+      </CardDescription>
+    </Card>
+  );
+}
+
+// ------------------------------------------------------------------ extensions
+
+function ExtensionsTab() {
+  const list = usePolling(() => api.extensions(), 30000);
+  const [busy, setBusy] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const toast = useToast();
+  const confirm = useConfirm();
+  const data = list.data;
+  const restartNote = 'Berlaku untuk sesi yang di-Start/Restart setelah ini.';
+
+  const run = async (fn: () => Promise<string>) => {
+    setBusy(true);
+    try {
+      toast('success', await fn());
+      await list.refresh();
+    } catch (e) {
+      toast('error', (e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const upload = (file: File | undefined) => {
+    if (fileRef.current) fileRef.current.value = '';
+    if (!file) return;
+    if (data && file.size > data.maxUploadBytes) {
+      toast('error', `File lebih besar dari ${formatBytes(data.maxUploadBytes)}`);
+      return;
+    }
+    void run(async () => {
+      const r = await api.uploadExtension(file);
+      return `${r.extension.name} ${r.extension.version} ${r.updated ? 'diperbarui' : 'terpasang'}. ${restartNote}`;
+    });
+  };
+
+  const remove = async (id: string, name: string) => {
+    const ok = await confirm({
+      title: `Hapus extension ${name}?`,
+      message: 'File extension dihapus dari server. Sesi yang sedang berjalan tetap memakainya sampai di-Restart. Pengaturan extension di tiap profil sesi tidak ikut dihapus.',
+      confirmLabel: 'Hapus',
+      danger: true,
+    });
+    if (ok) void run(async () => (await api.deleteExtension(id), `${name} dihapus`));
+  };
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Extension browser</CardTitle>
+        <input ref={fileRef} type="file" accept=".zip,application/zip" className="hidden" aria-label="Pilih file ZIP extension" onChange={(e) => upload(e.target.files?.[0])} />
+        <Button disabled={busy} onClick={() => fileRef.current?.click()}>
+          {busy ? 'Memproses…' : 'Upload ZIP'}
+        </Button>
+      </CardHeader>
+      <CardDescription>
+        Upload extension (Manifest V3, paket Chrome/Brave dalam .zip). Extension yang aktif otomatis terpasang di semua sesi saat sesi di-Start atau Restart, tanpa perlu Developer
+        mode. Upload ulang dengan nama yang sama memperbarui extension dan pengaturannya di tiap sesi tetap tersimpan.
+      </CardDescription>
+      {list.error && !data && <ErrorAlert error={list.error} onRetry={() => void list.refresh()} />}
+      {!data && !list.error && <Loading />}
+      {data && data.extensions.length === 0 && <p className="m-0 text-[13px] text-muted-foreground">Belum ada extension. Upload file .zip extension untuk memasangnya di semua sesi.</p>}
+      {data && data.extensions.length > 0 && (
+        <ul className="m-0 flex list-none flex-col divide-y divide-border rounded-md border border-border p-0">
+          {data.extensions.map((x) => (
+            <li key={x.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 p-3">
+              <div className="min-w-0 flex-1 basis-[260px]">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-medium">{x.name}</span>
+                  <Badge variant="secondary" className="font-mono">
+                    v{x.version}
+                  </Badge>
+                </div>
+                {x.description && <div className="text-[12px] text-muted-foreground">{x.description}</div>}
+                <div className="break-all font-mono text-[11px] text-muted-foreground" title="Folder di server (untuk Load unpacked manual)">
+                  {x.path} · diperbarui {new Date(x.updatedAt).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' })}
+                </div>
+              </div>
+              <label className="flex items-center gap-2 text-[13px]">
+                <Switch
+                  checked={x.enabled}
+                  disabled={busy}
+                  aria-label={`Aktifkan ${x.name} di semua sesi`}
+                  onCheckedChange={(v) => void run(async () => (await api.setExtensionEnabled(x.id, v), `${x.name} ${v ? 'diaktifkan' : 'dinonaktifkan'}. ${restartNote}`))}
+                />
+                {x.enabled ? 'Aktif di semua sesi' : 'Nonaktif'}
+              </label>
+              <Button variant="outline" size="sm" disabled={busy} onClick={() => void remove(x.id, x.name)}>
+                Hapus
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <CardDescription>
+        Berlaku untuk Chromium (bawaan), Brave, dan Opera. Google Chrome versi 137 ke atas mengabaikan pemasangan otomatis: pasang manual lewat <code>chrome://extensions</code> → Load
+        unpacked → folder di atas. Firefox tidak dipakai sebagai browser sesi, jadi paket <code>-firefox.zip</code> ditolak.
       </CardDescription>
     </Card>
   );

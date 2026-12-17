@@ -89,6 +89,15 @@ Anything beyond that (looping, auto-click, unattended or scheduled play, input t
 sessions) is still out of scope. Only add it if the game operator has explicitly
 permitted it.
 
+**Browser extensions.** Decided by the project owner on 2026-12-17: the admin can upload
+extensions (Sistem → Extension) that every session loads at start. Seal MSB only stores the
+files and passes `--load-extension`; it ships no extension and never drives one. What an
+uploaded extension does in the game is the owner's responsibility under the game's rules.
+An extension runs with the permissions in its manifest inside each session profile (it can
+read pages it matches, and their logged-in state), so upload only extensions you wrote or
+trust. Uploads require the admin login and CSRF token, are limited to 20 MB / 3000 files,
+and are unpacked by the backend without following symlinks or `..` paths.
+
 ## Backups
 Backups contain login cookies: anyone with the archive can impersonate the logged-in
 accounts. Archives are 0600 in `/var/backups/seal-msb`; copy them off-host only
