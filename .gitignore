@@ -20,3 +20,6 @@ backend/.vitest/
 # Host-specific compose tuning (copy from compose.override.example.yaml); never commit
 compose.override.yaml
 __pycache__/
+
+# Windows .env template filled locally (may hold secrets)
+/setup-env.txt

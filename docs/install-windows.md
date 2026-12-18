@@ -1,5 +1,7 @@
 # How To Install: Windows 10 / 11 (Docker Desktop atau Podman Desktop)
 
+> **Ringkas (Podman/Docker + Tunnel):** [quickstart-windows.md](quickstart-windows.md).
+>
 > **Cara cepat:** installer sekali klik (Docker Desktop) ada di
 > [install-desktop.md](install-desktop.md). Panduan di bawah ini adalah cara manual,
 > untuk Podman atau jika ingin mengatur semuanya sendiri.
