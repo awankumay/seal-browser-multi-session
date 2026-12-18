@@ -1,6 +1,6 @@
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
-import type { GpuDevice, GpuStatus, SystemResources } from '@seal-msb/shared';
+import type { GpuDevice, GpuStatus, SessionGpuUsage, SystemResources } from '@seal-msb/shared';
 import type { AppConfig } from '../config.js';
 import type { Logger } from '../logger.js';
 import type { SessionManager } from '../sessions/manager.js';
@@ -125,7 +125,7 @@ export class ResourceMonitor {
           const pss = await Promise.all(tree.map((p) => readPss(p.pid)));
           const memoryBytes = pss.every((v) => v !== null) ? pss.reduce<number>((a, v) => a + (v ?? 0), 0) : rssBytes;
           const drm = await readDrmUsage(tree.map((p) => p.pid));
-          let gpu: { percent: number; memoryBytes: number } | null = null;
+          let gpu: SessionGpuUsage | null = null;
           if (drm.deviceOpen) {
             const prevGpu = this.lastSessionGpu.get(id);
             const percent = prevGpu && now > prevGpu.at ? ((drm.engineNs - prevGpu.engineNs) / 1e6 / (now - prevGpu.at)) * 100 : 0;
@@ -134,8 +134,11 @@ export class ResourceMonitor {
             gpu = { percent: Number(Math.max(0, Math.min(100, percent)).toFixed(1)), memoryBytes: drm.memoryBytes };
           } else {
             this.lastSessionGpu.delete(id);
-            if (drm.dxgOpen) this.sessionsOnGpu.add(id);
-            else this.sessionsOnGpu.delete(id);
+            if (drm.dxgOpen) {
+              // WSL2: the GPU process holds /dev/dxg; there is no engine time or memory to read.
+              this.sessionsOnGpu.add(id);
+              gpu = { percent: null, memoryBytes: null };
+            } else this.sessionsOnGpu.delete(id);
           }
           this.manager.setResources(id, {
             memoryBytes,

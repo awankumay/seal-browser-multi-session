@@ -41,7 +41,9 @@ powershell -ExecutionPolicy Bypass -File installer\new-env.ps1 -MaxSessions 2
 
 Script meminta password admin (min. 12 karakter, dua kali) dan token Cloudflare Tunnel
 (Enter untuk lewati), lalu menulis `.env` dengan: hash password, `SESSION_SECRET` acak,
-`WEBGL_MODE=swiftshader` (WebGL di CPU), `MAX_SESSIONS`, port `8080`.
+`MAX_SESSIONS`, port `8080`, dan mode WebGL. Script mengecek `/dev/dxg` di Podman machine:
+ada → `WEBGL_MODE=gpu` + `compose.override.yaml` GPU (langkah 4a); tidak ada →
+`WEBGL_MODE=swiftshader` (WebGL di CPU). Paksa dengan `-Gpu` atau `-NoGpu`.
 Ubah nilai lain dengan `notepad .env` bila perlu.
 
 ### 4a. (Opsional) Pakai GPU Windows (WSL2)
@@ -52,12 +54,11 @@ berbasis WSL (bawaan, bukan Hyper-V), `wsl --update`, driver GPU Windows terbaru
 
 ```powershell
 podman machine ssh ls -l /dev/dxg /usr/lib/wsl/lib/libd3d12.so    # keduanya harus ada
-powershell -ExecutionPolicy Bypass -File installer\new-env.ps1 -MaxSessions 2 -Gpu
 ```
 
-`-Gpu` menulis `WEBGL_MODE=gpu` dan menyalin `compose.override.wsl.example.yaml` ke
-`compose.override.yaml` (memetakan `/dev/dxg` dan `/usr/lib/wsl`). Sudah punya `.env`? Cukup
-salin file itu: `Copy-Item compose.override.wsl.example.yaml compose.override.yaml`, lalu
+Kalau keduanya ada, `new-env.ps1` (langkah 4) sudah otomatis menulis `WEBGL_MODE=gpu` dan
+menyalin `compose.override.wsl.example.yaml` ke `compose.override.yaml` (memetakan `/dev/dxg`
+dan `/usr/lib/wsl`). Docker Desktop: tambahkan `-Gpu`. Sudah punya `.env`? Cukup salin file itu: `Copy-Item compose.override.wsl.example.yaml compose.override.yaml`, lalu
 `podman compose up -d --force-recreate seal-msb`.
 
 Cek hasilnya: dashboard **Sistem > GPU** menampilkan "Windows GPU via WSL", dan
@@ -66,7 +67,11 @@ Cek hasilnya: dashboard **Sistem > GPU** menampilkan "Windows GPU via WSL", dan
 podman compose exec seal-msb node scripts/browser-check.mjs   # renderer WebGL berisi "D3D12"
 ```
 
-Masih "SwiftShader"/"llvmpipe"? Lihat petunjuk di **Sistem > GPU**.
+Terverifikasi 2026-12-18 di laptop Windows + Podman 5.8.2 dengan AMD Radeon iGPU:
+`ANGLE (Microsoft Corporation, D3D12 (AMD Radeon(TM) Graphics), OpenGL ES 3.1)`.
+`--ignore-gpu-blocklist` tidak diperlukan. Masih "SwiftShader"/"llvmpipe"? Lihat petunjuk di
+**Sistem > GPU**. Persentase dan VRAM GPU per sesi tidak tersedia di WSL (tidak ada data DRM);
+dashboard hanya menampilkan bahwa GPU dipakai.
 
 ## 5. Jalankan dan login
 
