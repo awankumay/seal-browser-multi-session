@@ -1,6 +1,6 @@
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
-import type { GpuDevice, GpuStatus, SystemResources } from '@seal-msb/shared';
+import type { GpuDevice, GpuStatus, SessionGpuUsage, SystemResources } from '@seal-msb/shared';
 import type { AppConfig } from '../config.js';
 import type { Logger } from '../logger.js';
 import type { SessionManager } from '../sessions/manager.js';
@@ -125,7 +125,7 @@ export class ResourceMonitor {
           const pss = await Promise.all(tree.map((p) => readPss(p.pid)));
           const memoryBytes = pss.every((v) => v !== null) ? pss.reduce<number>((a, v) => a + (v ?? 0), 0) : rssBytes;
           const drm = await readDrmUsage(tree.map((p) => p.pid));
-          let gpu: { percent: number; memoryBytes: number } | null = null;
+          let gpu: SessionGpuUsage | null = null;
           if (drm.deviceOpen) {
             const prevGpu = this.lastSessionGpu.get(id);
             const percent = prevGpu && now > prevGpu.at ? ((drm.engineNs - prevGpu.engineNs) / 1e6 / (now - prevGpu.at)) * 100 : 0;
@@ -134,7 +134,11 @@ export class ResourceMonitor {
             gpu = { percent: Number(Math.max(0, Math.min(100, percent)).toFixed(1)), memoryBytes: drm.memoryBytes };
           } else {
             this.lastSessionGpu.delete(id);
-            this.sessionsOnGpu.delete(id);
+            if (drm.dxgOpen) {
+              // WSL2: the GPU process holds /dev/dxg; there is no engine time or memory to read.
+              this.sessionsOnGpu.add(id);
+              gpu = { percent: null, memoryBytes: null };
+            } else this.sessionsOnGpu.delete(id);
           }
           this.manager.setResources(id, {
             memoryBytes,
@@ -155,8 +159,9 @@ export class ResourceMonitor {
     const webglMode = this.config.browser.webglMode;
     let devices: GpuDevice[] = [];
     let devDri = false;
+    let wsl = { kernel: false, dxg: false, libs: false };
     try {
-      [devices, devDri] = await Promise.all([this.gpuProbe.devices(), this.gpuProbe.devDriPresent()]);
+      [devices, devDri, wsl] = await Promise.all([this.gpuProbe.devices(), this.gpuProbe.devDriPresent(), this.gpuProbe.wsl()]);
     } catch (err) {
       this.logger.debug({ err }, 'GPU sample failed');
     }
@@ -165,10 +170,17 @@ export class ResourceMonitor {
     if (running.length > 0) rendering = webglMode !== 'swiftshader' && this.sessionsOnGpu.size > 0 ? 'hardware' : 'software';
 
     const hints: string[] = [];
-    const drmDevices = devices.filter((d) => d.renderNode !== null);
+    const drmDevices = devices.filter((d) => d.renderNode !== null && d.id !== 'dxg');
+    const dxg = devices.find((d) => d.id === 'dxg');
     const usable = devices.filter((d) => d.accessible);
-    if (devices.length === 0) {
+    if (devices.length === 0 && wsl.kernel) {
+      hints.push(
+        'Running on WSL2 (Windows, Podman/Docker Desktop) but /dev/dxg is not here. The Windows GPU reaches a container only with "devices: /dev/dxg" and the volume /usr/lib/wsl:/usr/lib/wsl:ro (see the WSL block in compose.override.example.yaml). WebGL renders in software meanwhile.',
+      );
+    } else if (devices.length === 0) {
       hints.push('No GPU detected. WebGL renders in software (SwiftShader) on the CPU, so expect high CPU use per session.');
+    } else if (dxg && !wsl.libs) {
+      hints.push('/dev/dxg is mapped but /usr/lib/wsl/lib/libd3d12.so is missing. Mount the volume /usr/lib/wsl:/usr/lib/wsl:ro and set LD_LIBRARY_PATH=/usr/lib/wsl/lib.');
     } else if (drmDevices.length > 0 && !devDri) {
       hints.push(
         'A GPU is visible in /sys but /dev/dri is missing here. In container mode map it with "devices: /dev/dri" and add the render/video group IDs to group_add (see compose.override.example.yaml).',
@@ -182,6 +194,9 @@ export class ResourceMonitor {
     }
     if (usable.length > 0 && webglMode !== 'gpu') {
       hints.push(`A usable GPU is present but WEBGL_MODE=${webglMode}. Set WEBGL_MODE=gpu and CHROMIUM_EXTRA_ARGS=--use-angle=gl-egl to render WebGL on the GPU.`);
+    }
+    if (dxg?.accessible && webglMode === 'gpu' && process.env.GALLIUM_DRIVER !== 'd3d12') {
+      hints.push('WSL GPU: set GALLIUM_DRIVER=d3d12 and LD_LIBRARY_PATH=/usr/lib/wsl/lib so Mesa renders on /dev/dxg instead of llvmpipe.');
     }
     if (webglMode === 'gpu' && !this.config.browser.extraArgs.some((a) => a.startsWith('--use-angle='))) {
       hints.push('WEBGL_MODE=gpu without --use-angle=gl-egl: under Xvfb the default GLX path usually falls back to llvmpipe (CPU). Add it to CHROMIUM_EXTRA_ARGS.');

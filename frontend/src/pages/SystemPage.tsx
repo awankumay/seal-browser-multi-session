@@ -260,8 +260,8 @@ function SessionUsage({ r, list, perSession }: { r: SystemResources; list: Sessi
                 </TableCell>
                 <TableCell className="text-right font-mono">{res ? formatBytes(res.memoryBytes) : <span className="text-muted-foreground">-</span>}</TableCell>
                 <TableCell className="text-right font-mono">{res ? `${res.cpuPercent.toFixed(0)}%` : <span className="text-muted-foreground">-</span>}</TableCell>
-                <TableCell className="text-right font-mono" title={res?.gpu ? `${formatBytes(res.gpu.memoryBytes)} memori GPU` : res ? 'Tidak ada device GPU terbuka, WebGL berjalan di CPU' : undefined}>
-                  {!res ? <span className="text-muted-foreground">-</span> : res.gpu ? `${res.gpu.percent.toFixed(0)}%` : 'CPU'}
+                <TableCell className="text-right font-mono" title={res?.gpu ? (res.gpu.memoryBytes != null ? `${formatBytes(res.gpu.memoryBytes)} memori GPU` : 'GPU WSL: persentase dan memori tidak tersedia') : res ? 'Tidak ada device GPU terbuka, WebGL berjalan di CPU' : undefined}>
+                  {!res ? <span className="text-muted-foreground">-</span> : res.gpu ? (res.gpu.percent != null ? `${res.gpu.percent.toFixed(0)}%` : 'GPU') : 'CPU'}
                 </TableCell>
                 <TableCell className="text-right font-mono">{s.uptimeSeconds != null ? formatDuration(s.uptimeSeconds) : <span className="text-muted-foreground">-</span>}</TableCell>
                 <TableCell className={`text-right font-mono ${s.crashCount > 0 ? 'text-bad' : ''}`}>{s.crashCount}</TableCell>

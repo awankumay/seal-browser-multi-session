@@ -1,9 +1,15 @@
 # Create .env for Windows (Podman Desktop or Docker Desktop) from .env.example.
 # Run from the repo folder after building the image:
-#   powershell -ExecutionPolicy Bypass -File installer\new-env.ps1 [-Engine docker] [-MaxSessions 2]
+#   powershell -ExecutionPolicy Bypass -File installer\new-env.ps1 [-Engine docker] [-MaxSessions 2] [-Gpu | -NoGpu]
+# GPU: with Podman the script checks the machine for /dev/dxg (Windows GPU through WSL2) and, when
+# present, renders WebGL on it: WEBGL_MODE=gpu and compose.override.yaml from
+# compose.override.wsl.example.yaml. -Gpu forces that (e.g. Docker Desktop), -NoGpu keeps
+# software WebGL on the CPU.
 param(
   [ValidateSet('podman', 'docker')] [string]$Engine = 'podman',
-  [int]$MaxSessions = 2
+  [int]$MaxSessions = 2,
+  [switch]$Gpu,
+  [switch]$NoGpu
 )
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
@@ -30,13 +36,24 @@ $secret = -join ($bytes | ForEach-Object { $_.ToString('x2') })
 
 $token = Read-Host 'Token Cloudflare Tunnel (eyJ..., Enter untuk lewati)'
 
-# Windows containers get no GPU: force software WebGL and start small.
+function Test-WslGpu {
+  # PowerShell 5.1 turns native stderr into an error under 'Stop': check quietly.
+  try { $null = & podman machine ssh 'ls /dev/dxg /usr/lib/wsl/lib/libd3d12.so' 2>&1; return ($LASTEXITCODE -eq 0) } catch { return $false }
+}
+$UseGpu = $Gpu.IsPresent
+if (-not $Gpu -and -not $NoGpu -and $Engine -eq 'podman') {
+  $UseGpu = Test-WslGpu
+  if ($UseGpu) { Write-Host 'GPU WSL (/dev/dxg) terdeteksi di Podman machine: WebGL memakai GPU.' -ForegroundColor Green }
+  else { Write-Host 'GPU WSL (/dev/dxg) tidak ada di Podman machine: WebGL di CPU (software). Lihat docs/quickstart-windows.md langkah 4a.' -ForegroundColor Yellow }
+}
+
+# Without a GPU the container renders WebGL in software: start small.
 $set = [ordered]@{
   ADMIN_PASSWORD_HASH     = $hash
   SESSION_SECRET          = $secret
   MAX_SESSIONS            = $MaxSessions
-  WEBGL_MODE              = 'swiftshader'
-  CHROMIUM_EXTRA_ARGS     = '--disable-infobars'
+  WEBGL_MODE              = $(if ($UseGpu) { 'gpu' } else { 'swiftshader' })
+  CHROMIUM_EXTRA_ARGS     = $(if ($UseGpu) { '--use-angle=gl-egl --disable-infobars' } else { '--disable-infobars' })
   MSB_IMAGE               = $Image
   MSB_HOST_PORT           = '8080'
   CLOUDFLARE_TUNNEL_TOKEN = $token.Trim()
@@ -51,3 +68,11 @@ foreach ($k in $set.Keys) {
 }
 [IO.File]::WriteAllText($EnvFile, $text, $Utf8)   # LF, no BOM: read inside Linux
 Write-Host "OK  .env dibuat di $EnvFile" -ForegroundColor Green
+
+if ($UseGpu) {
+  Copy-Item (Join-Path $Root 'compose.override.wsl.example.yaml') (Join-Path $Root 'compose.override.yaml') -Force
+  Write-Host 'OK  compose.override.yaml (GPU WSL /dev/dxg) dibuat' -ForegroundColor Green
+  if ($Gpu -and $Engine -eq 'podman' -and -not (Test-WslGpu)) {
+    Write-Host 'PERINGATAN: /dev/dxg atau /usr/lib/wsl/lib/libd3d12.so tidak ada di Podman machine. Pastikan machine memakai WSL (bukan Hyper-V), WSL terbaru (wsl --update) dan driver GPU Windows terbaru.' -ForegroundColor Yellow
+  }
+}

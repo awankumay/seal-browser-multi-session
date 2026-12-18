@@ -20,6 +20,8 @@ export interface GpuPaths {
   dev: string;
   proc: string;
   pciIds: string[];
+  /** WSL2 user-mode GPU libraries (libd3d12.so, libdxcore.so, vendor drivers). */
+  wslLib: string;
 }
 
 export const defaultGpuPaths: GpuPaths = {
@@ -27,7 +29,22 @@ export const defaultGpuPaths: GpuPaths = {
   dev: '/dev',
   proc: '/proc',
   pciIds: ['/usr/share/misc/pci.ids', '/usr/share/hwdata/pci.ids', '/usr/share/pci.ids'],
+  wslLib: '/usr/lib/wsl',
 };
+
+/**
+ * WSL2 (and Podman/Docker Desktop, whose VMs are WSL2 distros) has no DRM card: the
+ * Windows GPU is paravirtualised through /dev/dxg, and Mesa's d3d12 driver renders on it
+ * through libd3d12.so from /usr/lib/wsl/lib. A container only sees it when both are mapped.
+ */
+export interface WslGpuInfo {
+  /** The kernel is a WSL2 kernel (also true inside a container on WSL2). */
+  kernel: boolean;
+  /** /dev/dxg exists here. */
+  dxg: boolean;
+  /** /usr/lib/wsl/lib/libd3d12.so exists here. */
+  libs: boolean;
+}
 
 const VENDORS: Record<string, { vendor: GpuVendor; label: string }> = {
   '0x1002': { vendor: 'amd', label: 'AMD' },
@@ -138,6 +155,15 @@ export class GpuProbe {
     return exists(path.join(this.paths.dev, 'dri'));
   }
 
+  async wsl(): Promise<WslGpuInfo> {
+    const version = (await readText(path.join(this.paths.proc, 'version'))) ?? '';
+    const [dxg, libs] = await Promise.all([
+      exists(path.join(this.paths.dev, 'dxg')),
+      exists(path.join(this.paths.wslLib, 'lib', 'libd3d12.so')),
+    ]);
+    return { kernel: /microsoft|wsl/i.test(version), dxg, libs };
+  }
+
   private async discover(): Promise<StaticCard[]> {
     if (this.cards) return this.cards;
     const drm = path.join(this.paths.sys, 'class', 'drm');
@@ -194,7 +220,31 @@ export class GpuProbe {
         else out.push(s);
       });
     }
+    const dxg = path.join(this.paths.dev, 'dxg');
+    if (await exists(dxg)) out.push(await this.readDxg(dxg));
     return out;
+  }
+
+  private async readDxg(dxg: string): Promise<GpuDevice> {
+    const libs = await exists(path.join(this.paths.wslLib, 'lib', 'libd3d12.so'));
+    return {
+      id: 'dxg',
+      vendor: 'other',
+      pciId: null,
+      name: libs ? 'Windows GPU via WSL (DirectX /dev/dxg)' : 'Windows GPU via WSL (/dev/dxg, /usr/lib/wsl not mounted)',
+      driver: 'dxg',
+      pciSlot: null,
+      renderNode: dxg,
+      // Mesa's d3d12 driver needs the WSL libraries as well as the device node.
+      accessible: libs && (await canReadWrite(dxg)),
+      busyPercent: null,
+      vram: null,
+      gtt: null,
+      temperatureC: null,
+      powerWatts: null,
+      clockMHz: null,
+      clockMaxMHz: null,
+    };
   }
 
   private async readCard(c: StaticCard): Promise<GpuDevice> {
@@ -302,6 +352,8 @@ export function parseNvidiaSmi(csv: string): GpuDevice[] {
 export interface DrmUsage {
   /** Some process has a /dev/dri node open. */
   deviceOpen: boolean;
+  /** Some process has the WSL GPU (/dev/dxg) open; it has no fdinfo, so no engine time. */
+  dxgOpen: boolean;
   /** Busy time of the render engine in nanoseconds, summed over distinct DRM clients. */
   engineNs: number;
   /** VRAM + GTT (or resident) memory in bytes. */
@@ -336,6 +388,7 @@ export function parseDrmFdinfo(raw: string): { clientId: string | null; engineNs
 export async function readDrmUsage(pids: number[], procRoot = '/proc'): Promise<DrmUsage> {
   const clients = new Map<string, { engineNs: number; memoryBytes: number }>();
   let deviceOpen = false;
+  let dxgOpen = false;
   let anon = 0;
   await Promise.all(
     pids.map(async (pid) => {
@@ -354,6 +407,7 @@ export async function readDrmUsage(pids: number[], procRoot = '/proc'): Promise<
           } catch {
             return;
           }
+          if (target === '/dev/dxg') dxgOpen = true;
           if (!target.startsWith('/dev/dri/')) return;
           deviceOpen = true;
           const info = parseDrmFdinfo((await readText(path.join(procRoot, String(pid), 'fdinfo', fd))) ?? '');
@@ -372,5 +426,5 @@ export async function readDrmUsage(pids: number[], procRoot = '/proc'): Promise<
     engineNs += c.engineNs;
     memoryBytes += c.memoryBytes;
   }
-  return { deviceOpen, engineNs, memoryBytes };
+  return { deviceOpen, dxgOpen, engineNs, memoryBytes };
 }

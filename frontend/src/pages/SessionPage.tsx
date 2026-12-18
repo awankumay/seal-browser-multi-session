@@ -159,7 +159,7 @@ function Overview({ s, logs, onAllLogs }: { s: SessionInfo; logs: SessionLogEntr
             ['Memori', r ? <><Mono>{formatBytes(r.memoryBytes)}</Mono> <Dim>· {r.processCount} proses</Dim></> : '–'],
             [
               'GPU',
-              !r ? '–' : r.gpu ? <><Mono>{formatPercent(r.gpu.percent)}</Mono> <Dim>· {formatBytes(r.gpu.memoryBytes)} VRAM</Dim></> : <Dim>Tidak dipakai (WebGL software di CPU)</Dim>,
+              !r ? '–' : r.gpu?.percent != null ? <><Mono>{formatPercent(r.gpu.percent)}</Mono> <Dim>· {formatBytes(r.gpu.memoryBytes ?? 0)} VRAM</Dim></> : r.gpu ? <Dim>Dipakai (GPU WSL, persentase tidak tersedia)</Dim> : <Dim>Tidak dipakai (WebGL software di CPU)</Dim>,
             ],
           ]}
         />

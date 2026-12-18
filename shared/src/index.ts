@@ -98,10 +98,13 @@ export interface ResourceUsage {
 }
 
 export interface SessionGpuUsage {
-  /** Render engine busy time as a percentage of one GPU, averaged since the previous sample. */
-  percent: number;
-  /** GPU memory (VRAM + GTT) held by the session's processes, in bytes. */
-  memoryBytes: number;
+  /**
+   * Render engine busy time as a percentage of one GPU, averaged since the previous sample.
+   * Null on WSL2 (/dev/dxg), which exposes no per-process GPU accounting.
+   */
+  percent: number | null;
+  /** GPU memory (VRAM + GTT) held by the session's processes, in bytes; null on WSL2. */
+  memoryBytes: number | null;
 }
 
 export interface SessionInfo {

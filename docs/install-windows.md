@@ -32,9 +32,11 @@ server 24 jam, Ubuntu Server tetap disarankan.
 
 Catatan penting:
 
-- **Tidak ada GPU di dalam container.** Docker Desktop dan Podman Desktop tidak meneruskan
-  `/dev/dri` ke container Linux, jadi WebGL game berjalan di CPU (software). Satu sesi yang
-  sedang main bisa memakan beberapa core. Mulai dengan 1 sampai 2 sesi.
+- **GPU tidak otomatis masuk ke container.** WSL2 tidak punya `/dev/dri`; GPU Windows
+  hanya tersedia lewat `/dev/dxg` + library `/usr/lib/wsl`. Tanpa pengaturan tambahan WebGL
+  game berjalan di CPU (software) dan satu sesi bisa memakan beberapa core. Untuk memakai GPU
+  lihat [Quickstart langkah 4a](quickstart-windows.md#4a-opsional-pakai-gpu-windows-wsl2).
+  Mulai dengan 1 sampai 2 sesi.
 - PC harus tetap menyala dan **tidak sleep** selama sesi dipakai
   (Settings > System > Power > Sleep: *Never* saat dicolok listrik).
 
@@ -255,6 +257,8 @@ Alternatif lain: Tailscale di Windows dengan `tailscale serve` (HTTPS) ke
 |---|---|
 | `WSL 2 requires an update` / `Virtual Machine Platform` belum aktif | `wsl --update`, aktifkan virtualisasi di BIOS, restart |
 | `error gathering device information ... /dev/dri` | Ada `compose.override.yaml` berisi GPU server. Hapus file itu (langkah 4). |
+| `error gathering device information ... /dev/dxg` | Machine tidak punya GPU WSL (provider Hyper-V, WSL lama, atau driver GPU lama). `wsl --update`, update driver GPU, atau hapus `compose.override.yaml` untuk kembali ke WebGL software. |
+| Sistem > GPU: "Tidak ada GPU" padahal di WSL | `/dev/dxg` belum dipetakan ke container. Pakai `installer\new-env.ps1 -Gpu` atau salin `compose.override.wsl.example.yaml` ke `compose.override.yaml`, lalu `--force-recreate`. |
 | `bash\r: No such file or directory` atau nilai `.env` aneh | File ber-CRLF. Clone ulang dengan `--config core.autocrlf=false`. |
 | Build gagal `npm ci` / timeout | Periksa koneksi atau proxy kantor; ulangi build |
 | `port is already allocated` (8080) | Isi `MSB_HOST_PORT=8090` di `.env`, `docker compose up -d --force-recreate seal-msb`, buka `http://localhost:8090` |
