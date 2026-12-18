@@ -1,0 +1,24 @@
+# GPU WebGL on Windows: Podman Desktop / Docker Desktop (WSL2 backend) or Podman inside a WSL2 distro.
+#   Copy-Item compose.override.wsl.example.yaml compose.override.yaml   (installer\new-env.ps1 -Gpu does this)
+#   podman compose up -d --force-recreate seal-msb
+# WSL2 has no /dev/dri: the Windows GPU is reached through /dev/dxg plus the DirectX libraries
+# Windows mounts at /usr/lib/wsl. Mesa's d3d12 driver (already in the image) renders on it.
+# Needs: Windows 10 21H2+ or 11, a current GPU driver on Windows, and a WSL-based machine
+# (podman machine on the Hyper-V provider has no /dev/dxg). Check from Windows:
+#   podman machine ssh ls -l /dev/dxg /usr/lib/wsl/lib/libd3d12.so
+# Then System -> GPU in the dashboard lists "Windows GPU via WSL", and
+#   podman compose exec seal-msb node scripts/browser-check.mjs
+# prints a WebGL renderer containing "D3D12" instead of "SwiftShader"/"llvmpipe".
+services:
+  seal-msb:
+    devices:
+      - /dev/dxg:/dev/dxg
+    volumes:
+      - /usr/lib/wsl:/usr/lib/wsl:ro
+    environment:
+      WEBGL_MODE: gpu
+      GALLIUM_DRIVER: d3d12
+      LD_LIBRARY_PATH: /usr/lib/wsl/lib
+      # --use-angle=gl-egl: same EGL path as on a Linux GPU host; --disable-infobars hides the
+      # "Chrome for Testing" banner.
+      CHROMIUM_EXTRA_ARGS: --use-angle=gl-egl --disable-infobars

@@ -15,6 +15,9 @@ echo "CPU: $(nproc) cores  load: $(cut -d' ' -f1-3 /proc/loadavg)"
 free -h | sed -n '1,2p'
 df -h "$MSB_DATA_DIR" 2>/dev/null || df -h /
 echo "GPU devices: $(ls /dev/dri 2>/dev/null | tr '\n' ' ' || true)${C_DIM}(none = software WebGL via SwiftShader)${C_OFF}"
+if grep -qi microsoft /proc/version 2>/dev/null; then
+  echo "WSL2: /dev/dxg $([[ -e /dev/dxg ]] && echo present || echo MISSING)  libd3d12 $([[ -e /usr/lib/wsl/lib/libd3d12.so ]] && echo present || echo MISSING)${C_DIM}(container: see compose.override.wsl.example.yaml)${C_OFF}"
+fi
 
 section "Tools"
 check node -v; check Xvfb -help; check x11vnc -version; check xauth -V; check xfwm4 --version; check dbus-run-session --version

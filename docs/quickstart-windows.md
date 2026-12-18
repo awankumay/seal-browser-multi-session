@@ -41,8 +41,32 @@ powershell -ExecutionPolicy Bypass -File installer\new-env.ps1 -MaxSessions 2
 
 Script meminta password admin (min. 12 karakter, dua kali) dan token Cloudflare Tunnel
 (Enter untuk lewati), lalu menulis `.env` dengan: hash password, `SESSION_SECRET` acak,
-`WEBGL_MODE=swiftshader` (container Windows tidak punya GPU), `MAX_SESSIONS`, port `8080`.
+`WEBGL_MODE=swiftshader` (WebGL di CPU), `MAX_SESSIONS`, port `8080`.
 Ubah nilai lain dengan `notepad .env` bila perlu.
+
+### 4a. (Opsional) Pakai GPU Windows (WSL2)
+
+WSL2 tidak punya `/dev/dri`. GPU Windows masuk ke container lewat `/dev/dxg` dan library
+DirectX di `/usr/lib/wsl`; Mesa `d3d12` di image merender WebGL di GPU. Syarat: Podman machine
+berbasis WSL (bawaan, bukan Hyper-V), `wsl --update`, driver GPU Windows terbaru.
+
+```powershell
+podman machine ssh ls -l /dev/dxg /usr/lib/wsl/lib/libd3d12.so    # keduanya harus ada
+powershell -ExecutionPolicy Bypass -File installer\new-env.ps1 -MaxSessions 2 -Gpu
+```
+
+`-Gpu` menulis `WEBGL_MODE=gpu` dan menyalin `compose.override.wsl.example.yaml` ke
+`compose.override.yaml` (memetakan `/dev/dxg` dan `/usr/lib/wsl`). Sudah punya `.env`? Cukup
+salin file itu: `Copy-Item compose.override.wsl.example.yaml compose.override.yaml`, lalu
+`podman compose up -d --force-recreate seal-msb`.
+
+Cek hasilnya: dashboard **Sistem > GPU** menampilkan "Windows GPU via WSL", dan
+
+```powershell
+podman compose exec seal-msb node scripts/browser-check.mjs   # renderer WebGL berisi "D3D12"
+```
+
+Masih "SwiftShader"/"llvmpipe"? Lihat petunjuk di **Sistem > GPU**.
 
 ## 5. Jalankan dan login
 
