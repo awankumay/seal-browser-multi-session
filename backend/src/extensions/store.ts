@@ -15,7 +15,8 @@ interface StoredExtension {
   version: string;
   description: string;
   manifestVersion: number;
-  enabled: boolean;
+  /** Old global switch, only read for sessions saved before the per-session setting. */
+  enabled?: boolean;
   installedAt: string;
   updatedAt: string;
   fileCount: number;
@@ -32,9 +33,9 @@ export class ExtensionError extends Error {
 }
 
 /**
- * Unpacked browser extensions shared by every session (data/extensions/<id>/).
- * Enabled ones are passed to each Chromium-based browser with --load-extension at the
- * next start, so they are installed in every session without touching the profiles.
+ * Unpacked browser extensions installed on the server (data/extensions/<id>/).
+ * Each session picks the ones it uses; those are passed to its Chromium-based browser
+ * with --load-extension at the next start, without touching the profile.
  *
  * An unpacked extension's ID (and with it its chrome.storage data in each profile) is
  * derived from its folder path, so an update replaces the files in the same folder.
@@ -66,15 +67,18 @@ export class ExtensionStore {
   }
 
   list(): ExtensionInfo[] {
-    return this.items.map((e) => ({ ...e, path: this.dir(e.id) }));
+    return this.items.map((e) => this.toInfo(e));
   }
 
-  /** Folders of the enabled extensions, for --load-extension. */
-  enabled(): { name: string; version: string; dir: string }[] {
-    return this.items.filter((e) => e.enabled).map((e) => ({ name: e.name, version: e.version, dir: this.dir(e.id) }));
+  /**
+   * The installed extensions among a session's chosen IDs. Without a choice (a session
+   * saved before the per-session setting) the old global switch decides.
+   */
+  select(ids: string[] | undefined): ExtensionInfo[] {
+    return this.items.filter((e) => (ids ? ids.includes(e.id) : e.enabled === true)).map((e) => this.toInfo(e));
   }
 
-  /** Installs a zipped extension, or updates the one with the same name (keeping its on/off state). */
+  /** Installs a zipped extension, or updates the one with the same name (sessions keep their on/off choice). */
   install(zip: Buffer): Promise<{ extension: ExtensionInfo; updated: boolean }> {
     return this.serial(async () => {
       let entries: ZipEntry[];
@@ -115,7 +119,7 @@ export class ExtensionStore {
         version: manifest.version,
         description: manifest.description,
         manifestVersion: manifest.manifestVersion,
-        enabled: existing?.enabled ?? true,
+        enabled: existing?.enabled,
         installedAt: existing?.installedAt ?? now,
         updatedAt: now,
         fileCount: files.length,
@@ -123,17 +127,7 @@ export class ExtensionStore {
       };
       this.items = existing ? this.items.map((e) => (e.id === id ? rec : e)) : [...this.items, rec];
       await this.persist();
-      return { extension: { ...rec, path: this.dir(id) }, updated: Boolean(existing) };
-    });
-  }
-
-  setEnabled(id: string, enabled: boolean): Promise<ExtensionInfo> {
-    return this.serial(async () => {
-      const rec = this.items.find((e) => e.id === id);
-      if (!rec) throw new ExtensionError(404, `Extension ${id} tidak ditemukan`);
-      rec.enabled = enabled;
-      await this.persist();
-      return { ...rec, path: this.dir(id) };
+      return { extension: this.toInfo(rec), updated: Boolean(existing) };
     });
   }
 
@@ -144,6 +138,10 @@ export class ExtensionStore {
       await this.persist();
       await fs.rm(this.dir(id), { recursive: true, force: true });
     });
+  }
+
+  private toInfo({ enabled: _legacy, ...e }: StoredExtension): ExtensionInfo {
+    return { ...e, path: this.dir(e.id) };
   }
 
   private async persist(): Promise<void> {

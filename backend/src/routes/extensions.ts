@@ -1,14 +1,14 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import type { ExtensionsResponse } from '@seal-msb/shared';
+import { extensionIdSchema, type ExtensionsResponse } from '@seal-msb/shared';
 import { HttpError, parseOrThrow } from '../errors.js';
 import { EXTENSION_MAX_UPLOAD_BYTES, ExtensionError, type ExtensionStore } from '../extensions/store.js';
+import type { SessionManager } from '../sessions/manager.js';
 
-const idParams = z.object({ id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,47}$/) }).strict();
-const patchBody = z.object({ enabled: z.boolean() }).strict();
+const idParams = z.object({ id: extensionIdSchema }).strict();
 
-export function extensionRoutes(app: FastifyInstance, deps: { extensions: ExtensionStore }): void {
-  const { extensions } = deps;
+export function extensionRoutes(app: FastifyInstance, deps: { extensions: ExtensionStore; manager: SessionManager }): void {
+  const { extensions, manager } = deps;
   const wrap = async <T>(fn: () => Promise<T>): Promise<T> => {
     try {
       return await fn();
@@ -35,15 +35,10 @@ export function extensionRoutes(app: FastifyInstance, deps: { extensions: Extens
     });
   });
 
-  app.patch('/api/extensions/:id', async (req) => {
-    const { id } = parseOrThrow(idParams, req.params);
-    const { enabled } = parseOrThrow(patchBody, req.body ?? {});
-    return wrap(() => extensions.setEnabled(id, enabled));
-  });
-
   app.delete('/api/extensions/:id', async (req) => {
     const { id } = parseOrThrow(idParams, req.params);
     await wrap(() => extensions.remove(id));
+    await manager.forgetExtension(id);
     return { ok: true };
   });
 }

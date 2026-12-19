@@ -42,6 +42,9 @@ export const BROWSER_NAMES: Record<BrowserKind, string> = {
   opera: 'Opera',
 };
 
+/** Folder name of an uploaded extension (derived from its manifest name). */
+export const extensionIdSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,47}$/);
+
 export const createSessionSchema = z
   .object({
     id: sessionIdSchema,
@@ -67,6 +70,8 @@ export const updateSessionSchema = z
     browserMode: z.enum(BROWSER_MODES).optional(),
     /** Takes effect on the next start; each browser keeps its own profile (login). */
     browser: z.enum(BROWSER_KINDS).optional(),
+    /** IDs of the installed extensions turned on for this session (replaces the list); takes effect on the next start. */
+    extensions: z.array(extensionIdSchema).max(20).optional(),
   })
   .strict();
 export type UpdateSessionRequest = z.infer<typeof updateSessionSchema>;
@@ -133,6 +138,8 @@ export interface SessionInfo {
   uptimeSeconds: number | null;
   resources: ResourceUsage | null;
   viewerAvailable: boolean;
+  /** IDs of the installed extensions this session loads at its next start. */
+  extensions: string[];
 }
 
 export interface SessionLogEntry {
@@ -285,15 +292,13 @@ export interface BrowsersResponse {
   scannedAt: string | null;
 }
 
-/** An uploaded, unpacked browser extension that sessions load at start (Standalone). */
+/** An uploaded, unpacked browser extension; each session turns it on for itself (Standalone). */
 export interface ExtensionInfo {
   id: string;
   name: string;
   version: string;
   description: string;
   manifestVersion: number;
-  /** Enabled = loaded into every Chromium-based session at its next start. */
-  enabled: boolean;
   installedAt: string;
   updatedAt: string;
   fileCount: number;

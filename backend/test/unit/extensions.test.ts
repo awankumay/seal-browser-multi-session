@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -77,30 +77,40 @@ describe('readZip', () => {
 });
 
 describe('ExtensionStore', () => {
-  it('installs, strips a single top folder, updates in place and keeps the on/off state', async () => {
+  it('installs, strips a single top folder, updates in place and selects per session', async () => {
     const root = path.join(tempDir(), 'extensions');
     const store = new ExtensionStore(root);
     await store.load();
     const first = await store.install(makeZip({ 'seal-extension/manifest.json': manifest(), 'seal-extension/background.js': '//1' }));
     expect(first.updated).toBe(false);
-    expect(first.extension).toMatchObject({ id: 'seal-extension', name: 'Seal Extension', version: '0.8.1', enabled: true, fileCount: 2 });
+    expect(first.extension).toMatchObject({ id: 'seal-extension', name: 'Seal Extension', version: '0.8.1', fileCount: 2 });
     expect(readFileSync(path.join(root, 'seal-extension', 'background.js'), 'utf8')).toBe('//1');
 
-    await store.setEnabled('seal-extension', false);
     const second = await store.install(makeZip({ 'manifest.json': manifest({ version: '0.9.0' }), 'popup.js': '//2' }));
     expect(second.updated).toBe(true);
-    expect(second.extension).toMatchObject({ id: 'seal-extension', version: '0.9.0', enabled: false });
+    expect(second.extension).toMatchObject({ id: 'seal-extension', version: '0.9.0' });
     // Same folder (= same extension ID in Chromium), old files gone.
     expect(existsSync(path.join(root, 'seal-extension', 'background.js'))).toBe(false);
-    expect(store.enabled()).toEqual([]);
+    expect(store.select([])).toEqual([]);
+    expect(store.select(undefined)).toEqual([]);
 
     const reloaded = new ExtensionStore(root);
     await reloaded.load();
     expect(reloaded.list()).toHaveLength(1);
-    await reloaded.setEnabled('seal-extension', true);
-    expect(reloaded.enabled()).toEqual([{ name: 'Seal Extension', version: '0.9.0', dir: path.join(root, 'seal-extension') }]);
+    expect(reloaded.select(['seal-extension', 'gone'])).toMatchObject([{ name: 'Seal Extension', version: '0.9.0', path: path.join(root, 'seal-extension') }]);
     await reloaded.remove('seal-extension');
     expect(existsSync(path.join(root, 'seal-extension'))).toBe(false);
+  });
+
+  it('follows the old global switch for sessions without their own choice', async () => {
+    const root = path.join(tempDir(), 'extensions');
+    mkdirSync(root, { recursive: true });
+    writeFileSync(path.join(root, 'extensions.json'), JSON.stringify({ extensions: [{ id: 'on', enabled: true }, { id: 'off', enabled: false }] }));
+    const store = new ExtensionStore(root);
+    await store.load();
+    expect(store.select(undefined).map((e) => e.id)).toEqual(['on']);
+    expect(store.select(['off']).map((e) => e.id)).toEqual(['off']);
+    expect(store.list()[0]).not.toHaveProperty('enabled');
   });
 
   it('rejects archives without a manifest and the Firefox package', async () => {
@@ -129,7 +139,7 @@ describe('extension API', () => {
     while (instances.length) await instances.pop()!.close();
   });
 
-  it('uploads a ZIP, passes it to every session start, and can disable and delete it', async () => {
+  it('uploads a ZIP, turns it on per session, and deletes it', async () => {
     const browser = new FakeBrowserDriver();
     const config = testConfig(hash);
     const instance = await buildApp({ config, logger: silentLogger, browserDriver: browser, displayDriver: new FakeDisplayDriver(), startMonitor: false });
@@ -159,17 +169,30 @@ describe('extension API', () => {
 
     const created = await instance.app.inject({ method: 'POST', url: '/api/sessions', headers: { ...headers, 'content-type': 'application/json' }, payload: { id: 'a' } });
     expect(created.statusCode).toBe(201);
+    expect(created.json().extensions).toEqual([]);
+    await instance.manager.create({ id: 'b' });
+    const set = (extensions: string[]) =>
+      instance.app.inject({ method: 'PATCH', url: '/api/sessions/a', headers: { ...headers, 'content-type': 'application/json' }, payload: { extensions } });
+
+    expect((await set(['not-installed'])).statusCode).toBe(400);
+    expect((await set(['seal-extension'])).json().extensions).toEqual(['seal-extension']);
     await instance.manager.start('a');
     expect(browser.launches.at(-1)!.extensionDirs).toEqual([dir]);
+    await instance.manager.start('b');
+    expect(browser.launches.at(-1)!.extensionDirs).toEqual([]);
     await instance.manager.stop('a');
 
-    const off = await instance.app.inject({ method: 'PATCH', url: '/api/extensions/seal-extension', headers: { ...headers, 'content-type': 'application/json' }, payload: { enabled: false } });
-    expect(off.json().enabled).toBe(false);
+    expect((await set([])).json().extensions).toEqual([]);
     await instance.manager.start('a');
     expect(browser.launches.at(-1)!.extensionDirs).toEqual([]);
+    await set(['seal-extension']);
 
     const del = await instance.app.inject({ method: 'DELETE', url: '/api/extensions/seal-extension', headers });
     expect(del.statusCode).toBe(200);
     expect(existsSync(dir)).toBe(false);
+
+    // Installing it again must not switch it back on.
+    await instance.app.inject({ method: 'POST', url: '/api/extensions', headers: { ...headers, 'content-type': 'application/zip' }, payload: makeZip({ 'manifest.json': manifest() }) });
+    expect(instance.manager.get('a').extensions).toEqual([]);
   });
 });

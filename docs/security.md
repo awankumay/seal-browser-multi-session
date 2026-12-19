@@ -90,7 +90,7 @@ sessions) is still out of scope. Only add it if the game operator has explicitly
 permitted it.
 
 **Browser extensions.** Decided by the project owner on 2026-12-17: the admin can upload
-extensions (Sistem → Extension) that every session loads at start. Seal MSB only stores the
+extensions (Sistem → Extension) and turn them on per session; a session loads them at start. Seal MSB only stores the
 files and passes `--load-extension`; it ships no extension and never drives one. What an
 uploaded extension does in the game is the owner's responsibility under the game's rules.
 An extension runs with the permissions in its manifest inside each session profile (it can

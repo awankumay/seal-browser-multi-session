@@ -266,16 +266,17 @@ before relying on them.
 ## Browser extensions (Sistem → Extension) {#extensions}
 Upload an unpacked Chrome extension as a `.zip` (Manifest V3, max 20 MB; the ZIP may hold
 the files at its root or inside one folder, as GitHub "Download ZIP" and `scripts/pack.sh`
-make them). Every **enabled** extension is loaded into every session with
-`--load-extension` the next time the session is started or restarted, in both browser
+make them). This page only installs it on the server. Turn it on or off per session in
+**session → Pengaturan → Extension** (off by default). It is loaded with
+`--load-extension` the next time that session is started or restarted, in both browser
 modes; no Developer mode and no clicks in the viewer. The session log shows
 `Extensions loaded: <name> <version>`.
 
 - Files live in `DATA_DIR/extensions/<name>/` (part of `msb.sh backup`). Uploading a ZIP with
   the same `name` in `manifest.json` replaces the files in the same folder, so the extension
   keeps its ID and its saved settings (`chrome.storage`) in every session profile.
-- The switch turns an extension off for all sessions (at their next start); Hapus deletes the
-  files. Settings stored inside each profile are not deleted.
+- Sessions created before the per-session switch follow the old global switch until their own
+  switch is changed. Hapus deletes the files and turns the extension off in every session. Settings stored inside each profile are not deleted.
 - Works with Chromium (default), Chrome for Testing, Brave and Opera. **Google Chrome 137+**
   ignores `--load-extension`; for a Chrome session open `chrome://extensions` in the viewer,
   turn on Developer mode and use *Load unpacked* with the folder shown on the page.

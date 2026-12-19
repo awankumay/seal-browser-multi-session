@@ -74,6 +74,7 @@ export function SessionPage({ id }: { id: string }) {
         </TabsContent>
         <TabsContent value="settings">
           <SessionSettings key={s.id} session={s} onSaved={refresh} />
+          <SessionExtensions session={s} onSaved={refresh} />
           <DangerZone session={s} />
         </TabsContent>
         <TabsContent value="diag">
@@ -256,6 +257,56 @@ function NavigateHome({ session }: { session: SessionInfo }) {
         Buka lagi halaman awal
       </Button>
     </div>
+  );
+}
+
+function SessionExtensions({ session, onSaved }: { session: SessionInfo; onSaved: () => void }) {
+  const list = usePolling(() => api.extensions(), 30000);
+  // The saved choice, shown until the next session poll catches up.
+  const [saved, setSaved] = useState<string[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const toast = useToast();
+  const items = list.data?.extensions;
+  const on = saved ?? session.extensions;
+
+  const toggle = async (id: string, name: string, v: boolean) => {
+    setBusy(true);
+    try {
+      const r = await api.updateSession(session.id, { extensions: v ? [...on, id] : on.filter((e) => e !== id) });
+      setSaved(r.extensions);
+      toast('success', `${name} ${v ? 'dinyalakan' : 'dimatikan'} untuk sesi ini. ${canStop(r) ? 'Restart sesi untuk menerapkannya.' : 'Berlaku saat sesi dimulai.'}`);
+      onSaved();
+    } catch (e) {
+      toast('error', (e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Card>
+      <CardTitle>Extension</CardTitle>
+      <CardDescription>Hanya untuk sesi ini. Perubahan langsung disimpan dan berlaku setelah sesi di-Start atau Restart.</CardDescription>
+      {list.error && !items && <ErrorAlert error={list.error} onRetry={() => void list.refresh()} />}
+      {!items && !list.error && <Loading />}
+      {items?.length === 0 && (
+        <p className="m-0 text-[13px] text-muted-foreground">
+          Belum ada extension terpasang. Upload di{' '}
+          <Link to="/system" className="text-primary">
+            Sistem
+          </Link>{' '}
+          → Extension.
+        </p>
+      )}
+      {items?.map((x) => (
+        <div key={x.id} className="flex items-center gap-3">
+          <Switch id={`ext-${x.id}`} checked={on.includes(x.id)} disabled={busy} onCheckedChange={(v) => void toggle(x.id, x.name, v)} />
+          <Label htmlFor={`ext-${x.id}`}>
+            {x.name} <span className="font-mono text-xs font-normal text-muted-foreground">v{x.version}</span>
+          </Label>
+        </div>
+      ))}
+    </Card>
   );
 }
 

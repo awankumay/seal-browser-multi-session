@@ -172,7 +172,7 @@ export async function buildApp(deps: AppDeps): Promise<App> {
   authRoutes(app, config, adminSessions, adminAccount);
   sessionRoutes(app, { config, manager, logs, tokens, proxy, cgroupCpu: new CgroupCpu() });
   systemRoutes(app, { config, manager, monitor });
-  extensionRoutes(app, { extensions });
+  extensionRoutes(app, { extensions, manager });
 
   const dist = config.paths.frontendDist;
   if (dist && existsSync(path.join(dist, 'index.html'))) {

@@ -10,7 +10,6 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Switch } from '@/components/ui/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
@@ -360,7 +359,6 @@ function ExtensionsTab() {
   const toast = useToast();
   const confirm = useConfirm();
   const data = list.data;
-  const restartNote = 'Berlaku untuk sesi yang di-Start/Restart setelah ini.';
 
   const run = async (fn: () => Promise<string>) => {
     setBusy(true);
@@ -383,7 +381,7 @@ function ExtensionsTab() {
     }
     void run(async () => {
       const r = await api.uploadExtension(file);
-      return `${r.extension.name} ${r.extension.version} ${r.updated ? 'diperbarui' : 'terpasang'}. ${restartNote}`;
+      return `${r.extension.name} ${r.extension.version} ${r.updated ? 'diperbarui. Berlaku setelah sesi yang memakainya di-Restart.' : 'terpasang. Nyalakan di Pengaturan tiap sesi.'}`;
     });
   };
 
@@ -407,12 +405,12 @@ function ExtensionsTab() {
         </Button>
       </CardHeader>
       <CardDescription>
-        Upload extension (Manifest V3, paket Chrome/Brave dalam .zip). Extension yang aktif otomatis terpasang di semua sesi saat sesi di-Start atau Restart, tanpa perlu Developer
-        mode. Upload ulang dengan nama yang sama memperbarui extension dan pengaturannya di tiap sesi tetap tersimpan.
+        Upload extension (Manifest V3, paket Chrome/Brave dalam .zip). Di sini extension hanya dipasang di server; nyalakan atau matikan per sesi di halaman
+        sesi → Pengaturan → Extension. Upload ulang dengan nama yang sama memperbarui extension dan pengaturannya di tiap sesi tetap tersimpan.
       </CardDescription>
       {list.error && !data && <ErrorAlert error={list.error} onRetry={() => void list.refresh()} />}
       {!data && !list.error && <Loading />}
-      {data && data.extensions.length === 0 && <p className="m-0 text-[13px] text-muted-foreground">Belum ada extension. Upload file .zip extension untuk memasangnya di semua sesi.</p>}
+      {data && data.extensions.length === 0 && <p className="m-0 text-[13px] text-muted-foreground">Belum ada extension. Upload file .zip extension untuk memasangnya di server.</p>}
       {data && data.extensions.length > 0 && (
         <ul className="m-0 flex list-none flex-col divide-y divide-border rounded-md border border-border p-0">
           {data.extensions.map((x) => (
@@ -429,15 +427,6 @@ function ExtensionsTab() {
                   {x.path} · diperbarui {new Date(x.updatedAt).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' })}
                 </div>
               </div>
-              <label className="flex items-center gap-2 text-[13px]">
-                <Switch
-                  checked={x.enabled}
-                  disabled={busy}
-                  aria-label={`Aktifkan ${x.name} di semua sesi`}
-                  onCheckedChange={(v) => void run(async () => (await api.setExtensionEnabled(x.id, v), `${x.name} ${v ? 'diaktifkan' : 'dinonaktifkan'}. ${restartNote}`))}
-                />
-                {x.enabled ? 'Aktif di semua sesi' : 'Nonaktif'}
-              </label>
               <Button variant="outline" size="sm" disabled={busy} onClick={() => void remove(x.id, x.name)}>
                 Hapus
               </Button>
