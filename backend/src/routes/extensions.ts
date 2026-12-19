@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { extensionIdSchema, type ExtensionsResponse } from '@seal-msb/shared';
+import { extensionIdSchema, extensionTelegramSchema, type ExtensionsResponse } from '@seal-msb/shared';
 import { HttpError, parseOrThrow } from '../errors.js';
 import { EXTENSION_MAX_UPLOAD_BYTES, ExtensionError, type ExtensionStore } from '../extensions/store.js';
 import type { SessionManager } from '../sessions/manager.js';
@@ -17,9 +17,20 @@ export function extensionRoutes(app: FastifyInstance, deps: { extensions: Extens
       throw err;
     }
   };
-  const body = (): ExtensionsResponse => ({ extensions: extensions.list(), maxUploadBytes: EXTENSION_MAX_UPLOAD_BYTES });
+  const body = (): ExtensionsResponse => ({ extensions: extensions.list(), telegram: extensions.telegramInfo(), maxUploadBytes: EXTENSION_MAX_UPLOAD_BYTES });
 
   app.get('/api/extensions', async () => body());
+
+  // Not under /api/extensions/, where an extension named "Telegram" would have the same path.
+  app.put('/api/extension-config/telegram', async (req) => {
+    const telegram = parseOrThrow(extensionTelegramSchema, req.body);
+    await wrap(() => extensions.setTelegram(telegram));
+    return body();
+  });
+  app.delete('/api/extension-config/telegram', async () => {
+    await wrap(() => extensions.setTelegram(null));
+    return body();
+  });
 
   // The ZIP is sent as the raw request body (no multipart parser needed).
   app.register(async (scope) => {

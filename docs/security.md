@@ -97,6 +97,11 @@ An extension runs with the permissions in its manifest inside each session profi
 read pages it matches, and their logged-in state), so upload only extensions you wrote or
 trust. Uploads require the admin login and CSRF token, are limited to 20 MB / 3000 files,
 and are unpacked by the backend without following symlinks or `..` paths.
+The global Telegram bot token (same page) is stored in plain text, mode 0600, in
+`data/extensions/extensions.json` and in `server-config.json` of each extension that ships that
+file, and is copied by the extension into each session profile. The API never returns it and it is
+not logged, but it is part of backups. If it leaks, revoke it in @BotFather (`/revoke`). The
+backend itself never contacts Telegram.
 
 ## Backups
 Backups contain login cookies: anyone with the archive can impersonate the logged-in
