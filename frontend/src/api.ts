@@ -9,6 +9,7 @@ import type {
   CreateSessionRequest,
   ExtensionInfo,
   ExtensionsResponse,
+  ExtensionTelegramRequest,
   HealthResponse,
   PublicSettings,
   SessionInfo,
@@ -111,6 +112,8 @@ export const api = {
   extensions: () => request<ExtensionsResponse>('GET', '/api/extensions'),
   uploadExtension: (file: Blob) => request<{ extension: ExtensionInfo; updated: boolean }>('POST', '/api/extensions', undefined, { contentType: 'application/zip', data: file }),
   deleteExtension: (id: string) => request<{ ok: true }>('DELETE', `/api/extensions/${encodeURIComponent(id)}`),
+  saveExtensionTelegram: (req: ExtensionTelegramRequest) => request<ExtensionsResponse>('PUT', '/api/extension-config/telegram', req),
+  clearExtensionTelegram: () => request<ExtensionsResponse>('DELETE', '/api/extension-config/telegram'),
   routines: () => request<{ enabled: boolean; routines: AutomationRoutineInfo[] }>('GET', '/api/automation/routines'),
   runRoutine: (id: string, routine: string) => request<AutomationResult>('POST', `/api/sessions/${encodeURIComponent(id)}/automation/${routine}`),
 };

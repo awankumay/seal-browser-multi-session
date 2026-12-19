@@ -1,6 +1,6 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { TriangleAlertIcon } from 'lucide-react';
-import { BROWSER_NAMES, type BrowsersResponse, type GpuDevice, type GpuStatus, type PublicSettings, type SessionInfo, type SystemResources } from '@seal-msb/shared';
+import { BROWSER_NAMES, extensionTelegramSchema, type BrowsersResponse, type ExtensionsResponse, type GpuDevice, type GpuStatus, type PublicSettings, type SessionInfo, type SystemResources } from '@seal-msb/shared';
 import { api } from '@/api';
 import { formatBytes, formatBytesPair, formatClock, formatDuration, gpuRenderingLabel } from '@/format';
 import { usePolling } from '@/hooks';
@@ -10,6 +10,8 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
@@ -396,49 +398,153 @@ function ExtensionsTab() {
   };
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Extension browser</CardTitle>
-        <input ref={fileRef} type="file" accept=".zip,application/zip" className="hidden" aria-label="Pilih file ZIP extension" onChange={(e) => upload(e.target.files?.[0])} />
-        <Button disabled={busy} onClick={() => fileRef.current?.click()}>
-          {busy ? 'Memproses…' : 'Upload ZIP'}
-        </Button>
-      </CardHeader>
-      <CardDescription>
-        Upload extension (Manifest V3, paket Chrome/Brave dalam .zip). Di sini extension hanya dipasang di server; nyalakan atau matikan per sesi di halaman
-        sesi → Pengaturan → Extension. Upload ulang dengan nama yang sama memperbarui extension dan pengaturannya di tiap sesi tetap tersimpan.
-      </CardDescription>
-      {list.error && !data && <ErrorAlert error={list.error} onRetry={() => void list.refresh()} />}
-      {!data && !list.error && <Loading />}
-      {data && data.extensions.length === 0 && <p className="m-0 text-[13px] text-muted-foreground">Belum ada extension. Upload file .zip extension untuk memasangnya di server.</p>}
-      {data && data.extensions.length > 0 && (
-        <ul className="m-0 flex list-none flex-col divide-y divide-border rounded-md border border-border p-0">
-          {data.extensions.map((x) => (
-            <li key={x.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 p-3">
-              <div className="min-w-0 flex-1 basis-[260px]">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium">{x.name}</span>
-                  <Badge variant="secondary" className="font-mono">
-                    v{x.version}
-                  </Badge>
+    <div className="flex flex-col gap-4">
+      <Card>
+        <CardHeader>
+          <CardTitle>Extension browser</CardTitle>
+          <input ref={fileRef} type="file" accept=".zip,application/zip" className="hidden" aria-label="Pilih file ZIP extension" onChange={(e) => upload(e.target.files?.[0])} />
+          <Button disabled={busy} onClick={() => fileRef.current?.click()}>
+            {busy ? 'Memproses…' : 'Upload ZIP'}
+          </Button>
+        </CardHeader>
+        <CardDescription>
+          Upload extension (Manifest V3, paket Chrome/Brave dalam .zip). Di sini extension hanya dipasang di server; nyalakan atau matikan per sesi di halaman
+          sesi → Pengaturan → Extension. Upload ulang dengan nama yang sama memperbarui extension dan pengaturannya di tiap sesi tetap tersimpan.
+        </CardDescription>
+        {list.error && !data && <ErrorAlert error={list.error} onRetry={() => void list.refresh()} />}
+        {!data && !list.error && <Loading />}
+        {data && data.extensions.length === 0 && <p className="m-0 text-[13px] text-muted-foreground">Belum ada extension. Upload file .zip extension untuk memasangnya di server.</p>}
+        {data && data.extensions.length > 0 && (
+          <ul className="m-0 flex list-none flex-col divide-y divide-border rounded-md border border-border p-0">
+            {data.extensions.map((x) => (
+              <li key={x.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 p-3">
+                <div className="min-w-0 flex-1 basis-[260px]">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-medium">{x.name}</span>
+                    <Badge variant="secondary" className="font-mono">
+                      v{x.version}
+                    </Badge>
+                  </div>
+                  {x.description && <div className="text-[12px] text-muted-foreground">{x.description}</div>}
+                  <div className="break-all font-mono text-[11px] text-muted-foreground" title="Folder di server (untuk Load unpacked manual)">
+                    {x.path} · diperbarui {new Date(x.updatedAt).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' })}
+                  </div>
                 </div>
-                {x.description && <div className="text-[12px] text-muted-foreground">{x.description}</div>}
-                <div className="break-all font-mono text-[11px] text-muted-foreground" title="Folder di server (untuk Load unpacked manual)">
-                  {x.path} · diperbarui {new Date(x.updatedAt).toLocaleString('id-ID', { dateStyle: 'short', timeStyle: 'short' })}
-                </div>
-              </div>
-              <Button variant="outline" size="sm" disabled={busy} onClick={() => void remove(x.id, x.name)}>
-                Hapus
-              </Button>
-            </li>
-          ))}
-        </ul>
-      )}
-      <CardDescription>
-        Berlaku untuk Chromium (bawaan), Brave, dan Opera. Google Chrome versi 137 ke atas mengabaikan pemasangan otomatis: pasang manual lewat <code>chrome://extensions</code> → Load
-        unpacked → folder di atas. Firefox tidak dipakai sebagai browser sesi, jadi paket <code>-firefox.zip</code> ditolak.
-      </CardDescription>
-    </Card>
+                <Button variant="outline" size="sm" disabled={busy} onClick={() => void remove(x.id, x.name)}>
+                  Hapus
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <CardDescription>
+          Berlaku untuk Chromium (bawaan), Brave, dan Opera. Google Chrome versi 137 ke atas mengabaikan pemasangan otomatis: pasang manual lewat <code>chrome://extensions</code> → Load
+          unpacked → folder di atas. Firefox tidak dipakai sebagai browser sesi, jadi paket <code>-firefox.zip</code> ditolak.
+        </CardDescription>
+      </Card>
+      {data && <ExtensionTelegram data={data} onSaved={() => void list.refresh()} />}
+    </div>
+  );
+}
+
+function ExtensionTelegram({ data, onSaved }: { data: ExtensionsResponse; onSaved: () => void }) {
+  const saved = data.telegram;
+  const [token, setToken] = useState('');
+  const [chatId, setChatId] = useState(saved?.chatId ?? '');
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const toast = useToast();
+  const confirm = useConfirm();
+
+  const run = async (fn: () => Promise<ExtensionsResponse>, done: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await fn();
+      setToken('');
+      setChatId(r.telegram?.chatId ?? '');
+      toast('success', `${done} Restart sesi yang sedang berjalan untuk menerapkannya.`);
+      onSaved();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const req = extensionTelegramSchema.safeParse({ chatId, ...(token.trim() ? { token } : {}) });
+    if (!req.success) {
+      setError(req.error.issues.map((i) => i.message).join('. '));
+      return;
+    }
+    void run(() => api.saveExtensionTelegram(req.data), 'Telegram global disimpan.');
+  };
+
+  const clear = async () => {
+    const ok = await confirm({
+      title: 'Hapus Telegram global?',
+      message: 'Token dihapus dari server, dan dari sesi yang masih memakainya saat sesi itu di-Restart. Token yang diisi sendiri di popup extension tidak terpengaruh.',
+      confirmLabel: 'Hapus',
+      danger: true,
+    });
+    if (ok) void run(() => api.clearExtensionTelegram(), 'Telegram global dihapus.');
+  };
+
+  return (
+    <form onSubmit={submit}>
+      <Card className="gap-4">
+        <CardTitle>Notifikasi Telegram (global)</CardTitle>
+        <CardDescription>
+          Dipakai sebagai bawaan oleh extension di semua sesi. Tiap sesi tetap bisa diubah lewat popup extension → Notifikasi, sampai pengaturan global ini disimpan lagi.
+        </CardDescription>
+        {error && (
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
+        {!data.extensions.some((x) => x.serverConfig) && (
+          <Alert variant="warning">
+            <TriangleAlertIcon />
+            <AlertDescription>Belum ada extension terpasang yang membaca pengaturan ini. Untuk Seal Extension, upload versi 0.11.0 atau lebih baru.</AlertDescription>
+          </Alert>
+        )}
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,280px),1fr))] gap-4">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="tg-token">Bot Token</Label>
+            <Input
+              id="tg-token"
+              type="password"
+              autoComplete="new-password"
+              className="font-mono"
+              value={token}
+              onChange={(e) => setToken(e.target.value)}
+              placeholder={saved ? '••••••••' : '123456789:AA…'}
+              required={!saved}
+            />
+            <p className="m-0 text-xs text-muted-foreground">
+              {saved ? `Tersimpan untuk bot ${saved.botId}. Kosongkan jika tidak ingin menggantinya.` : 'Buat bot di @BotFather dengan /newbot, lalu kirim /start ke bot itu.'}
+            </p>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="tg-chat">Chat ID</Label>
+            <Input id="tg-chat" className="font-mono" value={chatId} onChange={(e) => setChatId(e.target.value)} placeholder="123456789" />
+            <p className="m-0 text-xs text-muted-foreground">Tujuan pesan. Jika kosong, notifikasi baru aktif setelah Chat ID diisi di popup extension tiap sesi.</p>
+          </div>
+        </div>
+        <div className="flex gap-2">
+          <Button type="submit" disabled={busy}>
+            {busy ? 'Menyimpan…' : 'Simpan'}
+          </Button>
+          {saved && (
+            <Button type="button" variant="outline" disabled={busy} onClick={() => void clear()}>
+              Hapus
+            </Button>
+          )}
+        </div>
+      </Card>
+    </form>
   );
 }
 
