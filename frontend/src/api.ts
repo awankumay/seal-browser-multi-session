@@ -110,7 +110,6 @@ export const api = {
   rescanBrowsers: () => request<BrowsersResponse>('POST', '/api/system/browsers/rescan'),
   extensions: () => request<ExtensionsResponse>('GET', '/api/extensions'),
   uploadExtension: (file: Blob) => request<{ extension: ExtensionInfo; updated: boolean }>('POST', '/api/extensions', undefined, { contentType: 'application/zip', data: file }),
-  setExtensionEnabled: (id: string, enabled: boolean) => request<ExtensionInfo>('PATCH', `/api/extensions/${encodeURIComponent(id)}`, { enabled }),
   deleteExtension: (id: string) => request<{ ok: true }>('DELETE', `/api/extensions/${encodeURIComponent(id)}`),
   routines: () => request<{ enabled: boolean; routines: AutomationRoutineInfo[] }>('GET', '/api/automation/routines'),
   runRoutine: (id: string, routine: string) => request<AutomationResult>('POST', `/api/sessions/${encodeURIComponent(id)}/automation/${routine}`),

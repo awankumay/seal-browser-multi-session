@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import { BROWSER_NAMES, type BrowserKind, type BrowserMode, type CreateSessionRequest, type ResourceUsage, type SessionHealth, type SessionInfo, type SessionState, type UpdateSessionRequest } from '@seal-msb/shared';
+import { BROWSER_NAMES, type BrowserKind, type BrowserMode, type CreateSessionRequest, type ExtensionInfo, type ResourceUsage, type SessionHealth, type SessionInfo, type SessionState, type UpdateSessionRequest } from '@seal-msb/shared';
 import { HARD_MAX_SESSIONS, isAllowedStartUrl, type AppConfig } from '../config.js';
 import { BrowserRegistry } from '../browser/registry.js';
 import type { BrowserDriver, BrowserHandle } from '../browser/types.js';
@@ -54,7 +54,7 @@ export interface SessionManagerDeps {
   browserDriver: BrowserDriver;
   /** Installed-browser lookup; defaults to one built from the configuration. */
   browsers?: BrowserRegistry;
-  /** Uploaded extensions loaded into every session at start (absent in some tests). */
+  /** Uploaded extensions; each session loads the ones turned on for it (absent in some tests). */
   extensions?: ExtensionStore;
   logger: Logger;
 }
@@ -187,6 +187,7 @@ export class SessionManager extends EventEmitter {
       autoStart: req.autoStart ?? false,
       browserMode,
       browser,
+      extensions: [],
       slot,
       createdAt: new Date().toISOString(),
       desiredState: 'STOPPED',
@@ -213,6 +214,12 @@ export class SessionManager extends EventEmitter {
     if (req.autoStart !== undefined) patch.autoStart = req.autoStart;
     if (req.browserMode !== undefined) patch.browserMode = req.browserMode;
     if (req.browser !== undefined) patch.browser = req.browser;
+    if (req.extensions !== undefined) {
+      const known = this.enabledExtensions({ ...current, extensions: req.extensions }).map((e) => e.id);
+      const unknown = req.extensions.find((e) => !known.includes(e));
+      if (unknown) throw new SessionError('INVALID', `Extension ${unknown} is not installed`);
+      patch.extensions = known;
+    }
     const beforeMode = current.browserMode ?? 'playwright';
     const beforeBrowser = current.browser ?? 'chromium';
     const nextMode = req.browserMode ?? beforeMode;
@@ -228,6 +235,13 @@ export class SessionManager extends EventEmitter {
       this.log(id, 'info', `${what}; restart the session to apply it`);
     }
     return this.toInfo(r);
+  }
+
+  /** Turns a deleted extension off everywhere, so installing it again starts switched off. */
+  async forgetExtension(extensionId: string): Promise<void> {
+    for (const r of this.deps.store.list()) {
+      if (r.extensions?.includes(extensionId)) await this.deps.store.update(r.id, { extensions: r.extensions.filter((e) => e !== extensionId) });
+    }
   }
 
   /**
@@ -353,7 +367,7 @@ export class SessionManager extends EventEmitter {
     const displayNumber = this.displayNumber(record);
     const mode = record.browserMode ?? 'playwright';
     const kind = record.browser ?? 'chromium';
-    const extensions = this.deps.extensions?.enabled() ?? [];
+    const extensions = this.enabledExtensions(record);
     try {
       if (reason === 'manual') await this.deps.store.update(id, { desiredState: 'RUNNING' });
       await this.cleanupRuntime(rt);
@@ -383,7 +397,7 @@ export class SessionManager extends EventEmitter {
           browser: kind,
           executablePath: resolved.executablePath,
           profileDir: this.profileDir(id, kind),
-          extensionDirs: extensions.map((e) => e.dir),
+          extensionDirs: extensions.map((e) => e.path),
           startUrl: record.startUrl,
           env: rt.display.env,
           width: this.config.display.width,
@@ -594,6 +608,10 @@ export class SessionManager extends EventEmitter {
     }
   }
 
+  private enabledExtensions(r: SessionRecord): ExtensionInfo[] {
+    return this.deps.extensions?.select(r.extensions) ?? [];
+  }
+
   private toInfo(r: SessionRecord): SessionInfo {
     const rt = this.runtimes.get(r.id) ?? this.newRuntime();
     const viewer = rt.state === 'RUNNING' && !!rt.display?.vncSocketPath();
@@ -622,6 +640,7 @@ export class SessionManager extends EventEmitter {
       uptimeSeconds: rt.startedAt ? Math.round((Date.now() - rt.startedAt) / 1000) : null,
       resources: rt.state === 'RUNNING' ? rt.resources : null,
       viewerAvailable: viewer,
+      extensions: this.enabledExtensions(r).map((e) => e.id),
     };
   }
 }

@@ -12,6 +12,8 @@ export interface SessionRecord {
   browserMode?: BrowserMode;
   /** Absent in records written before browser selection existed (= chromium). */
   browser?: BrowserKind;
+  /** Extension IDs turned on for this session; absent in records written before the per-session setting. */
+  extensions?: string[];
   /** Display slot 1..HARD_MAX; display number = DISPLAY_BASE + slot. */
   slot: number;
   createdAt: string;
