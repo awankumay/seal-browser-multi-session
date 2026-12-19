@@ -277,6 +277,12 @@ modes; no Developer mode and no clicks in the viewer. The session log shows
   keeps its ID and its saved settings (`chrome.storage`) in every session profile.
 - Sessions created before the per-session switch follow the old global switch until their own
   switch is changed. Hapus deletes the files and turns the extension off in every session. Settings stored inside each profile are not deleted.
+- **Telegram (global).** The same page has a Bot Token and Chat ID used as the default in every
+  session. They go to extensions whose ZIP contains `server-config.json` (Seal Extension 0.11.0+),
+  by writing that file in the extension's folder; the extension applies it when the browser
+  starts, so Restart running sessions. Each save is applied once per session profile and replaces
+  what was set in the extension's popup; changes made in the popup afterwards are kept until the
+  next global save. Hapus also clears the token from profiles still using it, at their next start.
 - Works with Chromium (default), Chrome for Testing, Brave and Opera. **Google Chrome 137+**
   ignores `--load-extension`; for a Chrome session open `chrome://extensions` in the viewer,
   turn on Developer mode and use *Load unpacked* with the folder shown on the page.

@@ -1,13 +1,18 @@
 import { randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import path from 'node:path';
-import type { ExtensionInfo } from '@seal-msb/shared';
+import type { ExtensionInfo, ExtensionTelegramInfo, ExtensionTelegramRequest } from '@seal-msb/shared';
 import { readZip, type ZipEntry } from './zip.js';
 
 export const EXTENSION_MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
 const MAX_UNPACKED_BYTES = 60 * 1024 * 1024;
 const MAX_FILES = 3000;
 const MAX_EXTENSIONS = 20;
+/**
+ * An extension opts in to the global settings by shipping this file (normally `{}`) in its
+ * ZIP. Only those get the Telegram token; its service worker reads the file at startup.
+ */
+const SERVER_CONFIG_FILE = 'server-config.json';
 
 interface StoredExtension {
   id: string;
@@ -21,6 +26,14 @@ interface StoredExtension {
   updatedAt: string;
   fileCount: number;
   sizeBytes: number;
+  serverConfig?: boolean;
+}
+
+interface TelegramConfig {
+  token: string;
+  chat: string;
+  /** Changes on every save, so a profile applies each change once and keeps later local edits. */
+  rev: string;
 }
 
 export class ExtensionError extends Error {
@@ -42,6 +55,7 @@ export class ExtensionError extends Error {
  */
 export class ExtensionStore {
   private items: StoredExtension[] = [];
+  private telegram: TelegramConfig | null = null;
   private readonly indexFile: string;
   private queue: Promise<unknown> = Promise.resolve();
 
@@ -52,8 +66,9 @@ export class ExtensionStore {
   async load(): Promise<void> {
     await fs.mkdir(this.root, { recursive: true, mode: 0o700 });
     try {
-      const parsed = JSON.parse(await fs.readFile(this.indexFile, 'utf8')) as { extensions?: StoredExtension[] };
+      const parsed = JSON.parse(await fs.readFile(this.indexFile, 'utf8')) as { extensions?: StoredExtension[]; telegram?: TelegramConfig | null };
       this.items = (parsed.extensions ?? []).filter((e) => typeof e?.id === 'string' && isValidId(e.id));
+      this.telegram = parsed.telegram ?? null;
     } catch (err) {
       if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
       this.items = [];
@@ -68,6 +83,21 @@ export class ExtensionStore {
 
   list(): ExtensionInfo[] {
     return this.items.map((e) => this.toInfo(e));
+  }
+
+  telegramInfo(): ExtensionTelegramInfo | null {
+    return this.telegram && { botId: this.telegram.token.split(':')[0]!, chatId: this.telegram.chat };
+  }
+
+  /** Saves (or with null, clears) the global Telegram settings and hands them to the supporting extensions. */
+  setTelegram(req: ExtensionTelegramRequest | null): Promise<void> {
+    return this.serial(async () => {
+      const token = req?.token ?? this.telegram?.token;
+      if (req && !token) throw new ExtensionError(400, 'Isi Bot Token dulu');
+      this.telegram = req && token ? { token, chat: req.chatId, rev: randomBytes(6).toString('hex') } : null;
+      await this.persist();
+      for (const e of this.items) if (e.serverConfig) await this.writeServerConfig(this.dir(e.id));
+    });
   }
 
   /**
@@ -89,6 +119,7 @@ export class ExtensionStore {
       }
       const { files, manifest } = extractManifest(entries);
       const id = slugify(manifest.name);
+      const serverConfig = files.some((f) => f.name === SERVER_CONFIG_FILE);
       const existing = this.items.find((e) => e.id === id);
       if (!existing && this.items.length >= MAX_EXTENSIONS) throw new ExtensionError(409, `Maksimal ${MAX_EXTENSIONS} extension`);
 
@@ -100,6 +131,7 @@ export class ExtensionStore {
           await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o755 });
           await fs.writeFile(target, f.data, { mode: 0o644 });
         }
+        if (serverConfig) await this.writeServerConfig(tmp);
         const dest = this.dir(id);
         const old = path.join(this.root, `.old-${randomBytes(6).toString('hex')}`);
         const had = await fs.rename(dest, old).then(
@@ -124,6 +156,7 @@ export class ExtensionStore {
         updatedAt: now,
         fileCount: files.length,
         sizeBytes: files.reduce((a, f) => a + f.data.length, 0),
+        serverConfig,
       };
       this.items = existing ? this.items.map((e) => (e.id === id ? rec : e)) : [...this.items, rec];
       await this.persist();
@@ -141,13 +174,15 @@ export class ExtensionStore {
   }
 
   private toInfo({ enabled: _legacy, ...e }: StoredExtension): ExtensionInfo {
-    return { ...e, path: this.dir(e.id) };
+    return { ...e, path: this.dir(e.id), serverConfig: e.serverConfig === true };
   }
 
-  private async persist(): Promise<void> {
-    const tmp = `${this.indexFile}.tmp`;
-    await fs.writeFile(tmp, JSON.stringify({ extensions: this.items }, null, 2), { mode: 0o600 });
-    await fs.rename(tmp, this.indexFile);
+  private writeServerConfig(dir: string): Promise<void> {
+    return writePrivate(path.join(dir, SERVER_CONFIG_FILE), this.telegram ? { telegram: this.telegram } : {});
+  }
+
+  private persist(): Promise<void> {
+    return writePrivate(this.indexFile, { extensions: this.items, telegram: this.telegram });
   }
 
   private serial<T>(fn: () => Promise<T>): Promise<T> {
@@ -155,6 +190,13 @@ export class ExtensionStore {
     this.queue = run.catch(() => undefined);
     return run;
   }
+}
+
+/** Atomic JSON write, readable only by the service user (both files can hold the bot token). */
+async function writePrivate(file: string, data: unknown): Promise<void> {
+  const tmp = `${file}.tmp`;
+  await fs.writeFile(tmp, JSON.stringify(data, null, 2), { mode: 0o600 });
+  await fs.rename(tmp, file);
 }
 
 export function isValidId(id: string): boolean {

@@ -45,6 +45,24 @@ export const BROWSER_NAMES: Record<BrowserKind, string> = {
 /** Folder name of an uploaded extension (derived from its manifest name). */
 export const extensionIdSchema = z.string().regex(/^[a-z0-9][a-z0-9-]{0,47}$/);
 
+/** Default Telegram settings handed to extensions that support them (System → Extension). */
+export const extensionTelegramSchema = z
+  .object({
+    /** Bot token from @BotFather; absent keeps the saved one. */
+    token: z
+      .string()
+      .trim()
+      .regex(/^\d{5,20}:[A-Za-z0-9_-]{20,100}$/, 'Format Bot Token tidak valid (contoh: 123456789:AA…)')
+      .optional(),
+    /** Empty: each session keeps the chat set in the extension's popup. */
+    chatId: z
+      .string()
+      .trim()
+      .regex(/^(-?\d{1,20}|@[A-Za-z0-9_]{4,32})?$/, 'Chat ID harus angka (boleh diawali -) atau @namachannel'),
+  })
+  .strict();
+export type ExtensionTelegramRequest = z.infer<typeof extensionTelegramSchema>;
+
 export const createSessionSchema = z
   .object({
     id: sessionIdSchema,
@@ -305,10 +323,20 @@ export interface ExtensionInfo {
   sizeBytes: number;
   /** Folder on the server, for "Load unpacked" by hand where the flag is not honored. */
   path: string;
+  /** Its ZIP ships server-config.json, so it receives the global settings (Telegram). */
+  serverConfig: boolean;
+}
+
+/** The saved global Telegram settings. The token itself is never sent back, only the bot's public ID. */
+export interface ExtensionTelegramInfo {
+  botId: string;
+  chatId: string;
 }
 
 export interface ExtensionsResponse {
   extensions: ExtensionInfo[];
+  /** Null while no global token is saved. */
+  telegram: ExtensionTelegramInfo | null;
   maxUploadBytes: number;
 }
 

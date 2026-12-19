@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { crc32, deflateRawSync } from 'node:zlib';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -194,5 +194,53 @@ describe('extension API', () => {
     // Installing it again must not switch it back on.
     await instance.app.inject({ method: 'POST', url: '/api/extensions', headers: { ...headers, 'content-type': 'application/zip' }, payload: makeZip({ 'manifest.json': manifest() }) });
     expect(instance.manager.get('a').extensions).toEqual([]);
+  });
+
+  it('hands the global Telegram settings only to extensions that ship server-config.json', async () => {
+    const config = testConfig(hash);
+    const instance = await buildApp({ config, logger: silentLogger, browserDriver: new FakeBrowserDriver(), displayDriver: new FakeDisplayDriver(), startMonitor: false });
+    instances.push(instance);
+    const login = await instance.app.inject({ method: 'POST', url: '/api/auth/login', payload: { username: 'admin', password: TEST_PASSWORD } });
+    const headers = { cookie: `msb_sid=${login.cookies.find((c) => c.name === 'msb_sid')!.value}`, 'x-csrf-token': login.json().csrfToken as string };
+    const upload = (files: Record<string, string>) =>
+      instance.app.inject({ method: 'POST', url: '/api/extensions', headers: { ...headers, 'content-type': 'application/zip' }, payload: makeZip(files) });
+    const put = (payload: object, h: object = headers) => instance.app.inject({ method: 'PUT', url: '/api/extension-config/telegram', headers: { ...h }, payload });
+    const root = path.join(config.paths.data, 'extensions');
+    const file = path.join(root, 'seal-extension', 'server-config.json');
+    const read = () => JSON.parse(readFileSync(file, 'utf8')) as { telegram?: { token: string; chat: string; rev: string } };
+    const token = `123456789:${'A'.repeat(35)}`;
+
+    expect((await put({ token, chatId: '42' }, {})).statusCode).toBe(401);
+    expect((await put({ chatId: '42' })).statusCode).toBe(400);
+    expect((await put({ token: 'bad', chatId: '42' })).statusCode).toBe(400);
+
+    await upload({ 'manifest.json': manifest(), 'server-config.json': '{}' });
+    await upload({ 'manifest.json': manifest({ name: 'Other' }) });
+    const saved = await put({ token, chatId: '42' });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json().telegram).toEqual({ botId: '123456789', chatId: '42' });
+    expect(saved.json().extensions.map((e: { serverConfig: boolean }) => e.serverConfig)).toEqual([true, false]);
+    expect(saved.body).not.toContain(token);
+    expect(read().telegram).toMatchObject({ token, chat: '42' });
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+    expect(existsSync(path.join(root, 'other', 'server-config.json'))).toBe(false);
+
+    // Without a token the saved one stays; every save gets a new revision.
+    const { rev } = read().telegram!;
+    await put({ chatId: '-100' });
+    expect(read().telegram).toMatchObject({ token, chat: '-100' });
+    expect(read().telegram!.rev).not.toBe(rev);
+
+    // An update brings the placeholder again; the settings survive it and a backend restart.
+    await upload({ 'manifest.json': manifest({ version: '0.9.0' }), 'server-config.json': '{}' });
+    expect(read().telegram).toMatchObject({ token, chat: '-100' });
+    const reloaded = new ExtensionStore(root);
+    await reloaded.load();
+    expect(reloaded.telegramInfo()).toEqual({ botId: '123456789', chatId: '-100' });
+
+    const cleared = await instance.app.inject({ method: 'DELETE', url: '/api/extension-config/telegram', headers });
+    expect(cleared.json().telegram).toBeNull();
+    expect(read()).toEqual({});
+    expect(readFileSync(path.join(root, 'extensions.json'), 'utf8')).not.toContain(token);
   });
 });
